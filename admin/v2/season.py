@@ -41,7 +41,7 @@ async def _show_season_home(target, owner_id: int) -> None:
         )
     else:
         lines = ["🏆 Hozircha faol mavsum yo‘q."]
-    b.row(_back_home_btn(owner_id))
+    b.row(_back_home_btn(owner_id, "season"))
     await edit_or_answer(target, "\n".join(lines), reply_markup=b.as_markup())
 
 

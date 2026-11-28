@@ -99,6 +99,7 @@ async def cb_hist_menu(callback: CallbackQuery, state: FSMContext, admin_perms: 
         InlineKeyboardButton(text="🛒 Bozor savdolari", callback_data=_cb(o, "mk", ext="d7")),
         InlineKeyboardButton(text="💸 Komissiya", callback_data=_cb(o, "comm", ext="d7")),
     )
+    b.row(InlineKeyboardButton(text="⚖️ Coin balansi (kirim/chiqim)", callback_data=_cb(o, "bal", ext="d7")))
     b.row(
         InlineKeyboardButton(text="🏆 Top foydalanuvchilar", callback_data=_cb(o, "top", ext="d7-seller")),
         InlineKeyboardButton(text="🎴 Olingan kartalar", callback_data=_cb(o, "claims", ext="d7")),
@@ -233,6 +234,40 @@ async def cb_hist_market(callback: CallbackQuery, callback_data: AdmV2Cb, admin_
     b = InlineKeyboardBuilder()
     _period_row(b, o, "mk", period)
     _nav_row(b, o, "mk", period, page, total, per_page)
+    _menu_btn(b, o)
+    await edit_or_answer(callback, "\n".join(lines)[:4000], reply_markup=b.as_markup())
+
+
+# ---------------------------------------------------------------------------
+# Coin balansi (kirim / chiqim)
+# ---------------------------------------------------------------------------
+@router.callback_query(AdmV2Cb.filter((F.sec == SEC) & (F.act == "bal")))
+async def cb_hist_balance(callback: CallbackQuery, callback_data: AdmV2Cb, admin_perms: set | None = None) -> None:
+    if await _deny_if_no_perm(callback, admin_perms, "history"):
+        return
+    from services.history_service import TX_LABELS
+
+    period = (callback_data.ext or "d7").split("-")[0]
+    async with get_session() as session:
+        r = await HistoryService.coin_balance(session, period_since(period))
+    net = r["in_sum"] - r["out_sum"]
+    lines = [
+        f"⚖️ <b>COIN BALANSI</b> — {esc(period_label(period))}\n━━━━━━━━━━━━━━━",
+        f"➕ Kirim (foydalanuvchilarga berilgan): <b>{fmt_coins(r['in_sum'])}</b> 🪙",
+        f"➖ Chiqim (foydalanuvchilardan olingan): <b>{fmt_coins(r['out_sum'])}</b> 🪙",
+        f"📊 Aylanmadagi o‘zgarish: <b>{'+' if net >= 0 else '−'}{fmt_coins(abs(net))}</b> 🪙",
+        f"💸 Komissiya daromadi: <b>{fmt_coins(r['fees'])}</b> 🪙",
+        "\n<b>Kirim manbalari:</b>",
+    ]
+    for t, c, a in r["income"][:8]:
+        lines.append(f"• {esc(TX_LABELS.get(t, t))}: <b>+{fmt_coins(a)}</b> ({c} ta)")
+    lines.append("\n<b>Chiqim yo‘nalishlari:</b>")
+    for t, c, a in r["outgo"][:8]:
+        lines.append(f"• {esc(TX_LABELS.get(t, t))}: <b>−{fmt_coins(abs(a))}</b> ({c} ta)")
+    lines.append("\n<i>Kirim chiqimdan ancha ko‘p bo‘lsa coin qadrsizlanadi: do‘kon/daraja narxlarini oshiring yoki mukofotni kamaytiring.</i>")
+    o = callback.from_user.id
+    b = InlineKeyboardBuilder()
+    _period_row(b, o, "bal", period)
     _menu_btn(b, o)
     await edit_or_answer(callback, "\n".join(lines)[:4000], reply_markup=b.as_markup())
 

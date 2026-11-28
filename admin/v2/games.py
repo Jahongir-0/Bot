@@ -57,7 +57,7 @@ async def _show_games_home(target, owner_id: int) -> None:
         )
     b.add(*buttons)
     b.adjust(2)
-    b.row(_back_home_btn(owner_id))
+    b.row(_back_home_btn(owner_id, "games"))
     await edit_or_answer(target, "\n".join(lines), reply_markup=b.as_markup())
 
 

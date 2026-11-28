@@ -126,7 +126,7 @@ async def _show_reklama_home(target, owner_id: int) -> None:
         lines.append("📭 Hozircha reklamalar yo‘q.")
     else:
         lines.append("\n👇 Boshqarish yoki tahrirlash uchun reklamani tanlang:")
-    b.row(_back_home_btn(owner_id))
+    b.row(_back_home_btn(owner_id, "reklama"))
     await edit_or_answer(target, "\n".join(lines), reply_markup=b.as_markup())
 
 

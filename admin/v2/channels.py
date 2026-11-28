@@ -46,7 +46,7 @@ async def _render_channels_menu(target, owner_id: int) -> None:
         )
     if not channels:
         lines.append("📭 Majburiy obunalar yo‘q.")
-    b.row(_back_home_btn(owner_id))
+    b.row(_back_home_btn(owner_id, "channels"))
     await edit_or_answer(target, "\n".join(lines), reply_markup=b.as_markup())
 
 

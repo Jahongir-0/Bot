@@ -322,10 +322,11 @@ class AuctionWishlistService:
             auc.bid_count = int(auc.bid_count) + 1
             auc.last_bid_at = now
             extended_note = ""
-            if ensure_utc(auc.ends_at) - now < timedelta(minutes=20):
-                auc.ends_at = now + timedelta(minutes=20)
+            snipe_min = int((await AuctionWishlistService.get_auction_config(session)).get("anti_snipe_minutes", 20))
+            if snipe_min > 0 and ensure_utc(auc.ends_at) - now < timedelta(minutes=snipe_min):
+                auc.ends_at = now + timedelta(minutes=snipe_min)
                 auc.ending_notified = False
-                extended_note = "\n⏳ <i>Anti-snipe: tugash vaqti +20 daqiqaga uzaytirildi!</i>"
+                extended_note = f"\n⏳ <i>Anti-snipe: tugash vaqti +{snipe_min} daqiqaga uzaytirildi!</i>"
             session.add(AuctionBid(auction_id=auc.id, user_id=bidder.id, amount=int(amount), is_refunded=False))
             await session.flush()
             return True, f"✅ Stavka qabul qilindi: {amount:,} 🪙!{extended_note}"
@@ -495,10 +496,33 @@ class AuctionWishlistService:
         return done
 
     @staticmethod
+    async def get_auction_config(session: AsyncSession) -> dict:
+        """Auksion sozlamalari (admin paneldan o'zgartiriladi). anti_snipe_minutes=0 — o'chiq."""
+        from services.settings_service import SettingsService
+
+        cfg = {"anti_snipe_minutes": 20}
+        stored = await SettingsService.get_value(session, "auction_config", None)
+        if isinstance(stored, dict):
+            try:
+                cfg["anti_snipe_minutes"] = max(0, min(240, int(stored.get("anti_snipe_minutes", 20))))
+            except (TypeError, ValueError):
+                pass
+        return cfg
+
+    @staticmethod
+    async def set_auction_config(session: AsyncSession, **fields) -> dict:
+        from services.settings_service import SettingsService
+
+        cfg = await AuctionWishlistService.get_auction_config(session)
+        cfg.update(fields)
+        await SettingsService.set_value(session, "auction_config", cfg)
+        return cfg
+
+    @staticmethod
     async def notify_ending_auctions(session: AsyncSession) -> int:
         """Tugashiga <= 20 daqiqa qolgan auksionlar haqida ishtirokchilar va istaganlarga xabar beradi."""
         now = utcnow()
-        window_end = now + timedelta(minutes=20)
+        window_end = now + timedelta(minutes=20)  # eslatma oynasi (anti-snipe sozlamasidan mustaqil)
         ending = list(
             (
                 await session.execute(

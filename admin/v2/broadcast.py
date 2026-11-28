@@ -84,7 +84,7 @@ async def cb_v2_message_menu(callback: CallbackQuery, callback_data: AdmV2Cb, st
         InlineKeyboardButton(text="👤 Faqat Userlarga", callback_data=AdmV2Cb(owner_id=owner_id, sec="message", act="who", ext="users").pack()),
         InlineKeyboardButton(text="👥 Faqat Guruhlarga", callback_data=AdmV2Cb(owner_id=owner_id, sec="message", act="who", ext="groups").pack()),
     )
-    b.row(_back_home_btn(owner_id))
+    b.row(_back_home_btn(owner_id, "message"))
     await edit_or_answer(callback, "📨 <b>XABARLAR VA BROADCAST</b>\n━━━━━━━━━━━━━━━\nKimga xabar yuboramiz?", reply_markup=b.as_markup())
 
 

@@ -204,24 +204,17 @@ async def cb_rank(callback: CallbackQuery, callback_data: AdmV2Cb, state: FSMCon
 
 
 # ---------------------------------------------------------------- core: bitta kartani qo'shish
-async def _add_one(data: dict, file_id: str, character: str, admin_tg_id: int) -> str:
+async def _add_one(data: dict, file_id: str, character: str, admin_tg_id: int, uid: Optional[str] = None) -> str:
     """'ok' | 'dup' | xato matni"""
     rarity = data["q_rank"]
     media = data["q_media"]
     try:
         async with get_session() as session:
-            dup = (
-                await session.execute(
-                    select(Card.id).where(
-                        func.lower(Card.character_name) == character.lower(),
-                        func.lower(Card.anime_name) == media.lower(),
-                        func.lower(Card.rarity) == str(rarity).lower(),
-                        Card.is_deleted.is_(False),
-                    )
-                )
-            ).first()
-            if dup is not None:
-                return "dup"
+            # Takroriy = BIR XIL RASM. Bir personajning turli rasmli kartalari qo'shiladi.
+            if uid:
+                for meta in (await session.execute(select(Card.metadata_json).where(Card.is_deleted.is_(False)))).scalars().all():
+                    if isinstance(meta, dict) and meta.get("src_uid") == uid:
+                        return "dup"
             rcfg = await SettingsService.get_rarity_config(session)
             card = await CardService.create_card(
                 session,
@@ -232,6 +225,7 @@ async def _add_one(data: dict, file_id: str, character: str, admin_tg_id: int) -
                 base_value=rcfg.get(rarity, {}).get("value", 1000),
                 drop_limit=rcfg.get(rarity, {}).get("drops", 1),
                 media_type=data["q_type"],
+                metadata_json={"src_uid": uid} if uid else None,
             )
             card.image_file_id = file_id
             await CommunityService.log_audit(
@@ -254,19 +248,28 @@ async def _process_queue(message: Message, state: FSMContext, admin_tg_id: int) 
             await state.set_state(QuickAddStates.photos)
             await _render_status(message, state, admin_tg_id)
             return
-        file_id, cname = queue[0]
+        file_id, cname, *rest = queue[0]
+        uid = rest[0] if rest else None
+        src_mid = rest[1] if len(rest) > 1 else None
         if not cname:
             if await state.get_state() != QuickAddStates.name.state:
                 await state.set_state(QuickAddStates.name)
                 waiting = len(queue)
                 extra = f" (navbatda yana {waiting - 1} ta rasm bor)" if waiting > 1 else ""
-                await message.answer_photo(
+                prompt = await message.answer_photo(
                     file_id,
                     caption=f"❓ <b>Bu kim?</b> Personaj ismini yozing{extra}.",
                     reply_markup=_skip_kb(admin_tg_id),
                 )
+                await state.update_data(q_prompt_id=prompt.message_id)
             return
-        result = await _add_one(data, file_id, cname, admin_tg_id)
+        result = await _add_one(data, file_id, cname, admin_tg_id, uid)
+        # Admin yuborgan rasm xabari tozalanadi (chat to'lib ketmasligi uchun); natija holat xabarida
+        if src_mid:
+            try:
+                await message.bot.delete_message(message.chat.id, src_mid)
+            except Exception:
+                pass
         recent = list(data.get("q_recent", []))
         if result == "ok":
             recent.append(cname)
@@ -292,7 +295,7 @@ async def msg_photo(message: Message, state: FSMContext) -> None:
             return
         caption = (message.caption or "").strip()[:128] or None
         queue = list(data.get("q_queue", []))
-        queue.append([message.photo[-1].file_id, caption])
+        queue.append([message.photo[-1].file_id, caption, message.photo[-1].file_unique_id, message.message_id])
         await state.update_data(q_queue=queue)
         await _process_queue(message, state, message.from_user.id)
 
@@ -317,6 +320,12 @@ async def msg_name(message: Message, state: FSMContext) -> None:
             return
         queue[0][1] = character
         await state.update_data(q_queue=queue)
+        for mid in (message.message_id, data.get("q_prompt_id")):
+            if mid:
+                try:
+                    await message.bot.delete_message(message.chat.id, mid)
+                except Exception:
+                    pass
         await state.set_state(QuickAddStates.photos)  # keyingisi ismsiz bo'lsa, _process_queue qayta so'raydi
         await _process_queue(message, state, message.from_user.id)
 
@@ -329,6 +338,11 @@ async def cb_skip(callback: CallbackQuery, state: FSMContext, admin_perms: Optio
         data = await state.get_data()
         queue = list(data.get("q_queue", []))
         if queue:
+            if len(queue[0]) > 3 and queue[0][3]:
+                try:
+                    await callback.bot.delete_message(callback.message.chat.id, queue[0][3])
+                except Exception:
+                    pass
             queue = queue[1:]
         await state.update_data(q_queue=queue)
         await state.set_state(QuickAddStates.photos)

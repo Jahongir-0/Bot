@@ -176,6 +176,32 @@ class HistoryService:
             "tickets": tickets,
         }
 
+    # ------------------------------------------------------------------ coin balansi
+    @staticmethod
+    async def coin_balance(session: AsyncSession, since: Optional[datetime]) -> Dict[str, Any]:
+        """Tur bo'yicha kirim (musbat) va chiqim (manfiy) yig'indilari + jami komissiya (botning daromadi)."""
+        rows = (
+            await session.execute(
+                select(
+                    CoinTransaction.tx_type,
+                    func.count(CoinTransaction.id),
+                    func.coalesce(func.sum(CoinTransaction.amount), 0),
+                )
+                .where(*_tx_conds(since))
+                .group_by(CoinTransaction.tx_type)
+            )
+        ).all()
+        income = sorted([(t, int(c), int(a)) for t, c, a in rows if int(a) > 0], key=lambda x: -x[2])
+        outgo = sorted([(t, int(c), int(a)) for t, c, a in rows if int(a) < 0], key=lambda x: x[2])
+        fee_total, _by = await HistoryService.commission(session, since)
+        return {
+            "income": income,
+            "outgo": outgo,
+            "in_sum": sum(a for _t, _c, a in income),
+            "out_sum": -sum(a for _t, _c, a in outgo),
+            "fees": fee_total,
+        }
+
     # ------------------------------------------------------------------ komissiya
     @staticmethod
     async def commission(session: AsyncSession, since: Optional[datetime]) -> Tuple[int, Dict[str, int]]:

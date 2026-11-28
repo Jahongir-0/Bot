@@ -55,5 +55,5 @@ async def cb_v2_report(callback: CallbackQuery, admin_perms: set | None = None) 
         InlineKeyboardButton(text="🔐 Xavfsizlik", callback_data=AdmV2Cb(owner_id=owner_id, sec="security", act="v").pack()),
         InlineKeyboardButton(text="📋 Jurnal", callback_data=AdmV2Cb(owner_id=owner_id, sec="logs", act="v").pack()),
     )
-    b.row(_back_home_btn(owner_id))
+    b.row(_back_home_btn(owner_id, "report"))
     await edit_or_answer(callback, "\n".join(lines), reply_markup=b.as_markup())

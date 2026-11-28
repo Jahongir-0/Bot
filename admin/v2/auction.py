@@ -49,6 +49,10 @@ async def _show_auctions_home(target, owner_id: int) -> None:
         InlineKeyboardButton(text="📜 Tarix (tugaganlar)", callback_data=AdmV2Cb(owner_id=owner_id, sec="auction", act="hist", p=1).pack()),
         InlineKeyboardButton(text="🔍 Qidirish", callback_data=AdmV2Cb(owner_id=owner_id, sec="auction", act="srch").pack()),
     )
+    b.row(
+        InlineKeyboardButton(text="⚙️ Auksion sozlamalari", callback_data=AdmV2Cb(owner_id=owner_id, sec="auction", act="cfg").pack()),
+        InlineKeyboardButton(text="💸 Komissiya", callback_data=AdmV2Cb(owner_id=owner_id, sec="econ", act="comm").pack()),
+    )
     if items:
         lines.append("<b>Faol auksionlar:</b>")
     for auc, c in items:
@@ -195,6 +199,37 @@ async def cb_v2_auction(callback: CallbackQuery, callback_data: AdmV2Cb, state: 
     if act == "hist":
         await state.clear()
         await _show_auction_history(callback, owner_id, callback_data.p)
+        return
+
+    if act in ("cfg", "cfg_snipe"):
+        await state.clear()
+        async with get_session() as session:
+            if act == "cfg_snipe" and callback_data.ext.isdigit():
+                await AuctionWishlistService.set_auction_config(session, anti_snipe_minutes=int(callback_data.ext))
+                await session.commit()
+            cfg = await AuctionWishlistService.get_auction_config(session)
+        snipe = int(cfg["anti_snipe_minutes"])
+        b = InlineKeyboardBuilder()
+        b.row(
+            *[
+                InlineKeyboardButton(
+                    text=("✅ " if snipe == m else "") + ("O‘chiq" if m == 0 else f"{m} daq"),
+                    callback_data=AdmV2Cb(owner_id=owner_id, sec="auction", act="cfg_snipe", ext=str(m)).pack(),
+                )
+                for m in (0, 5, 10, 20, 30, 60)
+            ]
+        )
+        b.row(InlineKeyboardButton(text="💸 Komissiya sozlamalari", callback_data=AdmV2Cb(owner_id=owner_id, sec="econ", act="comm").pack()))
+        b.row(InlineKeyboardButton(text="⬅️ Auksionlar", callback_data=AdmV2Cb(owner_id=owner_id, sec="auction", act="v").pack()), _back_home_btn(owner_id))
+        await edit_or_answer(
+            callback,
+            "⚙️ <b>AUKSION SOZLAMALARI</b>\n━━━━━━━━━━━━━━━\n"
+            f"⏳ Anti-snipe: <b>{'o‘chiq' if snipe == 0 else f'{snipe} daqiqa'}</b>\n"
+            "<i>Tugashiga shuncha daqiqa qolganda stavka qo‘yilsa, auksion shuncha daqiqaga uzayadi "
+            "(oxirgi soniyada yutib ketishning oldini oladi).</i>\n\n"
+            "Narx cheklovi, komissiya va davomiylik: komissiya — alohida bo‘lim, davomiylikni auksion yaratishda tanlaysiz.",
+            reply_markup=b.as_markup(),
+        )
         return
 
     if act == "srch":

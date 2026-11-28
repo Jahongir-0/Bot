@@ -87,7 +87,23 @@ class AdminV2States(StatesGroup):
     waiting_sec_reason = State()
 
 
-def _back_home_btn(owner_id: int) -> InlineKeyboardButton:
+# Bo'lim -> u kiradigan admin panel toifasi (orqaga tugmasi shu toifaga qaytaradi)
+SECTION_PARENT = {
+    "quiz": "gameplay", "games": "gameplay", "season": "gameplay",
+    "support": "comms", "message": "comms", "reklama": "comms",
+    "security": "system", "memory": "system",
+    "channels": "community", "admins": "community",
+    "report": "history", "logs": "history", "hist": "history",
+    "auction": "cards_evt", "econ": "cards_evt", "ranks": "rankcoin",
+}
+
+
+def _back_home_btn(owner_id: int, sec: str = "") -> InlineKeyboardButton:
+    parent = SECTION_PARENT.get(sec)
+    if parent:
+        return InlineKeyboardButton(
+            text="⬅️ Orqaga", callback_data=AdmV2Cb(owner_id=owner_id, sec="hub", act="v", ext=parent).pack()
+        )
     return InlineKeyboardButton(text="⬅️ Admin Panel", callback_data=AdminCb(owner_id=owner_id, section="home").pack())
 
 

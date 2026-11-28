@@ -77,7 +77,7 @@ async def _show_quiz_home(target, owner_id: int) -> None:
         b.row(InlineKeyboardButton(text=f"{st} #{q.id} {q.title[:26]}", callback_data=AdmV2Cb(owner_id=owner_id, sec="quiz", act="det", tid=q.id).pack()))
     if not quizzes:
         lines.append("📭 Hozircha quizlar yo‘q.")
-    b.row(_back_home_btn(owner_id))
+    b.row(_back_home_btn(owner_id, "quiz"))
     await edit_or_answer(target, "\n".join(lines), reply_markup=b.as_markup())
 
 

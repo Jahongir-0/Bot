@@ -61,7 +61,7 @@ async def _show_memory_home(target, owner_id: int, date_filter: Optional[str] = 
         InlineKeyboardButton(text="🧹 Eskilarini tozalash", callback_data=AdmV2Cb(owner_id=owner_id, sec="memory", act="clean").pack()),
         InlineKeyboardButton(text="♻️ Restore (.zip)", callback_data=AdmV2Cb(owner_id=owner_id, sec="memory", act="restore").pack()),
     )
-    b.row(_back_home_btn(owner_id))
+    b.row(_back_home_btn(owner_id, "memory"))
     await edit_or_answer(target, "\n".join(lines), reply_markup=b.as_markup())
 
 

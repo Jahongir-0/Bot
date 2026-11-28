@@ -113,7 +113,7 @@ async def cb_v2_support(callback: CallbackQuery, callback_data: AdmV2Cb, state: 
         b.row(InlineKeyboardButton(text=f"{ico} #{t.id} {t.subject[:28]}", callback_data=AdmV2Cb(owner_id=owner_id, sec="support", act="det", tid=t.id).pack()))
     if not tickets:
         lines.append("📭 Hozircha murojaatlar yo‘q.")
-    b.row(_back_home_btn(owner_id))
+    b.row(_back_home_btn(owner_id, "support"))
     await edit_or_answer(callback, "\n".join(lines), reply_markup=b.as_markup())
 
 
@@ -230,7 +230,7 @@ async def _show_security_home(target, owner_id: int) -> None:
     for inc in incidents:
         lines.append(f"• #{inc.id} [{inc.severity}] {esc(inc.description[:70])}")
         b.row(InlineKeyboardButton(text=f"✅ Yopish #{inc.id}", callback_data=AdmV2Cb(owner_id=owner_id, sec="security", act="res", tid=inc.id).pack()))
-    b.row(_back_home_btn(owner_id))
+    b.row(_back_home_btn(owner_id, "security"))
     await edit_or_answer(target, "\n".join(lines), reply_markup=b.as_markup())
 
 
@@ -375,5 +375,5 @@ async def cb_v2_logs(callback: CallbackQuery, callback_data: AdmV2Cb, admin_perm
         nav.append(InlineKeyboardButton(text="➡️", callback_data=AdmV2Cb(owner_id=callback.from_user.id, sec="logs", act="v", p=page + 1).pack()))
     if nav:
         b.row(*nav)
-    b.row(_back_home_btn(callback.from_user.id))
+    b.row(_back_home_btn(callback.from_user.id, "logs"))
     await edit_or_answer(callback, "\n".join(lines), reply_markup=b.as_markup())
