@@ -226,20 +226,33 @@ async def test_v2_rbac_permissions_and_revocation(db_session):
 async def test_v2_zip_import_zipslip_protection_and_duplicates(db_session):
     import io
     import json
+    from types import SimpleNamespace
     import zipfile
+    from PIL import Image
     from services.security_backup_service import SecurityBackupService
 
     buf = io.BytesIO()
+    image = io.BytesIO()
+    Image.new("RGB", (64, 64), color="blue").save(image, format="JPEG")
     with zipfile.ZipFile(buf, "w") as zf:
         zf.writestr("../../etc/passwd", "bad")
-        zf.writestr("cards/hero.jpg", b"\xff\xd8\xff\xe0TESTJPG")
+        zf.writestr("cards/hero.jpg", image.getvalue())
         manifest = [
-            {"character_name": "V2 Test Hero", "anime_name": "V2 Anime", "rarity": "Epic", "image": "hero.jpg"},
-            {"character_name": "V2 Test Hero", "anime_name": "V2 Anime", "rarity": "Epic", "image": "hero.jpg"},
+            {"character_name": "V2 Test Hero", "media_type": "Anime", "media_name": "V2 Anime", "rank_id": "Epic", "image": "hero.jpg"},
+            {"character_name": "V2 Test Hero", "media_type": "Anime", "media_name": "V2 Anime", "rank_id": "Epic", "image": "hero.jpg"},
         ]
         zf.writestr("cards.json", json.dumps(manifest))
 
-    rep = await SecurityBackupService.import_cards_from_zip(db_session, buf.getvalue(), admin_tg_id=999999)
+    class FakeBot:
+        async def send_photo(self, **kwargs):
+            return SimpleNamespace(photo=[SimpleNamespace(file_id="test-file-id")], message_id=1)
+
+        async def delete_message(self, **kwargs):
+            return None
+
+    rep = await SecurityBackupService.import_cards_from_zip(
+        db_session, buf.getvalue(), admin_tg_id=999999, bot=FakeBot()
+    )
     assert rep.added == 1
     assert rep.duplicates == 1
     assert rep.failed >= 1  # ZipSlip entry rejected
@@ -380,7 +393,7 @@ async def test_v2_admin_media_titles_ranks_and_auction_cancel(db_session):
             {"name": "Elita", "emoji": "🔵", "chance": 40.0, "value": 2500, "drops": 2},
         ],
     )
-    await GameplayService.update_single_rank_attr(db_session, 0, "chance", "70")
+    await GameplayService.update_single_rank_attr(db_session, "Basic", drop_probability=70)
     await GameplayService.normalize_rank_probabilities(db_session)
     ranks = await GameplayService.get_rank_definitions(db_session)
     assert sum(int(r.get("drop_probability", 0)) for r in ranks) == 100

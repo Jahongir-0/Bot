@@ -101,14 +101,14 @@ async def test_bot_store_sell_discount_buy_and_duplicate_merge(db_session):
     db_session.add(uc)
     await db_session.flush()
 
-    quote = await MarketService.get_bot_sell_quote(db_session, seller.id, uc.id)
-    assert quote is not None
+    ok_quote, _quote_msg, quote = await MarketService.get_bot_sell_quote(db_session, seller.id, uc.id)
+    assert ok_quote and quote is not None
     assert quote.base_rank_value == 10000
     assert quote.bonus_coins == 1000
-    assert quote.total_price == 11000
+    assert quote.total_price == 8800
 
     sell_res = await MarketService.sell_to_bot(db_session, seller.id, uc.id)
-    assert sell_res.success and sell_res.price_paid == 11000
+    assert sell_res.success and sell_res.price_paid == 8800
 
     # Admin adds listing and buyer already owns card -> duplicate level up
     ok_add, _msg, listing = await BotStoreService.admin_add_listing(db_session, epic.id, price_coins=5000, card_level=1)

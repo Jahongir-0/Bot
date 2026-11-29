@@ -32,10 +32,23 @@ def _slugify(value: str, prefix: str) -> str:
 
 # Bir personajning HAMMA kartalarida bir xil bo'ladigan (umumiy) profil maydonlari.
 # Rasm, rank, narx, drop kabi har bir kartaga xos maydonlar bu yerga kirmaydi.
-SHARED_PROFILE_KEYS = ("description", "birthday", "age", "height", "weight", "personality", "history", "abilities")
+SHARED_PROFILE_KEYS = ("description", "birthday", "age", "height", "weight", "personality", "history", "abilities", "element")
 
 
 class CardService:
+    @staticmethod
+    def restore_dropped_copy(card: Card, user_card: UserCard) -> None:
+        if user_card.acquired_via != "drop":
+            return
+        card.dropped_count = max(0, int(card.dropped_count or 0) - 1)
+        if (
+            not card.is_deleted
+            and not card.is_event_card
+            and card.dropped_count < card.drop_limit
+        ):
+            card.is_available = True
+            card.card_state = "AVAILABLE"
+
     @staticmethod
     async def generate_next_card_code(session: AsyncSession) -> str:
         max_id = (await session.execute(select(func.max(Card.id)))).scalar_one_or_none() or 0

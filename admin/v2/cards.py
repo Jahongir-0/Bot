@@ -820,6 +820,49 @@ async def cb_v2_card_lvl_info(callback: CallbackQuery, admin_perms: set | None =
     )
 
 
+@router.callback_query(AdmV2Cb.filter((F.sec == "cards") & (F.act == "elem")))
+async def cb_v2_card_element(callback: CallbackQuery, callback_data: AdmV2Cb, admin_perms: set | None = None) -> None:
+    """Karta turini (jang uchun element) navbatdagisiga almashtiradi. Shu personajning BARCHA kartalariga qo'llanadi."""
+    if await _deny_if_no_perm(callback, admin_perms, "cards"):
+        return
+    from sqlalchemy import select as _select
+
+    from utils.elements import element_of, next_element
+
+    async with get_session() as session:
+        card = await session.get(Card, callback_data.tid)
+        if card is None:
+            await callback.answer("Karta topilmadi.", show_alert=True)
+            return
+        new_el = next_element(element_of(card))
+        siblings = (
+            await session.execute(
+                _select(Card).where(Card.anime_id == card.anime_id, Card.character_id == card.character_id, Card.is_deleted.is_(False))
+            )
+        ).scalars().all()
+        for c in siblings or [card]:
+            meta = dict(c.metadata_json) if isinstance(c.metadata_json, dict) else {}
+            meta["element"] = new_el
+            c.metadata_json = meta
+        await CommunityService.log_audit(
+            session, callback.from_user.id, "set_card_element", "card", str(card.id), new_value={"element": new_el}
+        )
+        await session.commit()
+        text = await _build_v2_card_detail_text(session, card)
+    kb = admin_v2_card_detail_kb(
+        callback.from_user.id, card, tab=callback_data.ext or "all", page=callback_data.p, is_super=is_super_admin(callback.from_user)
+    )
+    if callback.message and callback.message.photo:
+        try:
+            await callback.message.edit_caption(caption=text, reply_markup=kb)
+            await callback.answer("🧬 Tur almashtirildi")
+            return
+        except Exception:
+            pass
+    await edit_or_answer(callback, text, reply_markup=kb)
+    await callback.answer("🧬 Tur almashtirildi")
+
+
 @router.callback_query(AdmV2Cb.filter((F.sec == "cards") & (F.act.in_({"lvl_inc", "lvl_dec"}))))
 async def cb_v2_card_preset_level(callback: CallbackQuery, callback_data: AdmV2Cb, admin_perms: set | None = None) -> None:
     if await _deny_if_no_perm(callback, admin_perms, "cards"):

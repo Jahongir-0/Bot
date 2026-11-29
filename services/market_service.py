@@ -518,6 +518,11 @@ class MarketService:
                         reference_id=f"offer:{off.id}",
                     )
 
+            await session.execute(
+                update(Offer)
+                .where(Offer.user_card_id == uc.id)
+                .values(user_card_id=None)
+            )
             session.add(
                 CardHistory(
                     card_id=card.id,
@@ -550,6 +555,9 @@ class MarketService:
                 )
             )
 
+            from services.card_service import CardService
+
+            CardService.restore_dropped_copy(card, uc)
             await session.delete(uc)
             await session.flush()
 

@@ -1,7 +1,7 @@
 from datetime import timedelta
 from typing import Dict, List, Optional, Tuple
 
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from models.admin import AdminAction, Ban
@@ -296,6 +296,29 @@ class AdminService:
                 tx_type="offer_refund",
                 description="Card removed by admin - offer refunded",
                 reference_id=f"offer:{off.id}",
+            )
+
+        await session.execute(
+            update(Offer)
+            .where(Offer.user_card_id == uc.id)
+            .values(user_card_id=None)
+        )
+        card = await session.get(Card, uc.card_id)
+        if card is not None:
+            from services.card_service import CardService
+
+            CardService.restore_dropped_copy(card, uc)
+            from models.v2_features import CardHistory
+
+            session.add(
+                CardHistory(
+                    card_id=card.id,
+                    user_card_id=None,
+                    event_type="admin_revoked",
+                    from_user_id=user_id,
+                    to_user_id=None,
+                    details={"user_card_id": uc.id, "admin_telegram_id": admin_telegram_id},
+                )
             )
 
         await session.delete(uc)

@@ -52,6 +52,9 @@ DEFAULT_LEVEL_CONFIG: Dict[str, Any] = {
     "merge_count": 3,          # Birlashtirish uchun kerakli kartalar soni (standart 3)
     "merge_daily_limit": 1,    # Kuniga necha marta birlashtirish mumkin (standart 1, 0 = cheklovsiz)
     "merge_pairs": {"1": True, "2": True, "3": True, "4": True, "5": True},  # from_order -> from_order+1
+    "merge_cost_1": 3,
+    "merge_cost_2": 3,
+    "merge_cost_3": 3,
     "merge_cost_4": 3,
     "merge_cost_5": 3,
     "base_power": {"1": 10, "2": 25, "3": 60, "4": 150, "5": 400, "6": 1000},
@@ -286,10 +289,17 @@ class CardLevelService:
             ranked = sorted(totals.items(), key=lambda x: -x[1])[:50]
             _POWER_CACHE["ts"], _POWER_CACHE["rows"] = now, ranked
         out = []
-        for uid, val in ranked[:limit]:
+        from services.admin_service import AdminService
+
+        excluded = set(await AdminService.get_excluded_admin_user_ids(session))
+        for uid, val in ranked:
+            if uid in excluded:
+                continue
             u = await session.get(User, uid)
             if u is not None:
                 out.append((u, val))
+            if len(out) >= limit:
+                break
         return out
 
     # ---------------------------------------------------------------- Stars bilan ko'tarish
@@ -341,12 +351,13 @@ class CardLevelService:
             orders = [1, 2, 3, 4, 5, 6]
         max_ord = max(orders)
         pairs = cfg.get("merge_pairs") if isinstance(cfg.get("merge_pairs"), dict) else {}
-        cost = max(2, int(cfg.get("merge_count", 3)))
         out = []
         for order in orders:
             if order >= max_ord:
                 continue
-            if pairs.get(str(order), True):
+            raw_cost = int(cfg.get(f"merge_cost_{order}", cfg.get("merge_count", 3)))
+            if pairs.get(str(order), True) and raw_cost > 0:
+                cost = max(2, raw_cost)
                 out.append((order, cost))
         return out
 

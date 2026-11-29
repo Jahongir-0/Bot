@@ -52,6 +52,11 @@ class GameplayService:
     async def save_rank_definitions(session: AsyncSession, ranks: List[Dict[str, Any]]) -> None:
         if not ranks:
             raise ValueError("Kamida 1 ta rank bo‘lishi shart.")
+        ranks = [dict(rank) for rank in ranks]
+        for rank in ranks:
+            rank.setdefault("drop_probability", rank.get("chance", 0))
+            rank.setdefault("base_value", rank.get("value", 1000))
+            rank.setdefault("drop_limit", rank.get("drops", 1))
         total_prob = sum(int(r.get("drop_probability", 0)) for r in ranks)
         if total_prob != 100:
             raise ValueError(f"Barcha ranklar drop ehtimolligi yig‘indisi 100% bo‘lishi shart (hozir: {total_prob}%).")

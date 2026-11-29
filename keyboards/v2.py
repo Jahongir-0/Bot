@@ -325,6 +325,14 @@ def admin_v2_card_detail_kb(owner_id: int, card: Card, tab: str = "all", page: i
         InlineKeyboardButton(text="📖 Batafsil", callback_data=AdmV2Cb(owner_id=owner_id, sec="cards", act="about", tid=card.id).pack()),
         InlineKeyboardButton(text="🔨 Auksion", callback_data=AdmV2Cb(owner_id=owner_id, sec="auction", act="new_card", tid=card.id).pack()),
     )
+    from utils.elements import element_label
+
+    b.row(
+        InlineKeyboardButton(
+            text=f"🧬 Tur: {element_label(card)} (almashtirish)",
+            callback_data=AdmV2Cb(owner_id=owner_id, sec="cards", act="elem", tid=card.id, ext=tab, p=page).pack(),
+        )
+    )
     if card.dropped_count == 0 and not card.is_event_card and not card.is_deleted:
         preset_lvl = max(1, int(getattr(card, "preset_level", 1) or 1))
         b.row(

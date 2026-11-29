@@ -106,6 +106,7 @@ async def test_quest_counts_divine_rarity_and_new_metrics(db_session):
     divine_card = Card(
         character_name="Test Divine",
         anime_name="Test Anime",
+        image="https://example.test/divine.png",
         rarity="Divine",
         base_value=60000,
         card_code="DIV-999",

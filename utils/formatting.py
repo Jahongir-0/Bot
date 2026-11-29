@@ -118,6 +118,15 @@ def format_card_block(
     return "\n".join(lines)
 
 
+def _element_label(card) -> str:
+    from utils.elements import element_label
+
+    try:
+        return element_label(card)
+    except Exception:
+        return "—"
+
+
 def format_v25_card_caption(
     card: Card,
     *,
@@ -155,6 +164,7 @@ def format_v25_card_caption(
         f"⭐ Daraja　<b>{level}</b> / {int(max_level)}",
         f"<code>{level_bar(level, max_level)}</code>",
         f"💪 Kuch　<b>{fmt_coins(power)}</b>",
+        f"🧬 Tur　{_element_label(card)}",
         f"{level_title_emoji} <i>{esc(level_title_name)}</i>",
     ]
     lines = [
@@ -283,7 +293,7 @@ def _level_bar(xp: int, per_level: int = 250) -> str:
 def format_profile_message(
     user: User,
     global_rank: int,
-    group_rank: Optional[int],
+    group_rank: Optional[int] = None,
     rarest_card: Optional[Card] = None,
     showcase_cards: Optional[List[Card]] = None,
     achievements_count: int = 0,

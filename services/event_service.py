@@ -275,7 +275,11 @@ class EventService:
     # Coin bilan sotib olish
     # ------------------------------------------------------------------
     @staticmethod
-    async def buy_with_coins(session: AsyncSession, event_id: int, user: User) -> EventResult:
+    async def buy_with_coins(session: AsyncSession, event_id: int, user: User | int) -> EventResult:
+        if isinstance(user, int):
+            user = await session.get(User, user)
+            if user is None:
+                return EventResult(False, "Foydalanuvchi topilmadi.", "invalid")
         pair = await EventService.get_event_with_card(session, event_id)
         if pair is None:
             return EventResult(False, "Event topilmadi.", "invalid")

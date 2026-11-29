@@ -341,7 +341,6 @@ class DropService:
         )
         if upd.rowcount != 1:
             return None
-        card.dropped_count = int(card.dropped_count or 0) + 1
 
         reward = await DropService.calculate_drop_reward(session, card, group)
         drop = ActiveDrop(

@@ -150,6 +150,46 @@ def upgrade_schema_sync(conn: Connection) -> None:
 
     dialect = conn.dialect.name
     insp = inspect(conn)
+    if insp.has_table("offers"):
+        foreign_keys = insp.get_foreign_keys("offers")
+        offer_card_fk = next(
+            (fk for fk in foreign_keys if fk.get("constrained_columns") == ["user_card_id"]),
+            None,
+        )
+        offer_card_column = next(
+            (col for col in insp.get_columns("offers") if col["name"] == "user_card_id"),
+            None,
+        )
+        if offer_card_column is not None and (
+            not offer_card_column.get("nullable", False)
+            or not offer_card_fk
+            or str(offer_card_fk.get("options", {}).get("ondelete", "")).upper() != "SET NULL"
+        ):
+            from alembic.migration import MigrationContext
+            from alembic.operations import Operations
+            from sqlalchemy import Integer
+
+            naming = {
+                "fk": "fk_%(table_name)s_%(column_0_name)s_%(referred_table_name)s",
+            }
+            operations = Operations(MigrationContext.configure(conn))
+            fk_name = (offer_card_fk or {}).get("name") or "fk_offers_user_card_id_user_cards"
+            with operations.batch_alter_table("offers", naming_convention=naming) as batch:
+                if offer_card_fk:
+                    batch.drop_constraint(fk_name, type_="foreignkey")
+                batch.alter_column(
+                    "user_card_id",
+                    existing_type=Integer(),
+                    nullable=True,
+                )
+                batch.create_foreign_key(
+                    "fk_offers_user_card_id_user_cards",
+                    "user_cards",
+                    ["user_card_id"],
+                    ["id"],
+                    ondelete="SET NULL",
+                )
+
     added_drop_limit = False
 
     for table, cols in _col_defs(dialect).items():

@@ -50,7 +50,7 @@ async def test_stale_transfer_lock_reconcile_and_manual_unlock(db_session):
     await db_session.refresh(uc)
     assert uc.is_locked is True
 
-    kind, tr_id = await CollectionService.get_card_lock_info(db_session, uc.id)
+    kind, tr_id, _label = await CollectionService.get_card_lock_info(db_session, uc.id)
     assert kind == "transfer" and tr_id == res.transfer.id
 
     res.transfer.expires_at = utcnow() - timedelta(minutes=2)
@@ -154,8 +154,8 @@ async def test_admin_unban_protection_and_exclusion_from_rankings_and_search(db_
     assert "Admin (reytingdan tashqari)" in prof_txt
 
     power_top = await CardLevelService.top_power(db_session, limit=10)
-    assert adm_user.id not in {u.id for u, _, _ in power_top}
-    assert normal_u.id in {u.id for u, _, _ in power_top}
+    assert adm_user.id not in {u.id for u, _ in power_top}
+    assert normal_u.id in {u.id for u, _ in power_top}
 
     # SearchService admin kartalarini yashiradi
     s_global, _ = await SearchService.search_global_cards(db_session, mode="character", query="Ranking Hero", page=1, page_size=20)

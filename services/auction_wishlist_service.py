@@ -2,7 +2,7 @@ import logging
 from datetime import timedelta
 from typing import List, Optional, Tuple
 
-from sqlalchemy import func, select, update
+from sqlalchemy import case, func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -145,6 +145,7 @@ class AuctionWishlistService:
             starts_at=now,
             ends_at=now + timedelta(hours=min(168, int(hours))),
             status="active",
+            card_level=max(1, int(getattr(card, "preset_level", 1) or 1)),
         )
         session.add(auc)
         await session.flush()
@@ -299,7 +300,10 @@ class AuctionWishlistService:
                     .where(User.id == prev_bidder_id)
                     .values(
                         coins=User.coins + prev_amount,
-                        locked_coins=func.greatest(0, User.locked_coins - prev_amount),
+                        locked_coins=case(
+                            (User.locked_coins <= prev_amount, 0),
+                            else_=User.locked_coins - prev_amount,
+                        ),
                         updated_at=utcnow(),
                     )
                 )
@@ -352,7 +356,10 @@ class AuctionWishlistService:
             update(User)
             .where(User.id == winner_id)
             .values(
-                locked_coins=func.greatest(0, User.locked_coins - price),
+                locked_coins=case(
+                    (User.locked_coins <= price, 0),
+                    else_=User.locked_coins - price,
+                ),
                 auction_wins=User.auction_wins + 1,
                 updated_at=utcnow(),
             )
@@ -444,6 +451,7 @@ class AuctionWishlistService:
                         uc = UserCard(
                             user_id=winner_id,
                             card_id=auc.card_id,
+                            level=max(1, int(auc.card_level or 1)),
                             acquired_via="auction",
                             card_state="OWNED",
                             acquired_price_coins=price,
@@ -598,7 +606,10 @@ class AuctionWishlistService:
                 .where(User.id == auc.highest_bidder_id)
                 .values(
                     coins=User.coins + refund_amt,
-                    locked_coins=func.greatest(0, User.locked_coins - refund_amt),
+                    locked_coins=case(
+                        (User.locked_coins <= refund_amt, 0),
+                        else_=User.locked_coins - refund_amt,
+                    ),
                     updated_at=utcnow(),
                 )
             )

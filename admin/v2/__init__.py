@@ -19,6 +19,8 @@ from admin.v2 import (
     history,
     groups_hub,
     referral,
+    passive,
+    battle,
     backup,
     support,
     economy,
@@ -42,6 +44,8 @@ router.include_router(report.router)
 router.include_router(history.router)
 router.include_router(groups_hub.router)
 router.include_router(referral.router)
+router.include_router(passive.router)
+router.include_router(battle.router)
 router.include_router(backup.router)
 router.include_router(support.router)
 router.include_router(economy.router)

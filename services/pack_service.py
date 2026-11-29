@@ -191,13 +191,30 @@ class PackService:
                 user.level = max(1, 1 + (user.xp // 250))
                 await session.flush()
                 if dup is not None and not dup.maxed:
+                    cashback = int(price * int((await CardLevelService.get_config(session)).get("dup_refund_percent", 50)) / 100)
+                    if cashback > 0:
+                        await UserService.credit_coins(
+                            session,
+                            user_id,
+                            cashback,
+                            "pack_duplicate_cashback",
+                            f"Duplicate card in {cfg['name']}: {card.character_name}",
+                        )
                     msg = (
                         f"🔁 <b>Dublikat karta tushdi!</b>\n"
                         f"<b>{card.character_name}</b> sizda bor edi — <b>daraja ko‘tarildi:</b> "
                         f"{dup.level_before} → <b>{dup.level_after}</b> · {CardLevelService.title_text(dup.level_after)}\n"
+                        f"🪙 +{cashback:,} keshbek · "
                         f"⚡ +10 XP"
                     )
-                    return PackOpenResult(success=True, message=msg, card=card, is_duplicate=True, price_paid=price)
+                    return PackOpenResult(
+                        success=True,
+                        message=msg,
+                        card=card,
+                        is_duplicate=True,
+                        cashback_coins=cashback,
+                        price_paid=price,
+                    )
                 refund = dup.refund if dup is not None else 0
                 return PackOpenResult(
                     success=True,

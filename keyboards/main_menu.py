@@ -39,7 +39,8 @@ def main_menu_kb(owner_id: int, is_admin: bool = False) -> InlineKeyboardMarkup:
         InlineKeyboardButton(text="💎 Vip", callback_data=VipCb(owner_id=owner_id, act="v").pack()),
         _nav(owner_id, "⭐ Stars", "stars"),
     )
-    b.row(_nav(owner_id, "🎁 Bonus", "daily"), _nav(owner_id, "🎮 O‘yinlar", "grp_play"))
+    b.row(_nav(owner_id, "🎁 Bonus", "daily"), _nav(owner_id, "💰 Daromad", "income"))
+    b.row(_nav(owner_id, "⚔️ Jang", "battle"), _nav(owner_id, "🎮 O‘yinlar", "grp_play"))
     b.row(
         InlineKeyboardButton(text="🔔 Xabarlar", callback_data=NotifCb(owner_id=owner_id, act="v").pack()),
         InlineKeyboardButton(text="💬 Aloqa", callback_data=SupCb(owner_id=owner_id, act="v").pack()),
