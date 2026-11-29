@@ -22,7 +22,7 @@ jobs:
         env:
           BOT_TOKEN: 123456:TEST_TOKEN_DO_NOT_USE
           ADMIN_IDS: 999999
-          DATABASE_URL: sqlite+aiosqlite:///:memory:
+          DATABASE_URL: 'sqlite+aiosqlite:///:memory:'
           REDIS_URL: ''
           STARS_PAYMENT_SECRET: test-secret-for-ci-32-characters!!
         run: pytest -q
