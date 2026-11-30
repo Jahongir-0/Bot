@@ -25,6 +25,9 @@ router = Router(name="battle")
 PER_PAGE = 8
 
 _TEAM: Dict[int, List[int]] = {}  # telegram_id -> tanlangan UserCard.id lar
+_OPP: Dict[int, dict] = {}        # telegram_id -> jangdan oldin ko'rsatilgan raqib
+_REROLL: Dict[int, int] = {}      # telegram_id -> raqib almashtirishlar soni
+MAX_REROLL = 3
 
 
 class BattleCb(CallbackData, prefix="btl"):
@@ -40,6 +43,8 @@ def _cb(owner: int, act: str, v: int = 0, p: int = 1) -> str:
 
 # ----------------------------------------------------------------- bosh ekran
 async def _home(target, db_user_id: int, owner: int) -> None:
+    _OPP.pop(owner, None)
+    _REROLL.pop(owner, None)
     async with get_session() as session:
         user = await session.get(User, db_user_id)
         cfg = await BattleService.get_config(session)
@@ -57,6 +62,11 @@ async def _home(target, db_user_id: int, owner: int) -> None:
             f"🃏 Kartalaringiz: <b>{n_cards}</b> (har karta kuniga {cfg['card_daily_uses']} marta jang qiladi)\n\n"
             "🔥 Olov > 🌍 Yer > 🌊 Suv > 🔥 Olov\n✨ Nur ⇄ 🌑 Qorong‘u"
         )
+        hist = b.get("history") or []
+        if hist:
+            text += "\n\n📜 <b>So‘nggi janglar:</b>\n" + "\n".join(
+                f"{'✅' if h.get('won') else '❌'} {esc(str(h.get('opp', '?')))} — {h.get('score', '')}" for h in hist[:3]
+            )
     kb = InlineKeyboardBuilder()
     if cfg["enabled"] and n_cards >= TEAM_SIZE:
         kb.row(InlineKeyboardButton(text="⚔️ Jang boshlash", callback_data=_cb(owner, "pick")))
@@ -91,12 +101,21 @@ async def _pick(target, db_user_id: int, owner: int, page: int) -> None:
         cards = await BattleService.user_cards(session, user.id)
     team = [i for i in _TEAM.get(owner, []) if any(uc.id == i for uc, _c, _p in cards)]
     _TEAM[owner] = team
+    if owner not in _OPP:
+        async with get_session() as session:
+            me = await session.get(User, db_user_id)
+            _OPP[owner] = await BattleService.pick_opponent(session, me, cfg)
+    opp = _OPP[owner]
     pages = max(1, math.ceil(len(cards) / PER_PAGE))
     page = max(1, min(page, pages))
     chunk = cards[(page - 1) * PER_PAGE : page * PER_PAGE]
     team_power = sum(p for uc, _c, p in cards if uc.id in team)
+    opp_power = sum(p for _n, _e, p in opp["team"])
     lines = [
         "⚔️ <b>JAMOA TUZISH</b>\n━━━━━━━━━━━━━━━",
+        f"🎯 <b>Raqib:</b> {esc(opp['name'])} · jamoa kuchi <b>{fmt_coins(opp_power)}</b>",
+        *[f"   {LABELS[e].split()[0]} {esc(n)} ({fmt_coins(p)})" for n, e, p in opp["team"]],
+        "💡 <i>Raqib kartalariga qarshi ustun turdagi kartani tanlang (🔥>🌍>🌊>🔥, ✨⇄🌑).</i>\n",
         f"Tanlandi: <b>{len(team)}/{TEAM_SIZE}</b> · jamoa kuchi: <b>{fmt_coins(team_power)}</b>",
         "<i>Karta ustiga bossangiz tanlanadi/bekor bo‘ladi. 😴 — bugun dam olgan karta.</i>",
     ]
@@ -121,6 +140,9 @@ async def _pick(target, db_user_id: int, owner: int, page: int) -> None:
         InlineKeyboardButton(text="🎲 Eng kuchli 3 ta", callback_data=_cb(owner, "auto", 0, page)),
         InlineKeyboardButton(text="🧹 Tozalash", callback_data=_cb(owner, "clear", 0, page)),
     )
+    left_rr = MAX_REROLL - _REROLL.get(owner, 0)
+    if left_rr > 0:
+        kb.row(InlineKeyboardButton(text=f"🔄 Boshqa raqib ({left_rr})", callback_data=_cb(owner, "reroll", 0, page)))
     if len(team) == TEAM_SIZE:
         kb.row(InlineKeyboardButton(text="⚔️ JANGNI BOSHLASH", callback_data=_cb(owner, "go")))
     kb.row(InlineKeyboardButton(text="⬅️ Orqaga", callback_data=_cb(owner, "home")))
@@ -130,6 +152,17 @@ async def _pick(target, db_user_id: int, owner: int, page: int) -> None:
 @router.callback_query(BattleCb.filter(F.act == "pick"))
 async def cb_pick(callback: CallbackQuery, callback_data: BattleCb, db_user: User) -> None:
     await _pick(callback, db_user.id, callback.from_user.id, callback_data.p)
+
+
+@router.callback_query(BattleCb.filter(F.act == "reroll"))
+async def cb_reroll(callback: CallbackQuery, callback_data: BattleCb, db_user: User) -> None:
+    owner = callback.from_user.id
+    if _REROLL.get(owner, 0) >= MAX_REROLL:
+        await callback.answer("Raqibni almashtirish limiti tugadi.", show_alert=True)
+        return
+    _REROLL[owner] = _REROLL.get(owner, 0) + 1
+    _OPP.pop(owner, None)
+    await _pick(callback, db_user.id, owner, callback_data.p)
 
 
 @router.callback_query(BattleCb.filter(F.act.in_({"tog", "auto", "clear"})))
@@ -170,7 +203,7 @@ async def cb_go(callback: CallbackQuery, db_user: User) -> None:
     team = list(_TEAM.get(owner, []))
     async with get_session() as session:
         user = await session.get(User, db_user.id)
-        res = await BattleService.fight(session, user, team)
+        res = await BattleService.fight(session, user, team, _OPP.get(owner))
         if res["ok"]:
             await session.commit()
         else:
@@ -179,6 +212,8 @@ async def cb_go(callback: CallbackQuery, db_user: User) -> None:
         await callback.answer(res["error"], show_alert=True)
         return
     _TEAM.pop(owner, None)
+    _OPP.pop(owner, None)
+    _REROLL.pop(owner, None)
     head = "🏆 <b>G‘ALABA!</b>" if res["won"] else "💔 <b>MAG‘LUBIYAT</b>"
     lines = [
         f"{head}\n━━━━━━━━━━━━━━━",

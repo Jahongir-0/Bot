@@ -4,7 +4,7 @@ import io
 import logging
 
 from aiogram import F, Router
-from aiogram.filters import Command
+from aiogram.filters import Command, CommandStart
 from aiogram.exceptions import TelegramBadRequest
 from aiogram.fsm.context import FSMContext
 from aiogram.types import CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup, Message
@@ -786,28 +786,40 @@ async def cb_v2_card_detail(callback: CallbackQuery, callback_data: AdmV2Cb, adm
     await edit_or_answer(callback, text, reply_markup=kb)
 
 
-@router.message(Command("ac"))
-async def cmd_admin_open_card(message: Message, admin_perms: set | None = None) -> None:
-    """Admin inline qidiruvdan kelgan /ac <id>: admin karta boshqaruv oynasini ochadi."""
+async def _open_card_admin(message: Message, card_id: int, admin_perms: set | None, delete_cmd: bool = True) -> None:
+    """Admin karta boshqaruv oynasini ochadi (tahrirlash, o'chirish, event, auksion, daraja, market, berish...)."""
     if not has_admin_perm(message.from_user, admin_perms, "cards"):
         return
-    parts = (message.text or "").split()
-    if len(parts) < 2 or not parts[1].isdigit():
-        await message.answer("ℹ️ Foydalanish: <code>/ac KARTA_ID</code>")
-        return
     async with get_session() as session:
-        card = await session.get(Card, int(parts[1]))
+        card = await session.get(Card, card_id)
         if card is None:
             await message.answer("❌ Karta topilmadi.")
             return
         text = await _build_v2_card_detail_text(session, card)
     admin_nav.remember(message.from_user.id, "v")
     kb = admin_v2_card_detail_kb(message.from_user.id, card, tab="all", page=1, is_super=is_super_admin(message.from_user))
-    await safe_delete(message.bot, message.chat.id, message.message_id)
+    if delete_cmd:
+        await safe_delete(message.bot, message.chat.id, message.message_id)
     try:
         await send_card_message(message.bot, message.chat.id, card, text, kb)
     except Exception:
         await message.answer(text, reply_markup=kb)
+
+
+@router.message(Command("ac"))
+async def cmd_admin_open_card(message: Message, admin_perms: set | None = None) -> None:
+    """/ac <id> — admin karta boshqaruv oynasi."""
+    parts = (message.text or "").split()
+    if len(parts) < 2 or not parts[1].isdigit():
+        await message.answer("ℹ️ Foydalanish: <code>/ac KARTA_ID</code>")
+        return
+    await _open_card_admin(message, int(parts[1]), admin_perms)
+
+
+@router.message(CommandStart(deep_link=True, magic=F.args.regexp(r"^ac_(\d+)$").as_("m")))
+async def cmd_start_open_card(message: Message, m, admin_perms: set | None = None) -> None:
+    """Admin inline natijadagi «🛠 Botda boshqarish» tugmasi (t.me/bot?start=ac_ID)."""
+    await _open_card_admin(message, int(m.group(1)), admin_perms)
 
 
 @router.callback_query(AdmV2Cb.filter((F.sec == "cards") & (F.act == "lvl_info")))
@@ -1147,6 +1159,38 @@ async def cb_v2_card_search_prompt(callback: CallbackQuery, callback_data: AdmV2
     )
 
 
+async def _render_card_search(target, owner: int, q: str, next_act: str) -> None:
+    async with get_session() as session:
+        cards, total = await AdminService.get_v2_cards_by_tab(session, tab="all", query=q, page=1, page_size=20)
+    if not cards:
+        await edit_or_answer(
+            target,
+            f"📭 <code>{esc(q)}</code> bo‘yicha karta topilmadi.",
+            reply_markup=admin_v2_cards_menu_kb(owner),
+        )
+        return
+    admin_nav.set_search(owner, "card", q, next_act=next_act)
+    admin_nav.remember(owner, "srch_res")  # karta ichidan «orqaga» shu natijalarga qaytaradi
+    b = InlineKeyboardBuilder()
+    for c in cards:
+        meta = get_rarity_meta(c.rarity)
+        b.row(
+            InlineKeyboardButton(
+                text=f"{meta.emoji} {c.character_name[:22]} · {c.anime_name[:16]} ({c.card_code})"[:60],
+                callback_data=AdmV2Cb(owner_id=owner, sec="cards", act=next_act, tid=c.id).pack(),
+            )
+        )
+    b.row(
+        InlineKeyboardButton(text="🔍 Yangi qidiruv", callback_data=AdmV2Cb(owner_id=owner, sec="cards", act="search").pack()),
+        InlineKeyboardButton(text="⬅️ Karta bo‘limi", callback_data=AdmV2Cb(owner_id=owner, sec="hub", act="v", ext="cards_evt").pack()),
+    )
+    await edit_or_answer(
+        target,
+        f"🔍 <b>{esc(q)}</b> — topildi: <b>{total}</b> ta karta (20 tagacha ko‘rsatilmoqda):",
+        reply_markup=b.as_markup(),
+    )
+
+
 @router.message(AdminV2States.waiting_card_search, NotCommandFilter())
 async def fsm_v2_card_search(message: Message, state: FSMContext) -> None:
     data = await state.get_data()
@@ -1155,22 +1199,19 @@ async def fsm_v2_card_search(message: Message, state: FSMContext) -> None:
     q = (message.text or "").strip()
     next_act = data.get("next_act", "card_det")
     await state.clear()
-    async with get_session() as session:
-        cards, total = await AdminService.get_v2_cards_by_tab(session, tab="all", query=q, page=1, page_size=20)
-    if not cards:
-        await message.answer(f"📭 <code>{esc(q)}</code> bo‘yicha karta topilmadi.", reply_markup=admin_v2_cards_menu_kb(message.from_user.id))
+    await _render_card_search(message, message.from_user.id, q, next_act)
+
+
+@router.callback_query(AdmV2Cb.filter((F.sec == "cards") & (F.act == "srch_res")))
+async def cb_v2_card_search_results(callback: CallbackQuery, admin_perms: set | None = None) -> None:
+    """Karta ichidan «orqaga» bosilganda oxirgi qidiruv natijalari qayta ochiladi."""
+    if await _deny_if_no_perm(callback, admin_perms, "cards"):
         return
-    b = InlineKeyboardBuilder()
-    for c in cards:
-        meta = get_rarity_meta(c.rarity)
-        b.row(
-            InlineKeyboardButton(
-                text=f"{meta.emoji} {c.character_name[:22]} · {c.anime_name[:16]} ({c.card_code})"[:60],
-                callback_data=AdmV2Cb(owner_id=message.from_user.id, sec="cards", act=next_act, tid=c.id).pack(),
-            )
-        )
-    b.row(InlineKeyboardButton(text="⬅️ ORQAGA (ro‘yxat)", callback_data=admin_nav.back_callback(message.from_user.id)))
-    await message.answer(f"🔍 Topildi: <b>{total}</b> ta karta (20 tagacha ko‘rsatilmoqda):", reply_markup=b.as_markup())
+    st = admin_nav.get_search(callback.from_user.id, "card")
+    if not st:
+        await callback.answer("Qidiruv eskirgan. Qaytadan qidiring.", show_alert=True)
+        return
+    await _render_card_search(callback, callback.from_user.id, st["q"], st.get("next_act", "card_det"))
 
 
 @router.callback_query(AdmV2Cb.filter((F.sec == "cards") & (F.act == "edit_pick")))

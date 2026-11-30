@@ -4,7 +4,7 @@ import logging
 from typing import Optional
 
 from aiogram import F, Router
-from aiogram.filters import Command
+from aiogram.filters import Command, CommandStart
 from aiogram.fsm.context import FSMContext
 from aiogram.types import CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup, Message
 from aiogram.utils.keyboard import InlineKeyboardBuilder
@@ -55,6 +55,14 @@ async def cb_admin_users_menu(callback: CallbackQuery, state: FSMContext) -> Non
 
 
 async def _show_admin_users_list(callback: CallbackQuery, filter_mode: str, page: int) -> None:
+    if filter_mode == "srch":  # qidiruv natijalaridan kirib qaytilganda — oxirgi natijalar
+        from utils import admin_nav
+
+        q = admin_nav.get_search(callback.from_user.id, "user").get("q")
+        if q:
+            await _render_user_search(callback, callback.from_user.id, q)
+            return
+        filter_mode = "all"
     async with get_session() as session:
         users, total = await AdminService.get_users_paginated(
             session, filter_mode=filter_mode, page=page, page_size=PAGE_SIZE
@@ -186,6 +194,14 @@ async def cmd_admin_open_user(message: Message, admin_perms: set | None = None) 
     await _render_admin_user(message, message.from_user.id, int(parts[1]))
 
 
+@router.message(CommandStart(deep_link=True, magic=F.args.regexp(r"^au_(\d+)$").as_("m")))
+async def cmd_start_open_user(message: Message, m, admin_perms: set | None = None) -> None:
+    """Admin inline natijadagi «🛠 Botda boshqarish» tugmasi (t.me/bot?start=au_ID)."""
+    if not has_admin_perm(message.from_user, admin_perms, "users"):
+        return
+    await _render_admin_user(message, message.from_user.id, int(m.group(1)))
+
+
 @router.callback_query(AdminCb.filter((F.section == "users") & (F.action == "detail")))
 async def cb_admin_user_detail(callback: CallbackQuery, callback_data: AdminCb) -> None:
     await _render_admin_user(callback, callback.from_user.id, callback_data.target_id)
@@ -297,20 +313,18 @@ async def cb_admin_user_search(callback: CallbackQuery, state: FSMContext) -> No
     await edit_or_answer(callback, "🔍 Foydalanuvchi <b>Telegram ID</b>, <b>ism</b> yoki <b>@username</b> ni yozing:\n<i>Bekor: /cancel</i>")
 
 
-@router.message(AdminStates.user_search, NotCommandFilter())
-async def fsm_admin_user_search(message: Message, state: FSMContext) -> None:
-    data = await state.get_data()
-    if data.get("owner_tg_id") != message.from_user.id:
-        return
-    q = (message.text or "").strip()
-    await state.clear()
+async def _render_user_search(target, owner: int, q: str) -> None:
+    from utils import admin_nav
+
     async with get_session() as session:
         matches = await AdminService.search_users_for_admin(session, q, limit=20)
     if not matches:
-        await message.answer("❌ Foydalanuvchi topilmadi.", reply_markup=admin_users_menu_kb(message.from_user.id))
+        await edit_or_answer(target, "❌ Foydalanuvchi topilmadi.", reply_markup=admin_users_menu_kb(owner))
         return
+    admin_nav.set_search(owner, "user", q)
+    admin_nav.remember_users_list(owner, "srch", 1)  # profildan «orqaga» shu natijalarga qaytaradi
     if len(matches) == 1:
-        await _render_admin_user(message, message.from_user.id, matches[0].id)
+        await _render_admin_user(target, owner, matches[0].id)
         return
     b = InlineKeyboardBuilder()
     for u in matches:
@@ -318,11 +332,24 @@ async def fsm_admin_user_search(message: Message, state: FSMContext) -> None:
         b.row(
             InlineKeyboardButton(
                 text=f"{st} {u.display_name[:26]} ({u.telegram_id})"[:60],
-                callback_data=AdminCb(owner_id=message.from_user.id, section="users", action="detail", target_id=u.id).pack(),
+                callback_data=AdminCb(owner_id=owner, section="users", action="detail", target_id=u.id).pack(),
             )
         )
-    b.row(InlineKeyboardButton(text="⬅️ ORQAGA", callback_data=AdminCb(owner_id=message.from_user.id, section="users", action="menu").pack()))
-    await message.answer(f"🔍 Topildi: <b>{len(matches)}</b> ta foydalanuvchi:", reply_markup=b.as_markup())
+    b.row(
+        InlineKeyboardButton(text="🔍 Yangi qidiruv", callback_data=AdminCb(owner_id=owner, section="users", action="search_prompt").pack()),
+        InlineKeyboardButton(text="⬅️ Foydalanuvchilar", callback_data=AdminCb(owner_id=owner, section="users", action="menu").pack()),
+    )
+    await edit_or_answer(target, f"🔍 <b>{esc(q)}</b> — topildi: <b>{len(matches)}</b> ta foydalanuvchi:", reply_markup=b.as_markup())
+
+
+@router.message(AdminStates.user_search, NotCommandFilter())
+async def fsm_admin_user_search(message: Message, state: FSMContext) -> None:
+    data = await state.get_data()
+    if data.get("owner_tg_id") != message.from_user.id:
+        return
+    q = (message.text or "").strip()
+    await state.clear()
+    await _render_user_search(message, message.from_user.id, q)
 
 
 @router.callback_query(AdminCb.filter((F.section == "users") & (F.action.in_({"add_coins", "sub_coins"}))))

@@ -20,7 +20,9 @@ from admin.v2 import (
     groups_hub,
     referral,
     passive,
+    admin_log,
     battle,
+    visibility,
     backup,
     support,
     economy,
@@ -28,6 +30,7 @@ from admin.v2 import (
 
 router = Router(name="admin_v2")
 router.include_router(hub.router)
+router.include_router(admin_log.router)
 router.include_router(cards.router)
 router.include_router(json_import.router)
 router.include_router(groups_drop.router)
@@ -46,6 +49,7 @@ router.include_router(groups_hub.router)
 router.include_router(referral.router)
 router.include_router(passive.router)
 router.include_router(battle.router)
+router.include_router(visibility.router)
 router.include_router(backup.router)
 router.include_router(support.router)
 router.include_router(economy.router)

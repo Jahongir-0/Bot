@@ -321,6 +321,25 @@ class DropService:
         return [(r[0], r[1]) for r in rows]
 
     @staticmethod
+    async def get_drop_by_message(
+        session: AsyncSession, telegram_chat_id: int, telegram_message_id: int
+    ) -> Optional[Tuple[ActiveDrop, Card]]:
+        """Guruhdagi drop xabariga mos dropni (olingan yoki olinmagan) topadi."""
+        row = (
+            await session.execute(
+                select(ActiveDrop, Card)
+                .join(Card, Card.id == ActiveDrop.card_id)
+                .where(
+                    ActiveDrop.telegram_chat_id == telegram_chat_id,
+                    ActiveDrop.telegram_message_id == telegram_message_id,
+                )
+                .order_by(ActiveDrop.id.desc())
+                .limit(1)
+            )
+        ).first()
+        return (row[0], row[1]) if row else None
+
+    @staticmethod
     async def calculate_drop_reward(session: AsyncSession, card: Card, group: Group) -> int:
         # V2 qoidasi: drop orqali karta olganda coin berilmaydi
         return 0

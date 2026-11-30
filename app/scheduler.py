@@ -202,11 +202,22 @@ async def _dispatch_slot(bot: Bot, schedule_id: int) -> None:
         # Guruhda haqiqiy a'zolar admin belgilagan minimumdan kam bo'lsa karta tushmaydi
         _rules = await SettingsService.get_drop_rules(session)
         _min_members = max(0, int(_rules.get("min_members", 0)))
-        if _min_members and group.member_count is not None and int(group.member_count) < _min_members:
-            s_row.status = "skipped"
-            await session.commit()
-            logger.info("Group %s has %s members (< %s); drop skipped.", group.telegram_chat_id, group.member_count, _min_members)
-            return
+        if _min_members:
+            # Har safar Telegram'dan HAQIQIY (botlarsiz) a'zolar sonini yangilab tekshiramiz: eski/None kesh tufayli
+            # kam a'zoli guruhga karta tushib ketmasligi uchun.
+            real_members = None
+            stats = await GroupPolicyService.fetch_member_stats(bot, group.telegram_chat_id)
+            if stats is not None:
+                real_members = int(stats.real)
+                group.member_count = real_members
+                group.member_count_updated_at = utcnow()
+            else:
+                real_members = await DropService.refresh_member_count(bot, session, group, max_age_hours=1.0)
+            if real_members is not None and int(real_members) < _min_members:
+                s_row.status = "skipped"
+                await session.commit()
+                logger.info("Group %s has %s real members (< %s); drop skipped.", group.telegram_chat_id, real_members, _min_members)
+                return
 
         # Slotni atomik band qilamiz (parallel ishlovdan himoya)
         claimed = await session.execute(

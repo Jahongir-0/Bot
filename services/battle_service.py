@@ -127,6 +127,24 @@ class BattleService:
                 return opp, cards
         return None
 
+    @staticmethod
+    async def pick_opponent(session: AsyncSession, me: User, cfg: Dict[str, Any]) -> Dict[str, Any]:
+        """Jangdan OLDIN ko'rsatiladigan raqib: {user_id, name, team:[(ism, element, kuch)], bot, scale}."""
+        mine = (await BattleService.user_cards(session, me.id))[:TEAM_SIZE]
+        my_power = sum(p for _uc, _c, p in mine) or 1
+        found = await BattleService.find_opponent(session, me, my_power, cfg)
+        if found:
+            opp, opp_cards = found
+            return {
+                "user_id": opp.id, "name": opp.display_name, "bot": False, "scale": 1.0,
+                "team": [(c.character_name, element_of(c), p) for _uc, c, p in opp_cards],
+            }
+        scale = random.uniform(0.85, 1.1)
+        team = []
+        for i, (_uc, c, p) in enumerate(mine or [(None, None, 100)] * TEAM_SIZE):
+            team.append((f"Bot-{i + 1}", random.choice(["fire", "earth", "water", "light", "dark"]), max(1, int(p * scale))))
+        return {"user_id": 0, "name": "🤖 Bot jangchisi", "bot": True, "scale": scale, "team": team}
+
     # ------------------------------------------------------------------ jang
     @staticmethod
     def resolve(team_a: List[Tuple[str, str, int]], team_b: List[Tuple[str, str, int]], bonus_pct: int) -> Tuple[List[dict], int, int]:
@@ -147,7 +165,7 @@ class BattleService:
         return rounds, wa, wb
 
     @staticmethod
-    async def fight(session: AsyncSession, me: User, selected_uc_ids: List[int]) -> Dict[str, Any]:
+    async def fight(session: AsyncSession, me: User, selected_uc_ids: List[int], opponent: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
         cfg = await BattleService.get_config(session)
         if not cfg["enabled"]:
             return {"ok": False, "error": "Janglar hozircha o‘chirilgan."}
@@ -166,18 +184,28 @@ class BattleService:
                 return {"ok": False, "error": f"«{c.character_name}» bugun dam oldi (kuniga {cfg['card_daily_uses']} marta)."}
             team.append((uc, c, p))
         my_power = sum(p for _uc, _c, p in team)
-        found = await BattleService.find_opponent(session, me, my_power, cfg)
-        if found:
-            opp, opp_cards = found
-            opp_name = opp.display_name
-            opp_team = [(c.character_name, element_of(c), p) for _uc, c, p in opp_cards]
-            opp_power = sum(p for _uc, _c, p in opp_cards)
-            opp_is_bot = False
-        else:
-            opp, opp_name, opp_is_bot = None, "🤖 Bot jangchisi", True
-            scale = random.uniform(0.85, 1.1)
-            opp_team = [(f"Bot-{i + 1}", random.choice(["fire", "earth", "water", "light", "dark"]), max(1, int(p * scale))) for i, (_uc, _c, p) in enumerate(team)]
-            opp_power = sum(p for _n, _e, p in opp_team)
+        opp = None
+        if opponent and not opponent.get("bot") and opponent.get("user_id"):
+            opp = await session.get(User, int(opponent["user_id"]))
+            if opp is not None:
+                fresh = (await BattleService.user_cards(session, opp.id))[:TEAM_SIZE]
+                opp_team = [(c.character_name, element_of(c), p) for _uc, c, p in fresh]
+                opp_name = opp.display_name
+                opp_is_bot = False
+        if opp is None:
+            if opponent and opponent.get("bot"):
+                opp_name, opp_is_bot, opp_team = "🤖 Bot jangchisi", True, [tuple(x) for x in opponent["team"]]
+            else:
+                found = await BattleService.find_opponent(session, me, my_power, cfg)
+                if found:
+                    opp, opp_cards = found
+                    opp_name, opp_is_bot = opp.display_name, False
+                    opp_team = [(c.character_name, element_of(c), p) for _uc, c, p in opp_cards]
+                else:
+                    opp_name, opp_is_bot = "🤖 Bot jangchisi", True
+                    scale = random.uniform(0.85, 1.1)
+                    opp_team = [(f"Bot-{i + 1}", random.choice(["fire", "earth", "water", "light", "dark"]), max(1, int(p * scale))) for i, (_uc, _c, p) in enumerate(team)]
+        opp_power = sum(p for _n, _e, p in opp_team)
         my_team = [(c.character_name, element_of(c), p) for _uc, c, p in team]
         rounds, wa, wb = BattleService.resolve(my_team, opp_team, cfg["type_bonus_pct"])
         won = wa > wb
@@ -202,6 +230,9 @@ class BattleService:
         else:
             b["losses"] += 1
             b["rating"] = max(0, b["rating"] - cfg["rating_loss"])
+        hist = list(b.get("history") or [])
+        hist.insert(0, {"opp": opp_name, "won": won, "score": f"{wa}:{wb}", "reward": reward, "at": utcnow().isoformat()})
+        b["history"] = hist[:10]
         BattleService.save_state(me, b)
         return {
             "ok": True, "won": won, "rounds": rounds, "wa": wa, "wb": wb, "reward": reward,

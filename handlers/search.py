@@ -6,6 +6,8 @@ from aiogram.filters import Command
 from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
 from aiogram.types import (
+    InlineKeyboardButton,
+    InlineKeyboardMarkup,
     CallbackQuery,
     InlineQuery,
     InlineQueryResultArticle,
@@ -377,114 +379,179 @@ async def cb_search_catalog_inspect(
     await callback.answer()
 
 
+INLINE_PAGE = 50  # Telegram bir javobda eng ko'pi bilan 50 ta natija qabul qiladi
+_BOT_USERNAME: dict = {}
+
+
+async def _bot_username(bot) -> str:
+    if "u" not in _BOT_USERNAME:
+        _BOT_USERNAME["u"] = (await bot.me()).username or ""
+    return _BOT_USERNAME["u"]
+
+
+def _inline_card_result(card, caption: str, title: str, desc: str, kb, result_id: str):
+    """Rasmli inline natija (file_id yoki URL), rasm bo'lmasa matnli natija."""
+    from utils.tg_helpers import card_image_ref
+
+    ref = (card_image_ref(card) or "").strip()
+    if ref.startswith("http://") or ref.startswith("https://"):
+        return InlineQueryResultPhoto(
+            id=result_id, photo_url=ref, thumbnail_url=ref, title=title, description=desc, caption=caption, reply_markup=kb
+        )
+    if ref:
+        return InlineQueryResultCachedPhoto(
+            id=result_id, photo_file_id=ref, title=title, description=desc, caption=caption, reply_markup=kb
+        )
+    return InlineQueryResultArticle(
+        id=result_id,
+        title=title,
+        description=desc,
+        input_message_content=InputTextMessageContent(message_text=caption),
+        reply_markup=kb,
+    )
+
+
 async def _admin_inline(inline_query: InlineQuery, rest: str) -> bool:
-    """Admin uchun inline qidiruv. Natijani tanlasa admin chatida /ac <id> yoki /au <id> yuboriladi va
-    bot admin boshqaruv oynasini (tahrirlash, o'chirish, event, auksion, daraja...) ochadi.
-    Admin bo'lmaganlar uchun False qaytaradi (oddiy qidiruv ishlaydi)."""
+    """Admin uchun inline qidiruv (rasmli, tushmagan kartalar ham). Natija tagidagi tugma admin boshqaruv
+    oynasini botda ochadi. Admin bo'lmaganlar uchun False qaytaradi (oddiy qidiruv ishlaydi)."""
     from services.community_service import CommunityService
     from services.history_service import HistoryService
     from utils.tg_helpers import is_super_admin
 
     tg = inline_query.from_user
+    offset = int(inline_query.offset) if (inline_query.offset or "").isdigit() else 0
     try:
+        bot_user = await _bot_username(inline_query.bot)
         async with get_session() as session:
             is_adm, perms = await CommunityService.get_admin_permissions(session, tg.id, tg.username)
             if not (is_adm or is_super_admin(tg)):
                 return False
             results = []
-            hint = InlineQueryResultArticle(
-                id="adm_help",
-                title="🛠 Admin qidiruv",
-                description="admin <karta> · admin user <foydalanuvchi>",
-                input_message_content=InputTextMessageContent(
-                    message_text="🛠 Admin inline: <code>@bot admin Gojo</code> (karta) yoki <code>@bot admin user @username</code>",
-                ),
-            )
+            if offset == 0:
+                results.append(
+                    InlineQueryResultArticle(
+                        id="adm_help",
+                        title="🛠 Admin qidiruv",
+                        description="admin <karta> · admin user <foydalanuvchi>",
+                        input_message_content=InputTextMessageContent(
+                            message_text="🛠 Admin inline: <code>@bot admin Gojo</code> (karta) yoki <code>@bot admin user @username</code>",
+                        ),
+                    )
+                )
+            next_offset = ""
             m_user = re.match(r"^(?:user|u|foydalanuvchi)\b\s*(.*)$", rest, re.I)
             if m_user:
                 if "users" not in perms and not is_super_admin(tg):
                     return False
-                users = await HistoryService.find_users(session, m_user.group(1).strip() or "a", limit=20)
+                users = await HistoryService.find_users(session, m_user.group(1).strip() or "a", limit=INLINE_PAGE)
                 for u in users:
                     status = "🚫 ban" if u.is_banned else "✅ faol"
+                    kb = InlineKeyboardMarkup(
+                        inline_keyboard=[[InlineKeyboardButton(text="🛠 Botda boshqarish", url=f"https://t.me/{bot_user}?start=au_{u.id}")]]
+                    )
                     results.append(
                         InlineQueryResultArticle(
                             id=f"adm_u_{u.id}",
                             title=f"👤 {u.display_name}",
                             description=f"ID {u.telegram_id} · 🪙 {u.coins:,} · 🎴 {u.total_cards} · {status}",
-                            input_message_content=InputTextMessageContent(message_text=f"/au {u.id}"),
+                            input_message_content=InputTextMessageContent(
+                                message_text=f"👤 <b>{esc(u.display_name)}</b>\nID: <code>{u.telegram_id}</code>\n🪙 {u.coins:,} · 🎴 {u.total_cards} · {status}"
+                            ),
+                            reply_markup=kb,
                         )
                     )
             else:
                 if "cards" not in perms and not is_super_admin(tg):
                     return False
-                cards, _t = await SearchService.search_catalog_cards(
-                    session=session, mode="any" if rest else "random", query=rest, page=1, page_size=20
+                lvl_cfg = await CardLevelService.get_config(session)
+                cards, total = await SearchService.search_catalog_cards(
+                    session=session,
+                    mode="any" if rest else "random",
+                    query=rest,
+                    page=offset // INLINE_PAGE + 1,
+                    page_size=INLINE_PAGE,
+                    include_unreleased=True,  # admin tushmagan kartalarni ham ko'radi
                 )
+                if offset + len(cards) < total and cards:
+                    next_offset = str(offset + INLINE_PAGE)
                 owners_map = await SearchService.get_card_owners_map(session, [c.id for c in cards])
                 for c in cards:
                     meta = get_rarity_meta(c.rarity)
                     owners = owners_map.get(c.id, [])
                     state = "🟢 faol" if c.is_available else "🔴 o‘chiq"
+                    sent = "tushgan" if c.dropped_count else "tushmagan"
+                    caption = (
+                        f"🛠 <b>{esc(c.character_name)}</b> · {meta.emoji} {esc(meta.name)}\n"
+                        f"📺 {esc(c.anime_name)} · <code>{esc(c.card_code)}</code>\n"
+                        f"{state} · {sent} · drop {c.dropped_count}/{c.drop_limit} · 👥 {len(owners)} ega"
+                    )
+                    kb = InlineKeyboardMarkup(
+                        inline_keyboard=[[InlineKeyboardButton(text="🛠 Botda boshqarish", url=f"https://t.me/{bot_user}?start=ac_{c.id}")]]
+                    )
                     results.append(
-                        InlineQueryResultArticle(
-                            id=f"adm_c_{c.id}",
-                            title=f"🛠 {meta.emoji} {c.character_name} · {c.card_code}",
-                            description=f"{c.anime_name} · {meta.name} · {state} · 👥 {len(owners)} ega · drop {c.dropped_count}/{c.drop_limit}",
-                            input_message_content=InputTextMessageContent(message_text=f"/ac {c.id}"),
+                        _inline_card_result(
+                            c,
+                            caption,
+                            f"🛠 {meta.emoji} {c.character_name} · {c.card_code}",
+                            f"{c.anime_name} · {meta.name} · {state} · {sent} · 👥 {len(owners)}",
+                            kb,
+                            f"adm_c_{c.id}",
                         )
                     )
-        await inline_query.answer([hint] + results, cache_time=2, is_personal=True)
+        await inline_query.answer(results, cache_time=2, is_personal=True, next_offset=next_offset)
     except Exception as exc:
-        logger.debug("Admin inline xatosi: %s", exc)
+        logger.warning("Admin inline xatosi: %s", exc)
         return False
     return True
 
 
 @router.inline_query()
 async def inline_card_search(inline_query: InlineQuery) -> None:
-    """Inline qidiruv: @botusername <so'rov>. Natijada karta egalari va eng yuqori daraja ko'rinadi."""
+    """Inline qidiruv: @botusername <so'rov>. Natijada karta egalari va eng yuqori daraja ko'rinadi.
+    Bir personajning barcha rasmlari (50 tagacha, keyingilari sahifalab) chiqadi, har natija tagida tugmalar bor."""
     q = (inline_query.query or "").strip()
-    # 🛠 ADMIN rejimi: «admin <so'rov>» (kartalar) yoki «admin user <so'rov>» (foydalanuvchilar)
     m_adm = re.match(r"^(?:admin|adm)\b\s*(.*)$", q, re.I)
     if m_adm:
-        handled = await _admin_inline(inline_query, m_adm.group(1).strip())
-        if handled:
+        if await _admin_inline(inline_query, m_adm.group(1).strip()):
             return
+    offset = int(inline_query.offset) if (inline_query.offset or "").isdigit() else 0
     try:
+        bot_user = await _bot_username(inline_query.bot)
         async with get_session() as session:
             lvl_cfg = await CardLevelService.get_config(session)
             rcfg = await SettingsService.get_rarity_config(session)
-            cards, _total = await SearchService.search_catalog_cards(
+            cards, total = await SearchService.search_catalog_cards(
                 session=session,
                 mode="any" if q else "random",
                 query=q,
-                page=1,
-                page_size=15,
+                page=offset // INLINE_PAGE + 1,
+                page_size=INLINE_PAGE,
             )
             owners_map = await SearchService.get_card_owners_map(session, [c.id for c in cards])
     except Exception as exc:
-        logger.debug("Inline query error: %s", exc)
+        logger.warning("Inline query error: %s", exc)
         await inline_query.answer([], cache_time=5)
         return
 
     results = []
-    guide_text = (
-        "🔍 Qanday qidiriladi?\n"
-        "• @bot_username Gojo — personaj ismi\n"
-        "• @bot_username Jujutsu Kaisen — anime nomi\n"
-        "• @bot_username Epic — rank\n"
-        "• @bot_username CRD-0001 — karta kodi\n"
-        "Bo‘sh qoldirsangiz — tasodifiy kartalar chiqadi."
-    )
-    results.append(
-        InlineQueryResultArticle(
-            id="help_search",
-            title="❓ Qanday qidiriladi?",
-            description="Ism · anime · rank · karta kodi bo‘yicha qidiring",
-            input_message_content=InputTextMessageContent(message_text=guide_text),
+    if offset == 0:
+        results.append(
+            InlineQueryResultArticle(
+                id="help_search",
+                title="❓ Qanday qidiriladi?",
+                description="Ism · anime · rank · karta kodi bo‘yicha qidiring",
+                input_message_content=InputTextMessageContent(
+                    message_text=(
+                        "🔍 Qanday qidiriladi?\n"
+                        "• @bot_username Gojo — personaj ismi (barcha rasmlari chiqadi)\n"
+                        "• @bot_username Jujutsu Kaisen — anime nomi\n"
+                        "• @bot_username Epic — rank\n"
+                        "• @bot_username CRD-0001 — karta kodi\n"
+                        "Bo‘sh qoldirsangiz — tasodifiy kartalar chiqadi."
+                    )
+                ),
+            )
         )
-    )
     for card in cards:
         meta = get_rarity_meta(card.rarity)
         rank_val = CardLevelService.rank_value_for_card(card, rcfg)
@@ -499,42 +566,18 @@ async def inline_card_search(inline_query: InlineQuery) -> None:
         )
         top = max((int(lv or 1) for _n, lv in owners), default=0)
         top_names = ", ".join(n for n, lv in owners if int(lv or 1) == top)[:40]
-        owners_desc = (
-            f"👥 {len(owners)} ta egasi · 🏅 Lvl {top}: {top_names}" if owners else "👤 Egasi yo‘q"
-        )
+        owners_desc = f"👥 {len(owners)} ta egasi · 🏅 Lvl {top}: {top_names}" if owners else "👤 Egasi yo‘q"
         desc = f"{card.anime_name} · {meta.name} · {rank_val:,} 🪙 | {owners_desc}"[:250]
-        fid = (getattr(card, "image_file_id", None) or "").strip()
-        img = (card.image or "").strip()
-        title = f"{meta.emoji} {card.character_name}" + (f" 🏅Lvl {top}" if top else "")
-        if fid:
-            results.append(
-                InlineQueryResultCachedPhoto(
-                    id=f"card_{card.id}",
-                    photo_file_id=fid,
-                    title=title,
-                    description=desc,
-                    caption=caption,
-                )
-            )
-        elif img.startswith("http://") or img.startswith("https://"):
-            results.append(
-                InlineQueryResultPhoto(
-                    id=f"card_{card.id}",
-                    photo_url=img,
-                    thumbnail_url=img,
-                    title=title,
-                    description=desc,
-                    caption=caption,
-                )
-            )
-        else:
-            results.append(
-                InlineQueryResultArticle(
-                    id=f"card_{card.id}",
-                    title=f"{title} ({meta.name})",
-                    description=desc,
-                    input_message_content=InputTextMessageContent(message_text=caption),
-                )
-            )
+        title = f"{meta.emoji} {card.character_name} · {card.card_code}" + (f" 🏅Lvl {top}" if top else "")
+        kb = InlineKeyboardMarkup(
+            inline_keyboard=[
+                [
+                    InlineKeyboardButton(text="🔍 Yana qidirish", switch_inline_query_current_chat=card.character_name[:60]),
+                    InlineKeyboardButton(text="🤖 Botni ochish", url=f"https://t.me/{bot_user}"),
+                ]
+            ]
+        )
+        results.append(_inline_card_result(card, caption, title, desc, kb, f"card_{card.id}"))
 
-    await inline_query.answer(results, cache_time=10, is_personal=False)
+    next_offset = str(offset + INLINE_PAGE) if cards and offset + len(cards) < total else ""
+    await inline_query.answer(results, cache_time=10, is_personal=False, next_offset=next_offset)

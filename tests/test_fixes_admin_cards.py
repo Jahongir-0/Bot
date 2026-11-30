@@ -92,6 +92,10 @@ async def test_admin_unban_protection_and_exclusion_from_rankings_and_search(db_
     admin_tg = next(iter(settings.admin_ids)) if settings.admin_ids else 999999
 
     adm_user = await UserService.upsert_user(db_session, admin_tg, "boss_adm", "Boss")
+    # Adminlar standart ko'rinadi; bu testda admin o'zini «yashirin» deb belgilaydi
+    from services.settings_service import SettingsService as _SS
+
+    await _SS.set_value(db_session, "admin_hidden_ids", [admin_tg, 70010])
     role_adm = await UserService.upsert_user(db_session, 70010, "rbac_adm", "RbacAdm")
     normal_u = await UserService.upsert_user(db_session, 70011, "normal_u", "Normal")
 

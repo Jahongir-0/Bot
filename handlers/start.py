@@ -1,6 +1,8 @@
 import logging
 import urllib.parse
 
+from typing import Optional
+
 from aiogram import F, Router
 from aiogram.filters import Command, CommandObject, CommandStart
 from aiogram.fsm.context import FSMContext
@@ -279,6 +281,28 @@ ADMIN_HOWTO = (
 )
 
 
+def _small_group_warning(real: Optional[int], drop_min: int, reward_min: int) -> str:
+    """Guruhda a'zo kam bo'lsa ogohlantirish (karta tushmaydi, mukofot yo'q, ban xavfi)."""
+    if real is None:
+        return ""
+    need = max(int(drop_min or 0), int(reward_min or 0))
+    if need <= 0 or real >= need:
+        return ""
+    lines = [
+        "\n🚨 <b>DIQQAT: guruhda a’zolar kam!</b>",
+        f"👥 Hozirgi haqiqiy a’zolar: <b>{real}</b> · talab: kamida <b>{need}</b>.",
+    ]
+    if drop_min and real < drop_min:
+        lines.append(f"🎴 {drop_min} tadan kam a’zoli guruhga <b>karta tashlanmaydi</b>.")
+    if reward_min and real < reward_min:
+        lines.append(f"🪙 {reward_min} tadan kam a’zoli guruh uchun <b>mukofot (coin) berilmaydi</b>.")
+    lines.append(
+        "⛔ 1 ta yoki juda kam obunachili (soxta/shaxsiy) guruhlarga botni qo‘shib mukofot olishga urinish — "
+        "<b>foydalanuvchining bloklanishiga</b> sabab bo‘lishi mumkin."
+    )
+    return "\n".join(lines)
+
+
 def _need_admin_text(group_title: str, for_group: bool) -> str:
     who = "Guruh a’zolari, iltimos," if for_group else "Siz"
     return (
@@ -307,6 +331,7 @@ async def on_bot_added_to_group(event: ChatMemberUpdated) -> None:
     adder_tg_id = None  # mukofot oluvchining Telegram ID si (botni qo'shgan kishi)
     adder_name = None
     adder_username = None
+    small_warning = ""
     group_title = event.chat.title or "Anime Group"
 
     async with get_session() as session:
@@ -340,6 +365,15 @@ async def on_bot_added_to_group(event: ChatMemberUpdated) -> None:
 
             if just_added and actor_user is not None and group.added_by_user_id is None:
                 group.added_by_user_id = actor_user.id  # kim qo'shgani admin kartochkasida ko'rinadi
+
+            if just_added or became_admin:
+                _rules = await SettingsService.get_drop_rules(session)
+                _gcfg = await SettingsService.get_group_reward_config(session)
+                small_warning = _small_group_warning(
+                    stats.real if stats is not None else None,
+                    int(_rules.get("min_members", 0) or 0),
+                    int(_gcfg.get("min_members", 0) or 0),
+                )
 
             # Mukofot oluvchi: botni qo'shgan kishi (bo'lmasa admin qilgan kishi)
             reward_user = None
@@ -407,13 +441,14 @@ async def on_bot_added_to_group(event: ChatMemberUpdated) -> None:
             await event.bot.send_message(
                 event.chat.id,
                 f"🎴 <b>Anime Card Collection</b> boti <b>{esc(group_title)}</b> guruhiga qo‘shildi!\n\n"
-                + _need_admin_text(group_title, for_group=True),
+                + _need_admin_text(group_title, for_group=True)
+                + small_warning,
             )
         except Exception:
             pass
         if adder_tg_id:
             try:
-                await event.bot.send_message(adder_tg_id, _need_admin_text(group_title, for_group=False))
+                await event.bot.send_message(adder_tg_id, _need_admin_text(group_title, for_group=False) + small_warning)
             except Exception:
                 pass
         return
@@ -441,6 +476,8 @@ async def on_bot_added_to_group(event: ChatMemberUpdated) -> None:
             welcome_lines.append(f"\nℹ️ {esc(decision.reason)} Shunda botni qo‘shgan kishi mukofot oladi.")
         elif already_rewarded:
             welcome_lines.append("\nℹ️ Bu guruh uchun qo‘shish mukofoti avval berilgan.")
+        if small_warning:
+            welcome_lines.append(small_warning)
         try:
             await event.bot.send_message(event.chat.id, "\n".join(welcome_lines))
         except Exception:

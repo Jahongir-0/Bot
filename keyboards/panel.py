@@ -135,6 +135,7 @@ PANEL: Dict[str, dict] = {
             ("👥 Foydalanuvchilar", _old("users", "menu"), "users"),
             ("🏘 Guruhlar", _v2("grp"), "groups"),
             ("🛡 Adminlar", _v2("admins"), "admins"),
+            ("👁 Adminlar ko‘rinishi", _v2("vis"), "admins"),
             ("📣 Kanallar", _v2("channels"), "channels"),
             ("🤝 Referal", _v2("ref"), "users"),
             ("⚙️ Foydalanuvchi sozlamalari", _menu("user_set"), "settings"),
@@ -157,7 +158,7 @@ PANEL: Dict[str, dict] = {
         "parent": None,
         "items": [
             ("📜 Tarix va hisobotlar", _v2("hist"), "history"),
-            ("📊 Statistika", _old("stats", "view"), "stats"),
+            ("📊 Statistika", _v2("hist", "stat"), "stats"),
             ("📈 Davr bo‘yicha hisobot", _v2("hist", "rep", ext="d7"), "history"),
             ("📈 Faollik hisoboti", _v2("report"), "report"),
             ("📋 Jurnal", _v2("logs"), "logs"),

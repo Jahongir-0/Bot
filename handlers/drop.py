@@ -15,7 +15,7 @@ from services.drop_service import DropService
 from utils.callback_data import DropCb
 from utils.constants import get_rarity_meta
 from utils.formatting import esc, format_drop_claimed_message
-from utils.tg_helpers import safe_delete, schedule_delete
+from utils.tg_helpers import card_image_ref, safe_delete, schedule_delete
 
 logger = logging.getLogger(__name__)
 router = Router(name="drop")
@@ -123,20 +123,23 @@ async def msg_reply_claim_drop(message: Message, db_user: User) -> None:
     result = None
 
     async with get_session() as session:
-        drops = await DropService.get_recent_unclaimed_drops(session, chat_id, limit=10)
-        if not drops:
+        found = await DropService.get_drop_by_message(session, chat_id, replied.message_id)
+        if found is None:
+            logger.info("Drop reply: reply xabar (%s) dropga mos emas (chat %s)", replied.message_id, chat_id)
             raise SkipHandler()
+        target_drop, target_card = found
 
-        target_drop = None
-        target_card = None
-        for d, c in drops:
-            if d.telegram_message_id and d.telegram_message_id == replied.message_id:
-                target_drop, target_card = d, c
-                break
-
-        if target_drop is None or target_card is None:
-            logger.info("Drop reply: reply xabar (%s) faol dropga mos emas (chat %s)", replied.message_id, chat_id)
-            raise SkipHandler()
+        # ---- karta allaqachon olingan ----
+        if target_drop.is_claimed:
+            winner_row = await session.get(User, target_drop.claimed_by_user_id) if target_drop.claimed_by_user_id else None
+            if DropService.matches_character_guess(target_card, txt):
+                who = esc(winner_row.display_name) if winner_row is not None else "boshqa foydalanuvchi"
+                note = await message.reply(
+                    f"⚡ <b>Kechikdingiz!</b> Bu karta allaqachon <b>{who}</b> tomonidan olingan.\n"
+                    "🍀 Xafa bo‘lmang — yangi karta tez orada tushadi, keyingisi sizniki bo‘lishi mumkin!"
+                )
+                schedule_delete(bot, chat_id, [message.message_id, note.message_id], delay=12)
+            return
 
         guessed_ok = DropService.matches_character_guess(target_card, txt)
         if guessed_ok:
@@ -171,19 +174,16 @@ async def msg_reply_claim_drop(message: Message, db_user: User) -> None:
             schedule_delete(bot, chat_id, [message.message_id, note.message_id], delay=6)
         return
 
-    # ---- muvaffaqiyat: karta rasmi va ma'lumoti QOLADI, tagidagi matn "kim topdi, nima oldi" ga almashadi ----
+    # ---- muvaffaqiyat: g'olibning xabariga REPLY qilib karta rasmi va ma'lumoti bilan natija yuboriladi ----
     result_text = format_drop_claimed_message(card=result.card, winner=result.winner, reward_coins=result.reward_coins)
     detail = _claim_success_text(result).split("\n", 3)[-1]  # daraja/XP qismi
     final_text = f"{result_text}\n\n{detail}"[:1020]
-    # Foydalanuvchining to'g'ri yozuvi va oldingi noto'g'ri urinishlar + bot javoblari o'chadi
+    # Faqat noto'g'ri urinishlar va bot "noto'g'ri" javoblari o'chadi; g'olibning to'g'ri yozuvi qoladi (unga reply qilinadi)
     stale = _WRONG_MSGS.pop((chat_id, replied.message_id), [])
-    for mid in [message.message_id, *stale]:
+    for mid in stale:
         await safe_delete(bot, chat_id, mid)
     try:
-        if replied.photo:
-            await replied.edit_caption(caption=final_text, reply_markup=None)
-        else:
-            await replied.edit_text(text=final_text, reply_markup=None)
-    except TelegramBadRequest as exc:
-        logger.debug("Drop xabarini tahrirlab bo'lmadi: %s", exc)
-        await replied.reply(final_text)
+        await message.reply_photo(photo=card_image_ref(result.card), caption=final_text)
+    except Exception as exc:  # rasm yuborilmasa matn bilan
+        logger.debug("Drop natijasi rasm bilan yuborilmadi: %s", exc)
+        await message.reply(final_text)

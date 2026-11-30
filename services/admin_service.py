@@ -39,26 +39,26 @@ class AdminService:
         return role is not None
 
     @staticmethod
+    async def get_hidden_admin_tg_ids(session: AsyncSession) -> List[int]:
+        """Reyting/qidiruv/statistikada KO'RINMASLIGI belgilangan adminlar (Telegram ID). Standart: hech kim (hamma ko'rinadi)."""
+        from services.settings_service import SettingsService
+
+        raw = await SettingsService.get_value(session, "admin_hidden_ids", [])
+        out: List[int] = []
+        for x in raw if isinstance(raw, list) else []:
+            try:
+                out.append(int(x))
+            except (TypeError, ValueError):
+                continue
+        return out
+
+    @staticmethod
     async def get_excluded_admin_user_ids(session: AsyncSession) -> List[int]:
-        from sqlalchemy import or_
-        from config.settings import get_settings
-        from models.v2_features import AdminRole
-
-        settings = get_settings()
-        tg_ids = set(settings.admin_ids)
-        role_tgs = (
-            await session.execute(select(AdminRole.telegram_id).where(AdminRole.is_active.is_(True)))
-        ).scalars().all()
-        tg_ids.update(int(x) for x in role_tgs if x)
-
-        conds = []
-        if tg_ids:
-            conds.append(User.telegram_id.in_(list(tg_ids)))
-        if settings.admin_usernames:
-            conds.append(func.lower(User.username).in_([u.lower() for u in settings.admin_usernames]))
-        if not conds:
+        """Hisobotlardan chiqariladigan foydalanuvchilar: faqat o'zi «yashirin» deb belgilagan adminlar."""
+        hidden = await AdminService.get_hidden_admin_tg_ids(session)
+        if not hidden:
             return []
-        rows = (await session.execute(select(User.id).where(or_(*conds)))).scalars().all()
+        rows = (await session.execute(select(User.id).where(User.telegram_id.in_(hidden)))).scalars().all()
         return [int(uid) for uid in rows]
 
     @staticmethod

@@ -11,7 +11,7 @@ from aiogram.fsm.state import State, StatesGroup
 from aiogram.types import CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup, Message
 from aiogram.utils.keyboard import InlineKeyboardBuilder
 
-from admin.filters import IsAdminFilter
+from admin.filters import IsAdminFilter, has_admin_perm
 from admin.v2.common import _back_home_btn, _deny_if_no_perm
 from database.session import get_session
 from models.user import User
@@ -239,6 +239,80 @@ async def cb_hist_market(callback: CallbackQuery, callback_data: AdmV2Cb, admin_
 
 
 # ---------------------------------------------------------------------------
+# Umumiy statistika (kartalar, foydalanuvchilar, guruhlar)
+# ---------------------------------------------------------------------------
+@router.callback_query(AdmV2Cb.filter((F.sec == SEC) & (F.act == "stat")))
+async def cb_hist_stats(callback: CallbackQuery, admin_perms: set | None = None) -> None:
+    if not any(has_admin_perm(callback.from_user, admin_perms, sec) for sec in ("stats", "history")):
+        await callback.answer("⛔ Bu bo‘limga ruxsatingiz yo‘q.", show_alert=True)
+        return
+    from datetime import timedelta
+
+    from sqlalchemy import func, select
+
+    from models.base import utcnow
+    from models.card import Card
+    from models.group import Group
+    from models.user_card import UserCard
+    from utils.constants import get_rarity_meta
+
+    now = utcnow()
+    async with get_session() as session:
+        users_total = int((await session.execute(select(func.count(User.id)))).scalar_one() or 0)
+        banned = int((await session.execute(select(func.count(User.id)).where(User.is_banned.is_(True)))).scalar_one() or 0)
+        act = {}
+        for key, days in (("24 soat", 1), ("7 kun", 7), ("30 kun", 30)):
+            act[key] = int((await session.execute(select(func.count(User.id)).where(User.last_activity >= now - timedelta(days=days)))).scalar_one() or 0)
+        coins_total = int((await session.execute(select(func.coalesce(func.sum(User.coins), 0)))).scalar_one() or 0)
+        cards_total = int((await session.execute(select(func.count(Card.id)).where(Card.is_deleted.is_(False)))).scalar_one() or 0)
+        by_rank = (
+            await session.execute(
+                select(Card.rarity, func.count(Card.id)).where(Card.is_deleted.is_(False)).group_by(Card.rarity).order_by(func.count(Card.id).desc())
+            )
+        ).all()
+        copies = int((await session.execute(select(func.count(UserCard.id)))).scalar_one() or 0)
+        owners = int((await session.execute(select(func.count(func.distinct(UserCard.user_id))))).scalar_one() or 0)
+        unowned = int(
+            (await session.execute(select(func.count(Card.id)).where(Card.is_deleted.is_(False), ~Card.id.in_(select(UserCard.card_id))))).scalar_one() or 0
+        )
+        popular = (
+            await session.execute(
+                select(Card.character_name, Card.rarity, func.count(UserCard.id).label("n"))
+                .join(UserCard, UserCard.card_id == Card.id)
+                .group_by(Card.id)
+                .order_by(func.count(UserCard.id).desc())
+                .limit(5)
+            )
+        ).all()
+        groups_total = int((await session.execute(select(func.count(Group.id)))).scalar_one() or 0)
+        groups_active = int((await session.execute(select(func.count(Group.id)).where(Group.is_active.is_(True)))).scalar_one() or 0)
+    lines = [
+        "📊 <b>UMUMIY STATISTIKA</b>\n━━━━━━━━━━━━━━━",
+        f"👥 Foydalanuvchilar: <b>{users_total:,}</b> (🚫 ban: {banned})",
+        "🟢 Faol: " + " · ".join(f"{k}: <b>{v:,}</b>" for k, v in act.items()),
+        f"🪙 Foydalanuvchilar qo‘lidagi coin: <b>{fmt_coins(coins_total)}</b>",
+        f"\n🎴 Kartalar (katalog): <b>{cards_total:,}</b> · egalangan nusxalar: <b>{copies:,}</b>",
+        f"👤 Karta egalari: <b>{owners:,}</b> · hech kimda yo‘q kartalar: <b>{unowned:,}</b>",
+        "\n<b>Rank bo‘yicha kartalar:</b>",
+    ]
+    for rarity, n in by_rank:
+        lines.append(f"{get_rarity_meta(rarity).emoji} {esc(str(rarity))}: <b>{n}</b>")
+    if popular:
+        lines.append("\n🔥 <b>Eng ko‘p egalangan kartalar:</b>")
+        for i, (name, rarity, n) in enumerate(popular, 1):
+            lines.append(f"{i}. {esc(name)} ({esc(str(rarity))}) — {n} ta")
+    lines.append(f"\n🏘 Guruhlar: <b>{groups_total}</b> (faol: {groups_active})")
+    o = callback.from_user.id
+    b = InlineKeyboardBuilder()
+    b.row(
+        InlineKeyboardButton(text="📈 Davr bo‘yicha", callback_data=_cb(o, "rep", ext="d7")),
+        InlineKeyboardButton(text="⚖️ Coin balansi", callback_data=_cb(o, "bal", ext="d7")),
+    )
+    _menu_btn(b, o)
+    await edit_or_answer(callback, "\n".join(lines)[:4000], reply_markup=b.as_markup())
+
+
+# ---------------------------------------------------------------------------
 # Coin balansi (kirim / chiqim)
 # ---------------------------------------------------------------------------
 @router.callback_query(AdmV2Cb.filter((F.sec == SEC) & (F.act == "bal")))
@@ -257,6 +331,18 @@ async def cb_hist_balance(callback: CallbackQuery, callback_data: AdmV2Cb, admin
         f"➖ Chiqim (foydalanuvchilardan olingan): <b>{fmt_coins(r['out_sum'])}</b> 🪙",
         f"📊 Aylanmadagi o‘zgarish: <b>{'+' if net >= 0 else '−'}{fmt_coins(abs(net))}</b> 🪙",
         f"💸 Komissiya daromadi: <b>{fmt_coins(r['fees'])}</b> 🪙",
+        "\n<b>📈 Bot iqtisodiyoti (foyda / zarar):</b>",
+        f"🖨 Bot chiqargan yangi coin (mukofot, bonus, jang, daromad): <b>{fmt_coins(r['minted'])}</b>",
+        f"🔥 Bot yig‘ib olgan coin (do‘kon, daraja, komissiya va h.k.): <b>{fmt_coins(r['burned'])}</b>",
+        (
+            f"⚠️ Coin <b>ko‘paymoqda</b> (+{fmt_coins(r['minted'] - r['burned'])}): narxlarni oshiring yoki mukofotni kamaytiring."
+            if r["minted"] > r["burned"] * 1.2
+            else (
+                f"✅ Muvozanat yaxshi (farq: {fmt_coins(abs(r['minted'] - r['burned']))})."
+                if r["minted"] >= r["burned"] * 0.8
+                else f"ℹ️ Coin <b>kamaymoqda</b> (−{fmt_coins(r['burned'] - r['minted'])}): mukofotni biroz oshirsangiz bo‘ladi."
+            )
+        ),
         "\n<b>Kirim manbalari:</b>",
     ]
     for t, c, a in r["income"][:8]:

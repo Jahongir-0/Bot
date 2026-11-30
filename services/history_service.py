@@ -29,6 +29,12 @@ logger = logging.getLogger(__name__)
 
 PERIODS = [("d1", "24 soat"), ("d7", "7 kun"), ("d30", "30 kun"), ("all", "Hammasi")]
 
+# Foydalanuvchilar o'rtasida coin ko'chiradigan harakatlar (yangi coin chiqarmaydi)
+TRANSFER_TYPES = (
+    "market_buy", "market_sell", "offer_accepted_sale", "offer_escrow", "offer_refund",
+    "paid_transfer_buy", "paid_transfer_sell", "coin_gift_sent", "coin_gift_received",
+)
+
 COMMISSION_TYPES = ("market_sell", "offer_accepted_sale", "paid_transfer_sell", "auction_sale", "coin_gift_sent")
 
 TX_CATEGORIES: Dict[str, Tuple[str, Tuple[str, ...]]] = {
@@ -196,7 +202,15 @@ class HistoryService:
         income = sorted([(t, int(c), int(a)) for t, c, a in rows if int(a) > 0], key=lambda x: -x[2])
         outgo = sorted([(t, int(c), int(a)) for t, c, a in rows if int(a) < 0], key=lambda x: x[2])
         fee_total, _by = await HistoryService.commission(session, since)
+        # Foydalanuvchilar o'rtasidagi o'tkazmalar (bozor, taklif, auksion, sovg'a) — coin faqat qo'l almashadi;
+        # ularning sof natijasi manfiy bo'lsa, bu komissiya sifatida YO'QOLGAN coin.
+        transfer_net = sum(int(a) for t, c, a in rows if t in TRANSFER_TYPES or str(t).startswith("auction"))
+        minted = sum(a for t, _c, a in income if not (t in TRANSFER_TYPES or str(t).startswith("auction")))
+        burned = -sum(a for t, _c, a in outgo if not (t in TRANSFER_TYPES or str(t).startswith("auction")))
+        burned += max(0, -transfer_net)
         return {
+            "minted": minted,
+            "burned": burned,
             "income": income,
             "outgo": outgo,
             "in_sum": sum(a for _t, _c, a in income),

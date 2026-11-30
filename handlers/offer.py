@@ -271,18 +271,31 @@ async def fsm_offer_amount(message: Message, state: FSMContext, db_user: User) -
     )
 
     try:
-        await message.bot.send_message(
-            chat_id=res.owner.telegram_id,
-            text=(
-                f"📩 <b>Yangi taklif!</b>\n\n"
-                f"🎴 {esc(res.card.character_name)}\n"
+        await _send_offer_card(
+            message.bot,
+            res.owner.telegram_id,
+            res.card,
+            (
+                f"📩 <b>Yangi taklif!</b>\n"
                 f"💰 Taklif: <b>{fmt_coins(amount)} coins</b>\n"
                 f"👤 Xaridor: {esc(res.buyer.display_name)}"
             ),
-            reply_markup=offer_decision_kb(res.owner.telegram_id, res.offer.id),
+            offer_decision_kb(res.owner.telegram_id, res.offer.id),
         )
     except Exception as exc:
         logger.debug("Could not DM owner %s about new offer: %s", res.owner.telegram_id, exc)
+
+
+async def _send_offer_card(bot, chat_id: int, card, text: str, reply_markup=None) -> None:
+    """Taklif xabari: karta rasmi + to'liq ma'lumoti + taklif matni (rasm yuborilmasa oddiy matn)."""
+    from utils.formatting import format_card_block
+    from utils.tg_helpers import send_card_message
+
+    caption = f"{text}\n\n{format_card_block(card)}"[:1020]
+    try:
+        await send_card_message(bot, chat_id, card, caption, reply_markup)
+    except Exception:
+        await bot.send_message(chat_id, caption, reply_markup=reply_markup)
 
 
 @router.callback_query(OfferCb.filter(F.action == "incoming"))
@@ -357,10 +370,11 @@ async def cb_accept_offer(callback: CallbackQuery, callback_data: OfferCb, db_us
 
     if res.buyer is not None:
         try:
-            await callback.bot.send_message(
+            await _send_offer_card(
+                callback.bot,
                 res.buyer.telegram_id,
-                f"🎉 <b>Taklifingiz qabul qilindi!</b>\n\n"
-                f"🎴 <b>{esc(res.card.character_name)}</b> kartasi kolleksiyangizga o‘tkazildi!",
+                res.card,
+                "🎉 <b>Taklifingiz qabul qilindi!</b>\nKarta kolleksiyangizga o‘tkazildi!",
             )
         except Exception:
             pass
@@ -411,11 +425,15 @@ async def cb_reject_offer(callback: CallbackQuery, callback_data: OfferCb, db_us
 
     if res.success and res.buyer is not None:
         try:
-            await callback.bot.send_message(
-                res.buyer.telegram_id,
-                f"❌ <b>Taklifingiz rad etildi</b>\n"
-                f"🎴 {esc(res.card.character_name if res.card else 'Karta')} bo‘yicha band qilingan qiymat qaytarildi.",
-            )
+            if res.card is not None:
+                await _send_offer_card(
+                    callback.bot,
+                    res.buyer.telegram_id,
+                    res.card,
+                    "❌ <b>Taklifingiz rad etildi</b>\nBand qilingan qiymat qaytarildi.",
+                )
+            else:
+                await callback.bot.send_message(res.buyer.telegram_id, "❌ <b>Taklifingiz rad etildi</b>\nBand qilingan qiymat qaytarildi.")
         except Exception:
             pass
 

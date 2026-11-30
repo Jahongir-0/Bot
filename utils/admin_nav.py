@@ -76,3 +76,17 @@ def remember_users_list(owner_id: int, mode: str, page: int) -> None:
 
 def users_list_ctx(owner_id: int) -> tuple:
     return _USERS_CTX.get(int(owner_id), ("all", 1))
+
+
+# ---- Qidiruv natijalari: oxirgi so'rov (natijadan orqaga qaytganda aynan shu natijalar qayta chiqadi) ----
+_SEARCH: Dict[tuple, dict] = {}
+
+
+def set_search(owner_id: int, kind: str, query: str, **extra) -> None:
+    if len(_SEARCH) > _MAX_ENTRIES:
+        _SEARCH.clear()
+    _SEARCH[(int(owner_id), kind)] = {"q": query, **extra}
+
+
+def get_search(owner_id: int, kind: str) -> dict:
+    return _SEARCH.get((int(owner_id), kind), {})
