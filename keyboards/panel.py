@@ -128,14 +128,6 @@ PANEL: Dict[str, dict] = {
             ("👁 Adminlar ko‘rinishi", _v2("vis"), "admins"),
             ("📣 Kanallar", _v2("channels"), "channels"),
             ("🤝 Referal", _v2("ref"), "users"),
-            ("⚙️ Foydalanuvchi sozlamalari", _menu("user_set"), "settings"),
-        ],
-    },
-    "user_set": {
-        "title": "⚙️ FOYDALANUVCHI SOZLAMALARI",
-        "desc": "Kirish matni, xush kelibsiz bonusi, guruh va referal mukofotlari.",
-        "parent": "community",
-        "items": [
             ("👋 Kirish matni", _old("settings", "welcome_edit"), "settings"),
         ],
     },
@@ -181,7 +173,7 @@ PANEL: Dict[str, dict] = {
         "desc": "Bot sozlamalari, xavfsizlik, zaxira nusxa va texnik rejim.",
         "parent": None,
         "items": [
-            ("⚙️ Bot sozlamalari", _old("settings", "view"), "settings"),
+            ("⚙️ Tizim sozlamalari", _v2("sys"), "settings"),
             ("🔐 Xavfsizlik", _v2("security"), "security"),
             ("💾 Zaxira / xotira", _v2("memory"), "memory"),
         ],

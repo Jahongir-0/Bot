@@ -185,7 +185,7 @@ async def msg_reply_claim_drop(message: Message, db_user: User) -> None:
             note = await message.reply("📌 Bu kartadan sizda allaqachon bor! Drop boshqalar uchun ochiq qoladi.")
             schedule_delete(bot, chat_id, [message.message_id, note.message_id], delay=8)
         elif result.reason in ("already_claimed", "locked"):
-            note = await message.reply("⚡ Kechikdingiz, bu karta allaqachon olingan.")
+            note = await message.reply("⚡ Bu karta allaqachon topib bo‘lingan! Yangi karta tushishini kuting 🍀")
             schedule_delete(bot, chat_id, [message.message_id, note.message_id], delay=6)
         return
 

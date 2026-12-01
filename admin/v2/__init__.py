@@ -23,6 +23,7 @@ from admin.v2 import (
     admin_log,
     battle,
     visibility,
+    system_settings,
     backup,
     support,
     economy,
@@ -50,6 +51,7 @@ router.include_router(referral.router)
 router.include_router(passive.router)
 router.include_router(battle.router)
 router.include_router(visibility.router)
+router.include_router(system_settings.router)
 router.include_router(backup.router)
 router.include_router(support.router)
 router.include_router(economy.router)
