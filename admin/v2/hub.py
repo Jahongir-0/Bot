@@ -34,4 +34,7 @@ async def cb_v2_hub(callback: CallbackQuery, callback_data: AdmV2Cb, state: FSMC
     if not (allowed_perms & perms):
         await callback.answer("⛔ Bu bo‘limga ruxsatingiz yo‘q.", show_alert=True)
         return
+    from utils import admin_nav
+
+    admin_nav.set_origin(callback.from_user.id, key)  # eski ekranlardan orqaga shu menyuga qaytiladi
     await edit_or_answer(callback, panel_text(key), reply_markup=panel_kb(callback.from_user.id, key, perms))

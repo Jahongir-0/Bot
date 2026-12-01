@@ -1,6 +1,7 @@
 import logging
 import re
 
+from aiogram.exceptions import TelegramBadRequest
 from aiogram import F, Router
 from aiogram.filters import Command
 from aiogram.fsm.context import FSMContext
@@ -16,6 +17,8 @@ from aiogram.types import (
     InputTextMessageContent,
     Message,
 )
+
+from sqlalchemy import func, select
 
 from database.session import get_session
 from keyboards.main_menu import back_home_kb
@@ -379,7 +382,186 @@ async def cb_search_catalog_inspect(
     await callback.answer()
 
 
-INLINE_PAGE = 50  # Telegram bir javobda eng ko'pi bilan 50 ta natija qabul qiladi
+async def send_user_card_view(bot, chat_id: int, viewer_tg_id: int, viewer: User, user_card_id: int) -> bool:
+    """Foydalanuvchi kartasining to'liq ko'rinishi (rasm + ma'lumot + tugmalar). Egasi o'zi ochsa — o'z tugmalari,
+    boshqa odam ochsa — taklif yuborish / sotib olish / istaklarga qo'shish tugmalari (qidiruvdagi ko'rinish bilan bir xil)."""
+    from utils.tg_helpers import send_card_message
+
+    async with get_session() as session:
+        item = await SearchService.inspect_user_card(session, user_card_id)
+        lvl_cfg = await CardLevelService.get_config(session)
+        rcfg = await SettingsService.get_rarity_config(session)
+    if item is None:
+        await bot.send_message(chat_id, "❌ Karta topilmadi (sotilgan yoki o‘chirilgan bo‘lishi mumkin).")
+        return False
+    lv = int(getattr(item.user_card, "level", 1) or 1)
+    l_emoji, l_name = CardLevelService.title(lv)
+    status = (
+        f"🟢 Sotuvda — <b>{fmt_coins(item.active_listing.price)} 🪙</b>" if item.active_listing is not None else "🔒 Sotuvda emas"
+    )
+    caption = format_v25_card_caption(
+        item.card,
+        level=lv,
+        max_level=int(lvl_cfg.get("max_level", 10)),
+        power=CardLevelService.power(item.card.rarity, lv, lvl_cfg),
+        level_title_emoji=l_emoji,
+        level_title_name=l_name,
+        acquired_price_coins=int(getattr(item.user_card, "acquired_price_coins", 0) or 0),
+        acquired_price_stars=int(getattr(item.user_card, "acquired_price_stars", 0) or 0),
+        rank_price_coins=CardLevelService.rank_value_for_card(item.card, rcfg),
+        single_id=f"{item.card.card_code} · #{item.user_card.id}",
+        owner_name=item.owner.display_name,
+        status_line=f"📌 Holati: {status}",
+    )
+    kb = search_inspect_kb(
+        owner_id=viewer_tg_id, item=item, is_self_owner=(item.owner.id == viewer.id), mode="any", query="", page=1
+    )
+    try:
+        await send_card_message(bot, chat_id, item.card, caption, kb)
+    except Exception:
+        await bot.send_message(chat_id, caption, reply_markup=kb)
+    return True
+
+
+async def _answer_safe(inline_query: InlineQuery, results: list, **kw) -> None:
+    """Inline javob. Telegram rasm identifikatorini rad etsa (eskirgan/noto'g'ri file_id) — rasmsiz (matnli)
+    natijalar bilan qayta urinadi, shunda qidiruv xato bilan to'xtab qolmaydi."""
+    try:
+        await inline_query.answer(results, **kw)
+        return
+    except TelegramBadRequest as exc:
+        logger.warning("Inline javob rad etildi (%s) — rasmsiz variant yuboriladi", exc)
+    plain = []
+    for r in results:
+        cap = getattr(r, "caption", None)
+        if cap is not None:
+            plain.append(
+                InlineQueryResultArticle(
+                    id=r.id,
+                    title=(getattr(r, "title", None) or "Karta")[:200],
+                    description=getattr(r, "description", None),
+                    input_message_content=InputTextMessageContent(message_text=cap),
+                    reply_markup=getattr(r, "reply_markup", None),
+                )
+            )
+        else:
+            plain.append(r)
+    await inline_query.answer(plain, **kw)
+
+
+async def _collection_inline(inline_query: InlineQuery, owner_tg_id: int, offset: int) -> None:
+    """«kol <telegram_id>» — foydalanuvchining kolleksiyasi (rasmli, daraja bo'yicha)."""
+    from models.card import Card as _Card
+    from models.user_card import UserCard as _UC
+
+    viewer_tg = inline_query.from_user.id
+    bot_user = await _bot_username(inline_query.bot)
+    async with get_session() as session:
+        lvl_cfg = await CardLevelService.get_config(session)
+        rcfg = await SettingsService.get_rarity_config(session)
+        owner = (await session.execute(select(User).where(User.telegram_id == owner_tg_id))).scalar_one_or_none()
+        if owner is None:
+            await inline_query.answer([], cache_time=5)
+            return
+        rows = (
+            await session.execute(
+                select(_UC, _Card)
+                .join(_Card, _Card.id == _UC.card_id)
+                .where(_UC.user_id == owner.id, _Card.is_deleted.is_(False))
+                .order_by(_UC.level.desc(), _UC.id.desc())
+                .offset(offset)
+                .limit(INLINE_PAGE)
+            )
+        ).all()
+        total = int((await session.execute(select(func.count(_UC.id)).where(_UC.user_id == owner.id))).scalar_one() or 0)
+    results = []
+    for uc, card in rows:
+        lv = int(uc.level or 1)
+        l_emoji, l_name = CardLevelService.title(lv)
+        caption = format_v25_card_caption(
+            card,
+            level=lv,
+            max_level=int(lvl_cfg.get("max_level", 10)),
+            power=CardLevelService.power(card.rarity, lv, lvl_cfg),
+            level_title_emoji=l_emoji,
+            level_title_name=l_name,
+            rank_price_coins=CardLevelService.rank_value_for_card(card, rcfg),
+            single_id=f"{card.card_code} · #{uc.id}",
+            owner_name=owner.display_name,
+        )
+        mine = owner.telegram_id == viewer_tg
+        kb = InlineKeyboardMarkup(
+            inline_keyboard=[
+                [
+                    InlineKeyboardButton(
+                        text="🔧 Kartam (boshqarish)" if mine else "🔍 Batafsil · taklif · istak",
+                        url=f"https://t.me/{bot_user}?start=uc_{uc.id}",
+                    )
+                ],
+                [InlineKeyboardButton(text="📚 Kolleksiya", switch_inline_query_current_chat=f"kol {owner.telegram_id}")],
+            ]
+        )
+        meta = get_rarity_meta(card.rarity)
+        results.append(
+            _inline_card_result(
+                card, caption, f"{meta.emoji} {card.character_name} · Lvl {lv}", f"{card.anime_name} · {meta.name}", kb, f"col_{uc.id}"
+            )
+        )
+    nxt = str(offset + INLINE_PAGE) if offset + len(rows) < total else ""
+    await _answer_safe(inline_query, results, cache_time=5, is_personal=True, next_offset=nxt)
+
+
+async def _market_inline(inline_query: InlineQuery, query: str, offset: int) -> None:
+    """«market [so'rov]» — bozordagi sotuvdagi kartalar (rasmli); tanlansa sotib olish ekrani botda ochiladi."""
+    from services.market_service import MarketService
+
+    bot_user = await _bot_username(inline_query.bot)
+    async with get_session() as session:
+        lvl_cfg = await CardLevelService.get_config(session)
+        rcfg = await SettingsService.get_rarity_config(session)
+        views, total = await MarketService.get_active_listings(
+            session, page=offset // INLINE_PAGE + 1, page_size=INLINE_PAGE, query=query or None
+        )
+    results = []
+    for v in views:
+        card, lst = v.card, v.listing
+        meta = get_rarity_meta(card.rarity)
+        rank_val = CardLevelService.rank_value_for_card(card, rcfg)
+        caption = (
+            f"🛒 <b>{esc(card.character_name)}</b> · {meta.emoji} {esc(meta.name)}\n"
+            f"📺 {esc(card.anime_name)} · <code>{esc(card.card_code)}</code>\n"
+            f"💰 Narx: <b>{fmt_coins(lst.price)}</b> 🪙 (rank qiymati {fmt_coins(rank_val)})\n"
+            f"👤 Sotuvchi: {esc(v.seller.display_name)}"
+        )
+        kb = InlineKeyboardMarkup(
+            inline_keyboard=[
+                [InlineKeyboardButton(text="🛒 Ko‘rish va sotib olish", url=f"https://t.me/{bot_user}?start=uc_{lst.user_card_id}")],
+                [InlineKeyboardButton(text="🔍 Bozorda qidirish", switch_inline_query_current_chat="market ")],
+            ]
+        )
+        results.append(
+            _inline_card_result(
+                card,
+                caption,
+                f"{meta.emoji} {card.character_name} — {lst.price:,} 🪙",
+                f"{card.anime_name} · {meta.name} · {v.seller.display_name}",
+                kb,
+                f"mkt_{lst.id}",
+            )
+        )
+    if not results and offset == 0:
+        results.append(
+            InlineQueryResultArticle(
+                id="mkt_empty",
+                title="📭 Bozorda mos karta topilmadi",
+                input_message_content=InputTextMessageContent(message_text="📭 Bozorda mos karta topilmadi."),
+            )
+        )
+    nxt = str(offset + INLINE_PAGE) if offset + len(views) < total else ""
+    await _answer_safe(inline_query, results, cache_time=5, is_personal=True, next_offset=nxt)
+
+
+INLINE_PAGE = 49  # Telegram bir javobda eng ko‘pi bilan 50 ta natija qabul qiladi (1 tasi yo‘riqnoma uchun zaxira)
 _BOT_USERNAME: dict = {}
 
 
@@ -393,6 +575,7 @@ def _inline_card_result(card, caption: str, title: str, desc: str, kb, result_id
     """Rasmli inline natija (file_id yoki URL), rasm bo'lmasa matnli natija."""
     from utils.tg_helpers import card_image_ref
 
+    caption = (caption or "")[:1020]
     ref = (card_image_ref(card) or "").strip()
     if ref.startswith("http://") or ref.startswith("https://"):
         return InlineQueryResultPhoto(
@@ -498,7 +681,7 @@ async def _admin_inline(inline_query: InlineQuery, rest: str) -> bool:
                             f"adm_c_{c.id}",
                         )
                     )
-        await inline_query.answer(results, cache_time=2, is_personal=True, next_offset=next_offset)
+        await _answer_safe(inline_query, results, cache_time=2, is_personal=True, next_offset=next_offset)
     except Exception as exc:
         logger.warning("Admin inline xatosi: %s", exc)
         return False
@@ -510,11 +693,27 @@ async def inline_card_search(inline_query: InlineQuery) -> None:
     """Inline qidiruv: @botusername <so'rov>. Natijada karta egalari va eng yuqori daraja ko'rinadi.
     Bir personajning barcha rasmlari (50 tagacha, keyingilari sahifalab) chiqadi, har natija tagida tugmalar bor."""
     q = (inline_query.query or "").strip()
+    offset = int(inline_query.offset) if (inline_query.offset or "").isdigit() else 0
     m_adm = re.match(r"^(?:admin|adm)\b\s*(.*)$", q, re.I)
     if m_adm:
         if await _admin_inline(inline_query, m_adm.group(1).strip()):
             return
-    offset = int(inline_query.offset) if (inline_query.offset or "").isdigit() else 0
+    m_col = re.match(r"^(?:kol|kolleksiya|col)\s+(\d+)\s*$", q, re.I)
+    if m_col:
+        try:
+            await _collection_inline(inline_query, int(m_col.group(1)), offset)
+        except Exception as exc:
+            logger.warning("Kolleksiya inline xatosi: %s", exc)
+            await inline_query.answer([], cache_time=3)
+        return
+    m_mkt = re.match(r"^(?:market|bozor)\b\s*(.*)$", q, re.I)
+    if m_mkt:
+        try:
+            await _market_inline(inline_query, m_mkt.group(1).strip(), offset)
+        except Exception as exc:
+            logger.warning("Market inline xatosi: %s", exc)
+            await inline_query.answer([], cache_time=3)
+        return
     try:
         bot_user = await _bot_username(inline_query.bot)
         async with get_session() as session:
@@ -580,4 +779,4 @@ async def inline_card_search(inline_query: InlineQuery) -> None:
         results.append(_inline_card_result(card, caption, title, desc, kb, f"card_{card.id}"))
 
     next_offset = str(offset + INLINE_PAGE) if cards and offset + len(cards) < total else ""
-    await inline_query.answer(results, cache_time=10, is_personal=False, next_offset=next_offset)
+    await _answer_safe(inline_query, results, cache_time=10, is_personal=False, next_offset=next_offset)

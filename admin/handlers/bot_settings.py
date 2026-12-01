@@ -18,6 +18,7 @@ from services.gameplay_service import GameplayService
 from services.ranking_service import RankingService
 from services.settings_service import SettingsService
 from services.welcome_bonus_service import WelcomeBonusService
+from utils import admin_nav
 from utils.callback_data import AdminCb
 from utils.constants import RankingMode, get_rarity_meta
 from utils.formatting import esc
@@ -68,6 +69,15 @@ def _settings_cancel_kb(owner_id: int, action: str = "view") -> InlineKeyboardMa
 
 
 async def _render_settings_home(target, owner_id: int) -> None:
+    # Admin boshqa bo'limdan (Drop, Karta, Coin, Foydalanuvchi...) kirgan bo'lsa, umumiy sozlamalar ro'yxati
+    # EMAS, o'sha bo'lim menyusiga qaytariladi. Umumiy ro'yxat faqat «Tizim» bo'limidan ochiladi.
+    from keyboards.panel import PANEL, panel_kb, panel_text
+    from utils import admin_nav
+
+    origin = admin_nav.get_origin(owner_id)
+    if origin and origin != "system" and origin in PANEL:
+        await edit_or_answer(target, panel_text(origin), reply_markup=panel_kb(owner_id, origin, None))
+        return
     from utils.constants import get_rank_name_by_order
 
     async with get_session() as session:
@@ -531,7 +541,7 @@ async def _coin_gift_menu_text_and_kb(owner_id: int):
         InlineKeyboardButton(text=f"📅 Limit: {cfg['daily_limit']:,}", callback_data=cb("cg_ed", "daily_limit")),
     )
     b.row(InlineKeyboardButton(text=f"💸 Komissiya: {cfg['fee_percent']}%", callback_data=cb("cg_ed", "fee_percent")))
-    b.row(InlineKeyboardButton(text="⬅️ ORQAGA", callback_data=AdminCb(owner_id=owner_id, section="settings", action="view").pack()))
+    b.row(InlineKeyboardButton(text="⬅️ ORQAGA", callback_data=admin_nav.origin_back_cb(owner_id, AdminCb(owner_id=owner_id, section="settings", action="view").pack())))
     return text, b.as_markup()
 
 
@@ -593,7 +603,7 @@ async def _rewards_menu_text_and_kb(owner_id: int):
         InlineKeyboardButton(text=f"{r3_meta.emoji} Karta: {'✅' if gcfg['give_epic_card'] else '❌'}", callback_data=cb("grp_tog", "give_epic_card")),
     )
     builder.row(
-        InlineKeyboardButton(text="⬅️ ORQAGA", callback_data=AdminCb(owner_id=owner_id, section="settings", action="view").pack())
+        InlineKeyboardButton(text="⬅️ ORQAGA", callback_data=admin_nav.origin_back_cb(owner_id, AdminCb(owner_id=owner_id, section="settings", action="view").pack()))
     )
     return text, builder.as_markup()
 

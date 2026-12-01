@@ -55,12 +55,12 @@ async def cb_admin_users_menu(callback: CallbackQuery, state: FSMContext) -> Non
 
 
 async def _show_admin_users_list(callback: CallbackQuery, filter_mode: str, page: int) -> None:
-    if filter_mode == "srch":  # qidiruv natijalaridan kirib qaytilganda — oxirgi natijalar
+    if filter_mode == "srch":  # qidiruv natijalaridan kirib qaytilganda — oxirgi natijalar (o'sha sahifa)
         from utils import admin_nav
 
         q = admin_nav.get_search(callback.from_user.id, "user").get("q")
         if q:
-            await _render_user_search(callback, callback.from_user.id, q)
+            await _render_user_search(callback, callback.from_user.id, q, page)
             return
         filter_mode = "all"
     async with get_session() as session:
@@ -313,21 +313,27 @@ async def cb_admin_user_search(callback: CallbackQuery, state: FSMContext) -> No
     await edit_or_answer(callback, "🔍 Foydalanuvchi <b>Telegram ID</b>, <b>ism</b> yoki <b>@username</b> ni yozing:\n<i>Bekor: /cancel</i>")
 
 
-async def _render_user_search(target, owner: int, q: str) -> None:
+USER_SEARCH_PAGE = 10
+
+
+async def _render_user_search(target, owner: int, q: str, page: int = 1) -> None:
     from utils import admin_nav
 
     async with get_session() as session:
-        matches = await AdminService.search_users_for_admin(session, q, limit=20)
+        matches = await AdminService.search_users_for_admin(session, q, limit=200)
     if not matches:
         await edit_or_answer(target, "❌ Foydalanuvchi topilmadi.", reply_markup=admin_users_menu_kb(owner))
         return
     admin_nav.set_search(owner, "user", q)
-    admin_nav.remember_users_list(owner, "srch", 1)  # profildan «orqaga» shu natijalarga qaytaradi
+    admin_nav.remember_users_list(owner, "srch", page)  # profildan «orqaga» shu sahifaga qaytaradi
     if len(matches) == 1:
         await _render_admin_user(target, owner, matches[0].id)
         return
+    pages = max(1, -(-len(matches) // USER_SEARCH_PAGE))
+    page = max(1, min(page, pages))
+    chunk = matches[(page - 1) * USER_SEARCH_PAGE : page * USER_SEARCH_PAGE]
     b = InlineKeyboardBuilder()
-    for u in matches:
+    for u in chunk:
         st = "🚫" if u.is_banned else "👤"
         b.row(
             InlineKeyboardButton(
@@ -335,11 +341,20 @@ async def _render_user_search(target, owner: int, q: str) -> None:
                 callback_data=AdminCb(owner_id=owner, section="users", action="detail", target_id=u.id).pack(),
             )
         )
+    nav = []
+    if page > 1:
+        nav.append(InlineKeyboardButton(text="⬅️", callback_data=AdminCb(owner_id=owner, section="users", action="list", extra="srch", page=page - 1).pack()))
+    nav.append(InlineKeyboardButton(text=f"📄 {page}/{pages}", callback_data=AdminCb(owner_id=owner, section="users", action="list", extra="srch", page=page).pack()))
+    if page < pages:
+        nav.append(InlineKeyboardButton(text="➡️", callback_data=AdminCb(owner_id=owner, section="users", action="list", extra="srch", page=page + 1).pack()))
+    b.row(*nav)
     b.row(
         InlineKeyboardButton(text="🔍 Yangi qidiruv", callback_data=AdminCb(owner_id=owner, section="users", action="search_prompt").pack()),
         InlineKeyboardButton(text="⬅️ Foydalanuvchilar", callback_data=AdminCb(owner_id=owner, section="users", action="menu").pack()),
     )
-    await edit_or_answer(target, f"🔍 <b>{esc(q)}</b> — topildi: <b>{len(matches)}</b> ta foydalanuvchi:", reply_markup=b.as_markup())
+    await edit_or_answer(
+        target, f"🔍 <b>{esc(q)}</b> — topildi: <b>{len(matches)}</b> ta foydalanuvchi · sahifa {page}/{pages}", reply_markup=b.as_markup()
+    )
 
 
 @router.message(AdminStates.user_search, NotCommandFilter())

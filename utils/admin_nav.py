@@ -90,3 +90,25 @@ def set_search(owner_id: int, kind: str, query: str, **extra) -> None:
 
 def get_search(owner_id: int, kind: str) -> dict:
     return _SEARCH.get((int(owner_id), kind), {})
+
+
+# ---- Panel menyusi «qayerdan kirdi» xotirasi: eski (legacy) ekranlardan orqaga shu menyuga qaytiladi ----
+_ORIGIN: Dict[int, str] = {}
+
+
+def set_origin(owner_id: int, key: str) -> None:
+    if len(_ORIGIN) > _MAX_ENTRIES:
+        _ORIGIN.clear()
+    _ORIGIN[int(owner_id)] = key
+
+
+def get_origin(owner_id: int) -> str:
+    return _ORIGIN.get(int(owner_id), "")
+
+
+def origin_back_cb(owner_id: int, default_cb: str) -> str:
+    """Eski ekranlardagi «orqaga» tugmasi: admin qaysi panel menyusidan kirgan bo'lsa shunga qaytaradi."""
+    key = get_origin(owner_id)
+    if key:
+        return AdmV2Cb(owner_id=owner_id, sec="hub", act="v", ext=key).pack()
+    return default_cb

@@ -24,6 +24,7 @@ from services.community_service import CommunityService
 from services.drop_service import DropService
 from services.gameplay_service import GameplayService
 from services.settings_service import SettingsService
+from utils.constants import BOT_VERSION
 from utils.callback_data import AdminCb
 from utils.formatting import format_drop_message
 from utils.tg_helpers import edit_or_answer, get_bot_username, send_card_message
@@ -47,7 +48,7 @@ async def _build_admin_home_text() -> str:
     pack_lim = int(gcfg.get("pack_daily_limit", 1))
     maint_txt = "🔴 Yoqilgan" if (isinstance(maint, dict) and maint.get("enabled")) else "🟢 O‘chiq"
     return (
-        "🛡️ <b>ADMIN BOSHQARUV MARKAZI</b>\n"
+        f"🛡️ <b>ADMIN BOSHQARUV MARKAZI</b> · v{BOT_VERSION}\n"
         "━━━━━━━━━━━━━━━\n"
         f"👤 Userlar: <b>{u_cnt:,}</b>  ·  👥 Guruhlar: <b>{g_cnt:,}</b>  ·  🎴 Kartalar: <b>{c_cnt:,}</b>\n"
         f"🎁 Paket limiti: <b>{pack_lim}/kun</b>  ·  💬 Murojaat: <b>{open_sup}</b>  ·  🔐 Hodisa: <b>{sec_cnt}</b>\n"

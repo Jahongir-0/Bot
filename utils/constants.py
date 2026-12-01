@@ -522,3 +522,7 @@ def get_quest_definitions() -> List[Dict[str, object]]:
 PAGE_SIZE = 20
 MAX_CARD_PRICE = 10_000_000
 MIN_CARD_PRICE = 10
+
+
+# Bot versiyasi (admin panelda ko'rinadi)
+BOT_VERSION = "3.0"

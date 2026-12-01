@@ -7,9 +7,10 @@ try:  # aiogram 3.x: SkipHandler joylashuvi versiyaga qarab farq qiladi
     from aiogram.dispatcher.event.bases import SkipHandler
 except ImportError:  # pragma: no cover
     from aiogram.exceptions import SkipHandler  # type: ignore
-from aiogram.types import CallbackQuery, Message
+from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup, CallbackQuery, Message
 
 from database.session import get_session
+from models.card import Card
 from models.user import User
 from services.drop_service import DropService
 from utils.callback_data import DropCb
@@ -22,6 +23,8 @@ router = Router(name="drop")
 
 # (chat_id, drop xabari ID) -> shu dropga yozilgan noto'g'ri urinishlar va bot javoblari ID lari
 _WRONG_MSGS: dict = {}
+# (chat_id, g'olib natija xabari ID) -> shu karta (personaj nomi tekshiruvi uchun): keyingi "to'g'ri" javoblarga "allaqachon topilgan" deymiz
+_RESULT_MSGS: dict = {}
 
 
 async def _announce_drop_claimed(msg: Message, result) -> None:
@@ -122,6 +125,20 @@ async def msg_reply_claim_drop(message: Message, db_user: User) -> None:
     guessed_ok = False
     result = None
 
+    done = _RESULT_MSGS.get((chat_id, replied.message_id))
+    if done is not None:
+        # Natija xabariga (karta allaqachon olingan) yozilgan javob
+        async with get_session() as session:
+            card_done = await session.get(Card, done)
+        if card_done is not None and DropService.matches_character_guess(card_done, txt):
+            note = await message.reply(
+                "⚡ Bu karta allaqachon topib bo‘lingan!\n"
+                "🍀 Yangi karta tez orada tushadi — keyingisini birinchi bo‘lib toping!"
+            )
+            schedule_delete(bot, chat_id, [message.message_id, note.message_id], delay=10)
+            return
+        raise SkipHandler()
+
     async with get_session() as session:
         found = await DropService.get_drop_by_message(session, chat_id, replied.message_id)
         if found is None:
@@ -131,12 +148,10 @@ async def msg_reply_claim_drop(message: Message, db_user: User) -> None:
 
         # ---- karta allaqachon olingan ----
         if target_drop.is_claimed:
-            winner_row = await session.get(User, target_drop.claimed_by_user_id) if target_drop.claimed_by_user_id else None
             if DropService.matches_character_guess(target_card, txt):
-                who = esc(winner_row.display_name) if winner_row is not None else "boshqa foydalanuvchi"
                 note = await message.reply(
-                    f"⚡ <b>Kechikdingiz!</b> Bu karta allaqachon <b>{who}</b> tomonidan olingan.\n"
-                    "🍀 Xafa bo‘lmang — yangi karta tez orada tushadi, keyingisi sizniki bo‘lishi mumkin!"
+                    "⚡ Bu karta allaqachon topib bo‘lingan!\n"
+                    "🍀 Yangi karta tez orada tushadi — keyingisini birinchi bo‘lib toping!"
                 )
                 schedule_delete(bot, chat_id, [message.message_id, note.message_id], delay=12)
             return
@@ -182,8 +197,21 @@ async def msg_reply_claim_drop(message: Message, db_user: User) -> None:
     stale = _WRONG_MSGS.pop((chat_id, replied.message_id), [])
     for mid in stale:
         await safe_delete(bot, chat_id, mid)
+    kb = InlineKeyboardMarkup(
+        inline_keyboard=[
+            [InlineKeyboardButton(text="📚 Kolleksiyasi", switch_inline_query_current_chat=f"kol {message.from_user.id}")]
+        ]
+    )
+    sent = None
     try:
-        await message.reply_photo(photo=card_image_ref(result.card), caption=final_text)
+        sent = await message.reply_photo(photo=card_image_ref(result.card), caption=final_text, reply_markup=kb)
     except Exception as exc:  # rasm yuborilmasa matn bilan
         logger.debug("Drop natijasi rasm bilan yuborilmadi: %s", exc)
-        await message.reply(final_text)
+        sent = await message.reply(final_text, reply_markup=kb)
+    if sent is not None:
+        _RESULT_MSGS[(chat_id, sent.message_id)] = result.card.id
+        if len(_RESULT_MSGS) > 1000:
+            for k in list(_RESULT_MSGS.keys())[:500]:
+                _RESULT_MSGS.pop(k, None)
+    # Eski (sirli) karta tashlangan xabari o'chadi — natija g'olibning xabariga reply bo'lib qoladi
+    await safe_delete(bot, chat_id, replied.message_id)

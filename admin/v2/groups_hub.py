@@ -62,11 +62,7 @@ async def cb_groups_hub(callback: CallbackQuery, callback_data: AdmV2Cb, state: 
     )
     b.row(
         InlineKeyboardButton(text="🗑 Chiqib ketgan", callback_data=AdminCb(owner_id=o, section="groups", action="list", extra="left", page=1).pack()),
-        InlineKeyboardButton(text="🗓 Drop jadvali", callback_data=AdminCb(owner_id=o, section="schedule", action="overview").pack()),
-    )
-    b.row(
-        InlineKeyboardButton(text="📡 Drop qoidalari", callback_data=AdminCb(owner_id=o, section="settings", action="drop_rules").pack()),
-        InlineKeyboardButton(text="🎁 Qo‘shish mukofoti", callback_data=AdminCb(owner_id=o, section="settings", action="rewards_menu").pack()),
+        InlineKeyboardButton(text="📡 Drop sozlamalari", callback_data=AdmV2Cb(owner_id=o, sec="hub", act="v", ext="drop").pack()),
     )
     b.row(
         InlineKeyboardButton(text="⬅️ ORQAGA", callback_data=AdmV2Cb(owner_id=o, sec="hub", act="v", ext="community").pack()),

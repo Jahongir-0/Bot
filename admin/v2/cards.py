@@ -16,6 +16,7 @@ from admin.v2.common import AdminV2States, _cancel_kb, _deny_if_no_perm
 from database.session import get_session
 from keyboards.panel import panel_text
 from keyboards.v2 import (
+    _cards_pager,
     admin_card_give_users_kb,
     admin_v2_add_choice_kb,
     admin_v2_card_detail_kb,
@@ -636,6 +637,10 @@ async def fsm_v2_page_jump(message: Message, state: FSMContext) -> None:
         await _render_media_titles(message, ext or "anime", page)
     elif act == "mtitle":
         await _render_mtitle(message, owner, tid, ext or "anime", page)
+    elif act == "srch_res":
+        st = admin_nav.get_search(owner, "card")
+        if st:
+            await _render_card_search(message, owner, st["q"], st.get("next_act", "card_det"), page)
 
 
 @router.callback_query(AdmV2Cb.filter((F.sec == "cards") & (F.act.in_({"edit_list", "del_list"}))))
@@ -1159,9 +1164,16 @@ async def cb_v2_card_search_prompt(callback: CallbackQuery, callback_data: AdmV2
     )
 
 
-async def _render_card_search(target, owner: int, q: str, next_act: str) -> None:
+SEARCH_PAGE = 10
+
+
+async def _render_card_search(target, owner: int, q: str, next_act: str, page: int = 1) -> None:
+    page = max(1, page)
     async with get_session() as session:
-        cards, total = await AdminService.get_v2_cards_by_tab(session, tab="all", query=q, page=1, page_size=20)
+        cards, total = await AdminService.get_v2_cards_by_tab(session, tab="all", query=q, page=page, page_size=SEARCH_PAGE)
+        if not cards and total > 0 and page > 1:
+            page = max(1, -(-total // SEARCH_PAGE))
+            cards, total = await AdminService.get_v2_cards_by_tab(session, tab="all", query=q, page=page, page_size=SEARCH_PAGE)
     if not cards:
         await edit_or_answer(
             target,
@@ -1170,7 +1182,7 @@ async def _render_card_search(target, owner: int, q: str, next_act: str) -> None
         )
         return
     admin_nav.set_search(owner, "card", q, next_act=next_act)
-    admin_nav.remember(owner, "srch_res")  # karta ichidan «orqaga» shu natijalarga qaytaradi
+    admin_nav.remember(owner, "srch_res", p=page)  # karta ichidan «orqaga» aynan shu sahifaga qaytaradi
     b = InlineKeyboardBuilder()
     for c in cards:
         meta = get_rarity_meta(c.rarity)
@@ -1180,13 +1192,14 @@ async def _render_card_search(target, owner: int, q: str, next_act: str) -> None
                 callback_data=AdmV2Cb(owner_id=owner, sec="cards", act=next_act, tid=c.id).pack(),
             )
         )
+    _cards_pager(b, owner, page, max(1, -(-total // SEARCH_PAGE)), "srch_res", 0, "")
     b.row(
         InlineKeyboardButton(text="🔍 Yangi qidiruv", callback_data=AdmV2Cb(owner_id=owner, sec="cards", act="search").pack()),
         InlineKeyboardButton(text="⬅️ Karta bo‘limi", callback_data=AdmV2Cb(owner_id=owner, sec="hub", act="v", ext="cards_evt").pack()),
     )
     await edit_or_answer(
         target,
-        f"🔍 <b>{esc(q)}</b> — topildi: <b>{total}</b> ta karta (20 tagacha ko‘rsatilmoqda):",
+        f"🔍 <b>{esc(q)}</b> — topildi: <b>{total}</b> ta karta · sahifa {page}/{max(1, -(-total // SEARCH_PAGE))}",
         reply_markup=b.as_markup(),
     )
 
@@ -1203,7 +1216,7 @@ async def fsm_v2_card_search(message: Message, state: FSMContext) -> None:
 
 
 @router.callback_query(AdmV2Cb.filter((F.sec == "cards") & (F.act == "srch_res")))
-async def cb_v2_card_search_results(callback: CallbackQuery, admin_perms: set | None = None) -> None:
+async def cb_v2_card_search_results(callback: CallbackQuery, callback_data: AdmV2Cb, admin_perms: set | None = None) -> None:
     """Karta ichidan «orqaga» bosilganda oxirgi qidiruv natijalari qayta ochiladi."""
     if await _deny_if_no_perm(callback, admin_perms, "cards"):
         return
@@ -1211,7 +1224,7 @@ async def cb_v2_card_search_results(callback: CallbackQuery, admin_perms: set | 
     if not st:
         await callback.answer("Qidiruv eskirgan. Qaytadan qidiring.", show_alert=True)
         return
-    await _render_card_search(callback, callback.from_user.id, st["q"], st.get("next_act", "card_det"))
+    await _render_card_search(callback, callback.from_user.id, st["q"], st.get("next_act", "card_det"), callback_data.p)
 
 
 @router.callback_query(AdmV2Cb.filter((F.sec == "cards") & (F.act == "edit_pick")))

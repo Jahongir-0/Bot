@@ -66,7 +66,6 @@ PANEL: Dict[str, dict] = {
             ("🗓 Drop jadvali (slotlar)", _old("schedule", "overview"), "groups"),
             ("👥 Guruhga karta tashlash", _old("groups", "list", page=1), "groups"),
             ("🎁 Paket limiti", _old("settings", "pack_limit"), "settings"),
-            ("🎁 Kunlik bonus (karta)", _old("settings", "daily_menu"), "settings"),
         ],
     },
     "card_set": {
@@ -75,14 +74,10 @@ PANEL: Dict[str, dict] = {
         "parent": "cards_evt",
         "items": [
             ("📈 Daraja va narx", _v2("crules", ext="level"), "cards"),
-            ("🔮 Birlashtirish", _v2("crules", ext="merge"), "cards"),
             ("🎬 Anime bo‘limi", _v2("cards", "titles_start", ext="anime", p=1), "cards"),
             ("📖 Manga bo‘limi", _v2("cards", "titles_start", ext="manga", p=1), "cards"),
             ("♻️ O‘chirilgan kartalar", _v2("cards", "view_start", ext="deleted", p=1), "cards"),
-            ("✏️ Tahrirlash", _v2("cards", "edit_list", p=1), "cards"),
-            ("🗑 O‘chirish", _v2("cards", "del_list", p=1), "cards"),
             ("💡 Karta takliflari", _suggest(), "cards"),
-            ("🛒 Bozor savdolari", _v2("hist", "mk", ext="d7"), "history"),
         ],
     },
     # ------------------------------------------------------------------ 🪙 RANK VA COIN
@@ -101,10 +96,7 @@ PANEL: Dict[str, dict] = {
         "parent": "rankcoin",
         "items": [
             ("⭐ Ranklar (qo‘shish/tahrir/o‘chirish)", _v2("ranks"), "ranks"),
-            ("💎 Rank narxlari", _v2("ranks"), "ranks"),
             ("🔮 Birlashtirish", _v2("crules", ext="merge"), "cards"),
-            ("🎲 Rank bo‘yicha tushish", _v2("crules", ext="drop"), "cards"),
-            ("📈 Daraja va narx", _v2("crules", ext="level"), "cards"),
         ],
     },
     "coin": {
@@ -118,9 +110,7 @@ PANEL: Dict[str, dict] = {
             ("💸 Coin yuborish sozlamasi", _old("settings", "cg_menu"), "settings"),
             ("🎁 Kunlik bonus", _old("settings", "daily_menu"), "settings"),
             ("💰 Passiv daromad", _v2("passive"), "settings"),
-            ("🏛 Bot do‘koni narxlari", _v2("econ", "bs"), "settings"),
             ("🧾 Coin tarixi", _v2("hist", "tx", ext="d7-all"), "history"),
-            ("📈 Coin hisoboti", _v2("hist", "rep", ext="d7"), "history"),
             ("⚖️ Coin balansi", _v2("hist", "bal", ext="d7"), "history"),
             ("🏆 Top foydalanuvchilar", _v2("hist", "top", ext="d7-seller"), "history"),
             ("⭐ Stars", _old("stars", "list"), "stars"),
@@ -147,8 +137,6 @@ PANEL: Dict[str, dict] = {
         "parent": "community",
         "items": [
             ("👋 Kirish matni", _old("settings", "welcome_edit"), "settings"),
-            ("🤝 Referal & guruh mukofoti", _old("settings", "rewards_menu"), "settings"),
-            ("💎 VIP narxlari", _old("settings", "vip_menu"), "settings"),
         ],
     },
     # ------------------------------------------------------------------ 📜 TARIX
@@ -174,9 +162,6 @@ PANEL: Dict[str, dict] = {
             ("🎮 Mini-o‘yinlar", _v2("games"), "games"),
             ("🏆 Mavsum", _v2("season"), "season"),
             ("⚔️ Jang sozlamalari", _v2("battle"), "games"),
-            ("⭐ Stars", _old("stars", "list"), "stars"),
-            ("🎁 Kunlik bonus", _old("settings", "daily_menu"), "settings"),
-            ("💸 Coin yuborish", _old("settings", "cg_menu"), "settings"),
         ],
     },
     # ------------------------------------------------------------------ 📣 ALOQA
@@ -199,7 +184,6 @@ PANEL: Dict[str, dict] = {
             ("⚙️ Bot sozlamalari", _old("settings", "view"), "settings"),
             ("🔐 Xavfsizlik", _v2("security"), "security"),
             ("💾 Zaxira / xotira", _v2("memory"), "memory"),
-            ("👋 Kirish matni", _old("settings", "welcome_edit"), "settings"),
         ],
     },
 }

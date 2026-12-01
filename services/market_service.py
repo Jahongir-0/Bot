@@ -1,7 +1,7 @@
 from dataclasses import dataclass
 from typing import List, Optional, Tuple
 
-from sqlalchemy import func, select, update
+from sqlalchemy import or_, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from database.redis_client import get_lock_manager
@@ -297,6 +297,7 @@ class MarketService:
         page: int = 1,
         page_size: int = 5,
         seller_id: Optional[int] = None,
+        query: Optional[str] = None,
     ) -> Tuple[List[ListingView], int]:
         base_stmt = (
             select(CardListing, Card, User)
@@ -310,6 +311,16 @@ class MarketService:
             base_stmt = base_stmt.where(CardListing.seller_id == seller_id)
             count_stmt = count_stmt.where(CardListing.seller_id == seller_id)
 
+        if query:
+            like = f"%{query.strip()}%"
+            cond = or_(Card.character_name.ilike(like), Card.anime_name.ilike(like), Card.card_code.ilike(like))
+            base_stmt = base_stmt.where(cond)
+            count_stmt = (
+                select(func.count(CardListing.id))
+                .join(Card, Card.id == CardListing.card_id)
+                .where(CardListing.status == "active", cond)
+                .where(*([CardListing.seller_id == seller_id] if seller_id is not None else []))
+            )
         total = int((await session.execute(count_stmt)).scalar_one() or 0)
         offset = (max(1, page) - 1) * page_size
         rows = (

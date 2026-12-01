@@ -150,6 +150,12 @@ async def cmd_start(
     await state.clear()
     ref_notice = ""
     args = (command.args or "").strip() if command else ""
+    if args.startswith("uc_") and args[3:].isdigit():
+        # Inline natijadagi tugma: karta ko'rinishi (egasi uchun — o'z tugmalari, boshqalar uchun — taklif/sotib olish/istak)
+        from handlers.search import send_user_card_view
+
+        await send_user_card_view(message.bot, message.chat.id, message.from_user.id, db_user, int(args[3:]))
+        return
     if args.startswith("quiz_") and args[5:].isdigit():
         from handlers.quiz import show_quiz_intro
 
