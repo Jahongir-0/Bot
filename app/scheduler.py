@@ -494,6 +494,14 @@ async def run_scheduler_loop(bot: Bot, stop_event: asyncio.Event) -> None:
                     await AdminFeedService.run(bot)
                 except Exception as exc:
                     logger.warning("Admin feed xatosi: %s", exc)
+            # Mukofot olgan guruhlarni qayta tekshirish (~6 soatda bir): nakrutka belgilari
+            if tick % 720 == 5:
+                try:
+                    from services.fraud_guard_service import FraudGuardService
+
+                    await FraudGuardService.recheck_rewarded_groups(bot)
+                except Exception as exc:
+                    logger.warning("Fraud recheck xatosi: %s", exc)
             tick += 1
         except Exception as exc:
             logger.exception("Scheduler loop error: %s", exc)

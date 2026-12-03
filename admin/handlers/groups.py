@@ -175,10 +175,23 @@ async def _render_schedule_detail(callback: CallbackQuery, group_id: int) -> Non
         if group is None:
             await callback.answer("Guruh topilmadi.", show_alert=True)
             return
+        # A'zolar soni REAL VAQTDA Telegram'dan olinadi (botlarsiz haqiqiy a'zolar va jami)
+        from models.base import utcnow as _utcnow
+        from services.group_policy_service import GroupPolicyService
+
+        live = await GroupPolicyService.fetch_member_stats(callback.bot, group.telegram_chat_id)
+        if live is not None:
+            group.member_count = int(live.real)
+            group.member_count_updated_at = _utcnow()
         schedules = await DropService.ensure_daily_schedule_for_group(session, group)
         await session.commit()
 
-        lines = [f"📅 <b>BUGUNGI JADVAL — {esc(group.title)}</b> ({group.daily_drop_count}/kun)\n"]
+        members_line = (
+            f"👥 A’zolar: <b>{live.real}</b> haqiqiy (jami {live.total}, botlar {live.total - live.real})\n"
+            if live is not None
+            else f"👥 A’zolar: <b>{group.member_count if group.member_count is not None else '—'}</b> (Telegram javob bermadi, eski ma’lumot)\n"
+        )
+        lines = [f"📅 <b>BUGUNGI JADVAL — {esc(group.title)}</b> ({group.daily_drop_count}/kun)\n{members_line}"]
         for sc in schedules:
             local_t = sc.scheduled_at.astimezone(tz).strftime("%H:%M")
             card_label = "Tasodifiy"

@@ -31,13 +31,26 @@ router.callback_query.filter(IsAdminFilter())
 async def _render_channels_menu(target, owner_id: int) -> None:
     async with get_session() as session:
         channels = await CommunityService.list_channels(session)
+        bot = getattr(target, "bot", None)
+        live: dict = {}
+        if bot is not None:
+            for ch in channels:  # REAL VAQTDAGI obunachilar soni
+                n = await CommunityService.live_subscriber_count(bot, ch, max_age=20.0)
+                if n is not None:
+                    live[ch.id] = n
+        await session.commit()
     lines = ["📢 <b>MAJBURIY OBUNA KANALLARI / GURUHLAR / LINKLAR</b>\n"]
     b = InlineKeyboardBuilder()
     b.row(InlineKeyboardButton(text="➕ Kanal / Guruh / Link qo‘shish", callback_data=AdmV2Cb(owner_id=owner_id, sec="channels", act="add").pack()))
     mode_lbl = {"daily": "📅 Kunlik", "subscribers": "👥 Obunachi", "vip": "💎 VIP"}
     for ch in channels:
         st = "🟢" if ch.is_active else "🔴"
-        lim = f" · Limit: {ch.target_subscribers}" if ch.target_subscribers else ""
+        now_n = live.get(ch.id)
+        now_txt = f" · 👥 Hozir: <b>{now_n:,}</b>" if now_n is not None else ""
+        lim = f" · Limit: {ch.target_subscribers:,}" if ch.target_subscribers else ""
+        if ch.target_subscribers and now_n is not None:
+            lim += f" ({min(100, now_n * 100 // max(1, ch.target_subscribers))}%)"
+        lim = now_txt + lim
         exp = f" · {fmt_tashkent(ch.expires_at, '%d.%m %H:%M')} gacha" if ch.expires_at else ""
         lines.append(f"{st} <b>{esc(ch.title)}</b> [{mode_lbl.get(ch.sub_mode, ch.sub_mode)}]{lim}{exp}")
         b.row(

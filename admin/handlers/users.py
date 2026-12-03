@@ -473,13 +473,22 @@ async def cb_admin_give_card_exec(callback: CallbackQuery, callback_data: AdminC
 
 @router.callback_query(AdminCb.filter((F.section == "users") & (F.action == "rem_pick")))
 async def cb_admin_rem_card_pick(callback: CallbackQuery, callback_data: AdminCb) -> None:
+    per = 10
+    page = max(1, callback_data.page)
     async with get_session() as session:
-        items = await AdminService.get_user_cards_for_admin(session, callback_data.target_id, limit=20)
-    text = "➖ <b>FOYDALANUVCHIDAN KARTA OLISH</b>\n\nOlib qo‘yiladigan kartani tanlang:" if items else "📭 Bu foydalanuvchida bo‘sh karta yo‘q."
+        total = await AdminService.count_user_card_kinds_for_admin(session, callback_data.target_id)
+        if total and (page - 1) * per >= total:
+            page = max(1, -(-total // per))
+        items = await AdminService.get_user_cards_for_admin(session, callback_data.target_id, limit=per, offset=(page - 1) * per)
+    text = (
+        f"➖ <b>FOYDALANUVCHIDAN KARTA OLISH</b>\nJami xil kartalar: <b>{total}</b> · sahifa {page}\n\nOlib qo‘yiladigan kartani tanlang:"
+        if items
+        else "📭 Bu foydalanuvchida bo‘sh karta yo‘q."
+    )
     await edit_or_answer(
         callback,
         text,
-        reply_markup=admin_user_cards_remove_kb(callback.from_user.id, callback_data.target_id, items),
+        reply_markup=admin_user_cards_remove_kb(callback.from_user.id, callback_data.target_id, items, page=page, total=total, per_page=per),
     )
 
 

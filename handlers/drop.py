@@ -27,6 +27,30 @@ _WRONG_MSGS: dict = {}
 _RESULT_MSGS: dict = {}
 
 
+def _reply_gone(exc: Exception) -> bool:
+    t = str(exc).lower()
+    return "replied not found" in t or "message to reply not found" in t or "reply message not found" in t
+
+
+async def _safe_reply(message: Message, text: str, **kw):
+    """Javob yuboradi. Foydalanuvchi xabarini o'chirib yuborgan bo'lsa (reply uchun xabar topilmasa) — oddiy xabar sifatida yuboradi."""
+    try:
+        return await message.reply(text, **kw)
+    except TelegramBadRequest as exc:
+        if not _reply_gone(exc):
+            raise
+        return await message.bot.send_message(message.chat.id, text, **kw)
+
+
+async def _safe_reply_photo(message: Message, photo, caption: str, **kw):
+    try:
+        return await message.reply_photo(photo=photo, caption=caption, **kw)
+    except TelegramBadRequest as exc:
+        if not _reply_gone(exc):
+            raise
+        return await message.bot.send_photo(message.chat.id, photo=photo, caption=caption, **kw)
+
+
 async def _announce_drop_claimed(msg: Message, result) -> None:
     claimed_text = format_drop_claimed_message(
         card=result.card,
@@ -131,7 +155,7 @@ async def msg_reply_claim_drop(message: Message, db_user: User) -> None:
         async with get_session() as session:
             card_done = await session.get(Card, done)
         if card_done is not None and DropService.matches_character_guess(card_done, txt):
-            note = await message.reply(
+            note = await _safe_reply(message,
                 "⚡ Bu karta allaqachon topib bo‘lingan!\n"
                 "🍀 Yangi karta tez orada tushadi — keyingisini birinchi bo‘lib toping!"
             )
@@ -149,7 +173,7 @@ async def msg_reply_claim_drop(message: Message, db_user: User) -> None:
         # ---- karta allaqachon olingan ----
         if target_drop.is_claimed:
             if DropService.matches_character_guess(target_card, txt):
-                note = await message.reply(
+                note = await _safe_reply(message,
                     "⚡ Bu karta allaqachon topib bo‘lingan!\n"
                     "🍀 Yangi karta tez orada tushadi — keyingisini birinchi bo‘lib toping!"
                 )
@@ -170,7 +194,7 @@ async def msg_reply_claim_drop(message: Message, db_user: User) -> None:
 
     # ---- noto'g'ri ism ----
     if not guessed_ok:
-        wrong = await message.reply("❌ <b>Noto‘g‘ri!</b> Qayta urinib ko‘ring.")
+        wrong = await _safe_reply(message, "❌ <b>Noto‘g‘ri!</b> Qayta urinib ko‘ring.")
         bucket = _WRONG_MSGS.setdefault((chat_id, replied.message_id), [])
         bucket.extend([message.message_id, wrong.message_id])
         if len(_WRONG_MSGS) > 500:  # xotira to'lib ketmasligi uchun eng eskilarini tashlaymiz
@@ -182,10 +206,10 @@ async def msg_reply_claim_drop(message: Message, db_user: User) -> None:
     # ---- to'g'ri ism, lekin karta olinmadi ----
     if not result.success:
         if result.reason == "already_owned":
-            note = await message.reply("📌 Bu kartadan sizda allaqachon bor! Drop boshqalar uchun ochiq qoladi.")
+            note = await _safe_reply(message, "📌 Bu kartadan sizda allaqachon bor! Drop boshqalar uchun ochiq qoladi.")
             schedule_delete(bot, chat_id, [message.message_id, note.message_id], delay=8)
         elif result.reason in ("already_claimed", "locked"):
-            note = await message.reply("⚡ Bu karta allaqachon topib bo‘lingan! Yangi karta tushishini kuting 🍀")
+            note = await _safe_reply(message, "⚡ Bu karta allaqachon topib bo‘lingan! Yangi karta tushishini kuting 🍀")
             schedule_delete(bot, chat_id, [message.message_id, note.message_id], delay=6)
         return
 
@@ -204,10 +228,10 @@ async def msg_reply_claim_drop(message: Message, db_user: User) -> None:
     )
     sent = None
     try:
-        sent = await message.reply_photo(photo=card_image_ref(result.card), caption=final_text, reply_markup=kb)
+        sent = await _safe_reply_photo(message, card_image_ref(result.card), final_text, reply_markup=kb)
     except Exception as exc:  # rasm yuborilmasa matn bilan
         logger.debug("Drop natijasi rasm bilan yuborilmadi: %s", exc)
-        sent = await message.reply(final_text, reply_markup=kb)
+        sent = await _safe_reply(message, final_text, reply_markup=kb)
     if sent is not None:
         _RESULT_MSGS[(chat_id, sent.message_id)] = result.card.id
         if len(_RESULT_MSGS) > 1000:

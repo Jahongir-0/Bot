@@ -1,3 +1,4 @@
+import logging
 from datetime import timedelta
 from typing import Optional, Tuple
 
@@ -18,6 +19,9 @@ from utils.constants import Rarity
 
 class InsufficientCoinsError(Exception):
     """Raised when a user does not have enough coins for an atomic debit."""
+
+
+logger = logging.getLogger(__name__)
 
 
 class UserService:
@@ -355,6 +359,13 @@ class UserService:
 
         referrer = await UserService.get_by_telegram_id(session, referrer_tg_id)
         if referrer is None or referrer.is_banned or referrer.id == new_user.id:
+            return None
+
+        # Referal fermasiga qarshi: bir foydalanuvchi 24 soatda belgilangan sondan ko'p referal ololmaydi
+        from services.fraud_guard_service import FraudGuardService
+
+        if await FraudGuardService.referral_over_limit(session, referrer.id):
+            logger.warning("Referal limiti oshdi: inviter=%s, yangi foydalanuvchi=%s — mukofot berilmadi", referrer.id, new_user.id)
             return None
 
         upd = await session.execute(

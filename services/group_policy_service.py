@@ -188,6 +188,7 @@ class GroupPolicyService:
         already_rewarded: bool = False,
         phase: str = "admin",
         just_added: bool = True,
+        suspicion: Optional[dict] = None,
     ) -> None:
         link = await GroupPolicyService.resolve_link(bot, session, group.telegram_chat_id, chat_username, try_create=True)
         admin_ids = await GroupPolicyService.admin_chat_ids(session)
@@ -225,6 +226,15 @@ class GroupPolicyService:
             title_line = "🆕 <b>BOT YANGI GURUHGA QO‘SHILDI VA ADMIN QILINDI</b> ✅"
         else:
             title_line = "🛡 <b>BOT GURUHDA ADMIN QILINDI</b> ✅"
+        sus_block = ""
+        if suspicion and suspicion.get("suspicious"):
+            sus_block = (
+                "\n\n🚩 <b>SHUBHALI GURUH!</b> (ball: " + str(suspicion["score"]) + ")\n"
+                + "\n".join(f"• {esc(r)}" for r in suspicion["reasons"])
+                + "\n⏸ Mukofot <b>avtomatik berilmadi</b> — pastdagi tugmalar bilan qaror qiling."
+            )
+        elif suspicion and suspicion.get("caution"):
+            sus_block = "\n\n⚠️ <b>Ehtiyot bo‘ling:</b>\n" + "\n".join(f"• {esc(r)}" for r in suspicion["reasons"])
         text = (
             f"{title_line}\n"
             "━━━━━━━━━━━━━━━\n"
@@ -234,7 +244,7 @@ class GroupPolicyService:
             f"🆔 Chat ID: <code>{group.telegram_chat_id}</code>\n"
             f"{GroupPolicyService.format_group_link_line(chat_username, link)}\n"
             f"{members_line}\n"
-            f"{reward_line}"
+            f"{reward_line}{sus_block}"
         )
         markup: Optional[InlineKeyboardMarkup] = None
         if link:
@@ -242,13 +252,24 @@ class GroupPolicyService:
                 inline_keyboard=[[InlineKeyboardButton(text="🚪 Guruhga kirish", url=link)]]
             )
 
+        from utils.callback_data import AdmV2Cb
+
         for aid in admin_ids:
+            rows = list(markup.inline_keyboard) if markup else []
+            if suspicion and suspicion.get("suspicious"):
+                rows.append(
+                    [
+                        InlineKeyboardButton(text="✅ Mukofot berish", callback_data=AdmV2Cb(owner_id=aid, sec="fraud", act="appr", tid=group.id).pack()),
+                        InlineKeyboardButton(text="🚫 Rad etish", callback_data=AdmV2Cb(owner_id=aid, sec="fraud", act="rej", tid=group.id).pack()),
+                    ]
+                )
+            admin_markup = InlineKeyboardMarkup(inline_keyboard=rows) if rows else None
             try:
-                await bot.send_message(aid, text, reply_markup=markup, link_preview_options=LinkPreviewOptions(is_disabled=True))
+                await bot.send_message(aid, text, reply_markup=admin_markup, link_preview_options=LinkPreviewOptions(is_disabled=True))
             except TelegramRetryAfter as exc:
                 await asyncio.sleep(float(exc.retry_after) + 0.5)
                 try:
-                    await bot.send_message(aid, text, reply_markup=markup, link_preview_options=LinkPreviewOptions(is_disabled=True))
+                    await bot.send_message(aid, text, reply_markup=admin_markup, link_preview_options=LinkPreviewOptions(is_disabled=True))
                 except Exception:
                     pass
             except Exception as exc:

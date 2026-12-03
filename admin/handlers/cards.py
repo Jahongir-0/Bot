@@ -61,12 +61,24 @@ async def cb_admin_cards_menu(callback: CallbackQuery, state: FSMContext, admin_
 
 @router.callback_query(AdminCb.filter((F.section == "cards") & (F.action == "drop_pick_grp")))
 async def cb_admin_card_pick_group(callback: CallbackQuery, callback_data: AdminCb) -> None:
+    from keyboards.admin import GROUP_PICK_PAGE
+    from sqlalchemy import func as _func
+
+    gpage = int(callback_data.extra[1:]) if (callback_data.extra or "").startswith("g") and callback_data.extra[1:].isdigit() else 1
+    gpage = max(1, gpage)
+    cond = (Group.is_active.is_(True), Group.is_banned.is_(False))
     async with get_session() as session:
         card = await session.get(Card, callback_data.target_id)
+        total_groups = int((await session.execute(select(_func.count(Group.id)).where(*cond))).scalar_one() or 0)
+        if total_groups and (gpage - 1) * GROUP_PICK_PAGE >= total_groups:
+            gpage = max(1, -(-total_groups // GROUP_PICK_PAGE))
         groups = list(
-            (await session.execute(select(Group).where(Group.is_active.is_(True), Group.is_banned.is_(False)).order_by(Group.id.desc())))
-            .scalars()
-            .all()
+            (
+                await session.execute(
+                    select(Group).where(*cond).order_by(Group.member_count.desc().nullslast(), Group.id.desc())
+                    .offset((gpage - 1) * GROUP_PICK_PAGE).limit(GROUP_PICK_PAGE)
+                )
+            ).scalars().all()
         )
     if card is None:
         await callback.answer("Karta topilmadi.", show_alert=True)
@@ -83,7 +95,9 @@ async def cb_admin_card_pick_group(callback: CallbackQuery, callback_data: Admin
         f"📤 <b>GURUHGA TASHLASH</b>\n\n"
         f"🎴 Karta: <b>{esc(card.character_name)}</b> ({esc(card.card_code)})\n"
         f"👇 Qaysi guruhga tashlaymiz?",
-        reply_markup=admin_pick_group_for_card_kb(callback.from_user.id, card.id, groups),
+        reply_markup=admin_pick_group_for_card_kb(
+            callback.from_user.id, card.id, groups, page=gpage, total=total_groups, back_page=callback_data.page
+        ),
     )
 
 

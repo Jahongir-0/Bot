@@ -67,16 +67,26 @@ def admin_cards_list_kb(
     return builder.as_markup()
 
 
+GROUP_PICK_PAGE = 10
+
+
 def admin_pick_group_for_card_kb(
     owner_id: int,
     card_id: int,
     groups: List[Group],
+    page: int = 1,
+    total: Optional[int] = None,
+    back_page: int = 1,
 ) -> InlineKeyboardMarkup:
+    """Guruhni tanlash (sahifalab): groups — shu sahifadagi guruhlar, total — jami faol guruhlar."""
+    total = len(groups) if total is None else total
+    pages = max(1, -(-total // GROUP_PICK_PAGE))
     builder = InlineKeyboardBuilder()
-    for g in groups[:20]:
+    for g in groups:
+        members = f" · 👥{g.member_count}" if getattr(g, "member_count", None) else ""
         builder.row(
             InlineKeyboardButton(
-                text=f"👥 {g.title[:34]}",
+                text=f"👥 {g.title[:28]}{members}"[:60],
                 callback_data=AdminCb(
                     owner_id=owner_id,
                     section="cards",
@@ -86,6 +96,21 @@ def admin_pick_group_for_card_kb(
                 ).pack(),
             )
         )
+
+    def mk(p: int) -> str:
+        return AdminCb(owner_id=owner_id, section="cards", action="drop_pick_grp", target_id=card_id, extra=f"g{max(1, min(p, pages))}", page=back_page).pack()
+
+    nav = []
+    if page > 2:
+        nav.append(InlineKeyboardButton(text="⏮", callback_data=mk(1)))
+    if page > 1:
+        nav.append(InlineKeyboardButton(text="⬅️", callback_data=mk(page - 1)))
+    nav.append(InlineKeyboardButton(text=f"📄 {page} / {pages}", callback_data=mk(page)))
+    if page < pages:
+        nav.append(InlineKeyboardButton(text="➡️", callback_data=mk(page + 1)))
+    if page < pages - 1:
+        nav.append(InlineKeyboardButton(text="⏭", callback_data=mk(pages)))
+    builder.row(*nav)
     builder.row(
         InlineKeyboardButton(
             text="⬅️ ORQAGA",
@@ -300,13 +325,18 @@ def admin_user_cards_remove_kb(
     owner_id: int,
     target_user_id: int,
     items: List[Tuple[Card, int]],
+    page: int = 1,
+    total: Optional[int] = None,
+    per_page: int = 10,
 ) -> InlineKeyboardMarkup:
+    total = len(items) if total is None else total
+    pages = max(1, -(-total // per_page))
     builder = InlineKeyboardBuilder()
     for card, qty in items:
         meta = get_rarity_meta(card.rarity)
         builder.row(
             InlineKeyboardButton(
-                text=f"➖ {meta.emoji} {card.character_name} × {qty}"[:60],
+                text=f"➖ {meta.emoji} {card.character_name[:24]} × {qty}"[:60],
                 callback_data=AdminCb(
                     owner_id=owner_id,
                     section="users",
@@ -316,6 +346,17 @@ def admin_user_cards_remove_kb(
                 ).pack(),
             )
         )
+
+    def mk(p: int) -> str:
+        return AdminCb(owner_id=owner_id, section="users", action="rem_pick", target_id=target_user_id, page=max(1, min(p, pages))).pack()
+
+    nav = []
+    if page > 1:
+        nav.append(InlineKeyboardButton(text="⬅️", callback_data=mk(page - 1)))
+    nav.append(InlineKeyboardButton(text=f"📄 {page} / {pages}", callback_data=mk(page)))
+    if page < pages:
+        nav.append(InlineKeyboardButton(text="➡️", callback_data=mk(page + 1)))
+    builder.row(*nav)
     builder.row(
         InlineKeyboardButton(
             text="⬅️ ORQAGA",

@@ -1,6 +1,7 @@
 import html
 import logging
 import re
+import time
 from datetime import datetime, timedelta
 from typing import Any, Dict, List, Optional, Set, Tuple
 
@@ -185,6 +186,28 @@ class CommunityService:
         await session.flush()
         return True
 
+    _COUNT_CACHE: Dict[int, Tuple[float, int]] = {}
+
+    @staticmethod
+    async def live_subscriber_count(bot, ch, max_age: float = 60.0) -> Optional[int]:
+        """Kanal/guruh obunachilari sonini REAL VAQTDA Telegram'dan oladi (60 soniya kesh). Tashqi havolalar uchun None."""
+        if ch.channel_type == "external" or not ch.chat_id:
+            return None
+        cache = CommunityService._COUNT_CACHE
+        hit = cache.get(ch.id)
+        now = time.monotonic()
+        if hit and now - hit[0] < max_age:
+            ch.current_subscribers = hit[1]
+            return hit[1]
+        try:
+            n = int(await bot.get_chat_member_count(ch.chat_id))
+        except Exception as exc:
+            logger.debug("get_chat_member_count(%s) xatosi: %s", ch.chat_id, exc)
+            return None
+        cache[ch.id] = (now, n)
+        ch.current_subscribers = n
+        return n
+
     @staticmethod
     async def check_user_subscriptions(
         bot,
@@ -206,9 +229,11 @@ class CommunityService:
             if ch.sub_mode == "daily" and ch.expires_at and ensure_utc(ch.expires_at) <= now:
                 ch.is_active = False
                 continue
-            if ch.sub_mode == "subscribers" and ch.target_subscribers and ch.current_subscribers >= ch.target_subscribers:
-                ch.is_active = False
-                continue
+            if ch.sub_mode == "subscribers" and ch.target_subscribers:
+                await CommunityService.live_subscriber_count(bot, ch)  # real vaqtdagi son bilan solishtiramiz
+                if ch.current_subscribers >= ch.target_subscribers:
+                    ch.is_active = False
+                    continue
             if ch.channel_type == "external":
                 # Tashqi havolalar (Instagram/YouTube) Telegram API bilan tekshirilmaydi
                 continue

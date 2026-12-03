@@ -217,7 +217,7 @@ async def cb_confirm(callback: CallbackQuery, callback_data: CoinGiftCb, db_user
 
 
 # --------------------------------------------------------------- /sendcoin
-@router.message(Command("sendcoin"))
+@router.message(Command("sendcoin", "givecoin"))
 async def cmd_sendcoin(message: Message, state: FSMContext, db_user: User) -> None:
     await state.clear()
     parts = (message.text or "").split()

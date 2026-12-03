@@ -50,7 +50,8 @@ HELP_TEXT = (
     "<b>3️⃣ Tezkor buyruqlar</b>\n"
     "/menu — bosh menyu · /me — profil · /cards — kartalarim\n"
     "/savdo — savdo markazi · /game — o‘yinlar · /daily — kunlik bonus\n"
-    "/search — qidiruv · /givecoin @user 500 — coin yuborish · /top — reyting\n\n"
+    "/search — qidiruv · /sendcoin @user 500 — coin yuborish · /top — reyting\n"
+    "/income — passiv daromad · /battle — karta jangi\n\n"
     "💬 Savol yoki taklif bo‘lsa, <b>Aloqa</b> tugmasi orqali adminga yozing."
 )
 
@@ -79,6 +80,25 @@ async def _load_home_context(db_user: User) -> tuple[User, str]:
         fresh = await session.get(User, db_user.id)
         if fresh is not None:
             fresh_user = fresh
+            # Tirik holat qatori: foydalanuvchini qaytib kelishga undaydi (yig'ishga tayyor coin, qolgan janglar)
+            try:
+                from services.battle_service import BattleService
+                from services.passive_income_service import PassiveIncomeService
+
+                extras = []
+                pinfo = await PassiveIncomeService.status(session, fresh)
+                if pinfo["cfg"]["enabled"] and pinfo["pending"] > 0:
+                    extras.append(f"💰 Yig‘ishga tayyor: <b>{fmt_coins(pinfo['pending'])}</b> 🪙 (/income)")
+                bcfg = await BattleService.get_config(session)
+                if bcfg["enabled"]:
+                    left = max(0, bcfg["daily_limit"] - BattleService.state(fresh)["fights"])
+                    if left > 0:
+                        extras.append(f"⚔️ Bugun yana <b>{left}</b> ta jang qila olasiz (/battle)")
+                await session.commit()
+                if extras:
+                    welcome_txt = welcome_txt + "\n\n" + "\n".join(extras)
+            except Exception:
+                logger.debug("Bosh menyu holat qatori olinmadi", exc_info=True)
     return fresh_user, welcome_txt
 
 
@@ -338,6 +358,8 @@ async def on_bot_added_to_group(event: ChatMemberUpdated) -> None:
     adder_name = None
     adder_username = None
     small_warning = ""
+    suspicion = None
+    held_for_review = False
     group_title = event.chat.title or "Anime Group"
 
     async with get_session() as session:
@@ -392,10 +414,25 @@ async def on_bot_added_to_group(event: ChatMemberUpdated) -> None:
                 adder_name = reward_user.first_name
                 adder_username = reward_user.username
 
+            suspicion = None
+            if just_added or became_admin:
+                from services.fraud_guard_service import FraudGuardService
+
+                suspicion = await FraudGuardService.assess_group(
+                    session, group, stats, reward_user, group_title, max(int(_rules.get("min_members", 0) or 0), int(_gcfg.get("min_members", 0) or 0))
+                )
+
             if became_admin:
                 # MUKOFOT faqat bot ADMIN bo'lgandan keyin beriladi
                 already_rewarded = bool(group.add_reward_claimed)
-                if reward_user is not None and not already_rewarded:
+                if suspicion and suspicion["suspicious"] and not already_rewarded:
+                    # Shubhali (nakrutka bo'lishi mumkin) guruh: mukofot avtomatik berilmaydi, admin tasdiqlaydi
+                    await FraudGuardService.set_flag(
+                        session, group.id, status="pending", score=suspicion["score"], reasons=suspicion["reasons"],
+                        at=utcnow().isoformat(), adder_tg=adder_tg_id, title=group_title,
+                    )
+                    held_for_review = True
+                elif reward_user is not None and not already_rewarded:
                     decision = await GroupPolicyService.decide_reward(session, stats.real if stats else None)
                     if decision.eligible:
                         reward_result = await UserService.reward_group_adder(
@@ -423,6 +460,7 @@ async def on_bot_added_to_group(event: ChatMemberUpdated) -> None:
                         already_rewarded=already_rewarded,
                         phase="admin" if new_status == "administrator" else "added",
                         just_added=just_added,
+                        suspicion=suspicion,
                     )
                 except Exception:
                     logger.exception("Adminlarga guruh xabari yuborilmadi")
@@ -478,6 +516,8 @@ async def on_bot_added_to_group(event: ChatMemberUpdated) -> None:
                 f"\n🎁 <b>{esc(who_name)}</b> botni qo‘shib admin qilgani uchun "
                 f"<b>+{fmt_coins(coins)} 🪙</b>{members_note}{extra} mukofot oldi!"
             )
+        elif held_for_review:
+            welcome_lines.append("\n🔎 Guruh tekshiruvdan o‘tmoqda — mukofot admin tasdiqlagandan keyin beriladi.")
         elif decision is not None and not decision.eligible and decision.reason:
             welcome_lines.append(f"\nℹ️ {esc(decision.reason)} Shunda botni qo‘shgan kishi mukofot oladi.")
         elif already_rewarded:

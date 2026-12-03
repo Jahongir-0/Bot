@@ -632,6 +632,7 @@ class AdminService:
         session: AsyncSession,
         user_id: int,
         limit: int = 12,
+        offset: int = 0,
     ) -> List[Tuple[Card, int]]:
         rows = (
             await session.execute(
@@ -639,11 +640,25 @@ class AdminService:
                 .join(UserCard, UserCard.card_id == Card.id)
                 .where(UserCard.user_id == user_id, UserCard.is_locked.is_(False))
                 .group_by(Card.id)
-                .order_by(func.count(UserCard.id).desc())
+                .order_by(func.count(UserCard.id).desc(), Card.id.asc())
+                .offset(offset)
                 .limit(limit)
             )
         ).all()
         return [(r[0], int(r[1])) for r in rows]
+
+    @staticmethod
+    async def count_user_card_kinds_for_admin(session: AsyncSession, user_id: int) -> int:
+        return int(
+            (
+                await session.execute(
+                    select(func.count(func.distinct(UserCard.card_id))).where(
+                        UserCard.user_id == user_id, UserCard.is_locked.is_(False)
+                    )
+                )
+            ).scalar_one()
+            or 0
+        )
 
     @staticmethod
     async def get_upcoming_schedules_all_groups(

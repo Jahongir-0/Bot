@@ -24,23 +24,24 @@ def _nav(owner_id: int, text: str, target: str) -> InlineKeyboardButton:
 
 
 def main_menu_kb(owner_id: int, is_admin: bool = False) -> InlineKeyboardMarkup:
-    """BOSH MENU (Bot 2.5):
-    Profilim | Reyting
-    Savdo    | Qidiruv
-    Vip      | Stars
-    Bonus    | O'yinlar
-    Xabarlar | Aloqa
+    """BOSH MENU (v3): har kunlik odat tugmalari yuqorida.
+    Profilim  | Reyting
+    Bonus     | Daromad
+    Jang      | O'yinlar
+    Savdo     | Qidiruv
+    Vip       | Stars
+    Xabarlar  | Aloqa
     Qo'llanma
     """
     b = InlineKeyboardBuilder()
     b.row(_nav(owner_id, "👤 Profilim", "profile"), _nav(owner_id, "🏆 Reyting", "ranking"))
+    b.row(_nav(owner_id, "🎁 Bonus", "daily"), _nav(owner_id, "💰 Daromad", "income"))
+    b.row(_nav(owner_id, "⚔️ Jang", "battle"), _nav(owner_id, "🎮 O‘yinlar", "grp_play"))
     b.row(_nav(owner_id, "🛒 Savdo", "savdo"), _nav(owner_id, "🔍 Qidiruv", "search"))
     b.row(
         InlineKeyboardButton(text="💎 Vip", callback_data=VipCb(owner_id=owner_id, act="v").pack()),
         _nav(owner_id, "⭐ Stars", "stars"),
     )
-    b.row(_nav(owner_id, "🎁 Bonus", "daily"), _nav(owner_id, "💰 Daromad", "income"))
-    b.row(_nav(owner_id, "⚔️ Jang", "battle"), _nav(owner_id, "🎮 O‘yinlar", "grp_play"))
     b.row(
         InlineKeyboardButton(text="🔔 Xabarlar", callback_data=NotifCb(owner_id=owner_id, act="v").pack()),
         InlineKeyboardButton(text="💬 Aloqa", callback_data=SupCb(owner_id=owner_id, act="v").pack()),

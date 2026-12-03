@@ -175,6 +175,7 @@ PANEL: Dict[str, dict] = {
         "items": [
             ("⚙️ Tizim sozlamalari", _v2("sys"), "settings"),
             ("🔐 Xavfsizlik", _v2("security"), "security"),
+            ("🚩 Soxta guruhlardan himoya", _v2("fraud"), "security"),
             ("💾 Zaxira / xotira", _v2("memory"), "memory"),
         ],
     },
