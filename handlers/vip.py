@@ -3,8 +3,15 @@
 import logging
 
 from aiogram import F, Router
+from aiogram.exceptions import TelegramBadRequest, TelegramForbiddenError
 from aiogram.filters import Command
-from aiogram.types import CallbackQuery, LabeledPrice, Message
+from aiogram.types import (
+    CallbackQuery,
+    InlineKeyboardButton,
+    InlineKeyboardMarkup,
+    LabeledPrice,
+    Message,
+)
 
 from config.settings import get_settings
 from database.session import get_session
@@ -81,13 +88,29 @@ async def cb_vip_buy_stars(callback: CallbackQuery, callback_data: VipCb) -> Non
         await callback.answer("VIP tarif topilmadi.", show_alert=True)
         return
     stars = int(tier["stars"])
-    await callback.bot.send_invoice(
-        chat_id=callback.from_user.id,
-        title=f"💎 {tier.get('name', callback_data.tier)}",
-        description=f"30 kunlik VIP obuna ({stars} Stars)",
-        payload=f"vip:{callback_data.tier}:{callback.from_user.id}",
-        provider_token="",
-        currency="XTR",
-        prices=[LabeledPrice(label="VIP Obuna", amount=stars)],
-    )
-    await callback.answer()
+    try:
+        await callback.bot.send_invoice(
+            chat_id=callback.from_user.id,
+            title=f"💎 {tier.get('name', callback_data.tier)}",
+            description=f"30 kunlik VIP obuna ({stars} Stars)",
+            payload=f"vip:{callback_data.tier}:{callback.from_user.id}",
+            provider_token="",
+            currency="XTR",
+            prices=[LabeledPrice(label="VIP Obuna", amount=stars)],
+        )
+    except (TelegramForbiddenError, TelegramBadRequest):
+        # Foydalanuvchi botni shaxsiy chatda hali ishga tushirmagan (guruhdan bosgan): start tugmasini beramiz
+        me = await callback.bot.get_me()
+        await callback.answer("Avval botning shaxsiy chatida Start bosing, keyin qayta urinib ko‘ring.", show_alert=True)
+        if callback.message is not None and me.username:
+            try:
+                await callback.message.answer(
+                    "💎 VIP to‘lov oynasini olish uchun avval botning shaxsiy chatida <b>Start</b> bosing:",
+                    reply_markup=InlineKeyboardMarkup(
+                        inline_keyboard=[[InlineKeyboardButton(text="▶️ Botni ochish", url=f"https://t.me/{me.username}?start=vip")]]
+                    ),
+                )
+            except (TelegramForbiddenError, TelegramBadRequest) as send_exc:
+                logger.info("VIP shaxsiy chat ko‘rsatmasini yuborib bo‘lmadi: %s", send_exc)
+        return
+    await callback.answer("💎 To‘lov oynasi shaxsiy chatga yuborildi!")

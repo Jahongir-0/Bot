@@ -79,6 +79,27 @@ def _uzbek_error_hint(exc: BaseException) -> str:
     return f"Texnik xatolik ({name})."
 
 
+_BENIGN_MARKERS = (
+    "bot can't initiate conversation",
+    "bot was blocked by the user",
+    "user is deactivated",
+    "message to be replied not found",
+    "message to reply not found",
+    "message is not modified",
+    "query is too old",
+    "message to delete not found",
+    "message can't be deleted",
+    "have no rights to send a message",
+    "chat not found",
+)
+
+
+def is_benign_telegram_error(exc: BaseException) -> bool:
+    """Kutiladigan (foydalanuvchi/guruh sababli) Telegram xatolari: adminlarga hisobot yubormaymiz, faqat log."""
+    msg = str(exc).lower()
+    return any(m in msg for m in _BENIGN_MARKERS)
+
+
 async def send_error_alert_to_super_admins(
     bot: Bot,
     module_name: str,
@@ -90,6 +111,9 @@ async def send_error_alert_to_super_admins(
     """Super Adminlarga tushunarli o'zbekcha xavfsiz xato hisobotini yuboradi (token/parolsiz)."""
     settings = get_settings()
     if not settings.admin_ids:
+        return
+    if is_benign_telegram_error(exc):
+        logger.info("Kutilgan Telegram xatosi (adminga yuborilmadi) [%s]: %s", module_name, exc)
         return
     tb = redact_secrets("".join(traceback.format_exception_only(type(exc), exc))).strip()
     short_tb = tb[:320]
