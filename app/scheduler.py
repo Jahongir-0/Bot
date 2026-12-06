@@ -494,6 +494,17 @@ async def run_scheduler_loop(bot: Bot, stop_event: asyncio.Event) -> None:
                     await AdminFeedService.run(bot)
                 except Exception as exc:
                     logger.warning("Admin feed xatosi: %s", exc)
+            # Kanal va jamoa markazi: kunlik top, turnir, so'rovnoma natijasi, auksion natijalari (har ~1 daqiqa tekshiriladi)
+            if tick % 2 == 1:
+                try:
+                    from services.hub_service import HubService
+
+                    await HubService.run_daily_top()
+                    await HubService.run_tournament()
+                    await HubService.close_due_polls()
+                    await HubService.announce_auction_results()
+                except Exception as exc:
+                    logger.warning("Hub vazifalari xatosi: %s", exc)
             # Mukofot olgan guruhlarni qayta tekshirish (~6 soatda bir): nakrutka belgilari
             if tick % 720 == 5:
                 try:

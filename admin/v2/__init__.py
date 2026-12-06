@@ -25,6 +25,7 @@ from admin.v2 import (
     visibility,
     system_settings,
     fraud,
+    channel_hub,
     backup,
     support,
     economy,
@@ -54,6 +55,7 @@ router.include_router(battle.router)
 router.include_router(visibility.router)
 router.include_router(system_settings.router)
 router.include_router(fraud.router)
+router.include_router(channel_hub.router)
 router.include_router(backup.router)
 router.include_router(support.router)
 router.include_router(economy.router)

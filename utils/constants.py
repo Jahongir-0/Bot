@@ -525,4 +525,4 @@ MIN_CARD_PRICE = 10
 
 
 # Bot versiyasi (admin panelda ko'rinadi)
-BOT_VERSION = "3.0"
+BOT_VERSION = "4.0"

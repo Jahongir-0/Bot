@@ -36,9 +36,26 @@ def _time_left_text() -> str:
 
 
 async def _handle_daily(target, owner_id: int, db_user: User) -> None:
+    group_bonus = 0
+    group_pct = 0
     async with get_session() as session:
         res = await DailyService.claim_daily(session, db_user.id)
         if res.success:
+            # Rasmiy (shaxsiy) guruh orqali olingan kunlik bonusga qo'shimcha foiz (iqtisodga zarar yetkazmaydigan kichik ustama)
+            chat = target.message.chat if isinstance(target, CallbackQuery) and target.message is not None else getattr(target, "chat", None)
+            if chat is not None and chat.type in ("group", "supergroup"):
+                from services.hub_service import HubService
+                from services.user_service import UserService
+
+                hub = await HubService.get_config(session)
+                if int(chat.id) in HubService.chat_ids(hub, "groups") and int(hub["group_daily_bonus_pct"]) > 0:
+                    group_pct = int(hub["group_daily_bonus_pct"])
+                    group_bonus = int(res.coins_awarded * group_pct / 100)
+                    if group_bonus > 0:
+                        await UserService.credit_coins(
+                            session, db_user.id, group_bonus, "daily_bonus", "Rasmiy guruh kunlik bonus ustamasi",
+                            meta={"group_bonus_pct": group_pct},
+                        )
             await session.commit()
         else:
             await session.rollback()
@@ -55,6 +72,7 @@ async def _handle_daily(target, owner_id: int, db_user: User) -> None:
         await edit_or_answer(target, text, reply_markup=kb)
         return
 
+    group_line = f"👥 Rasmiy guruh ustamasi: <b>+{fmt_coins(group_bonus)}</b> 🪙 (+{group_pct}%)\n" if group_bonus else ""
     card_line = ""
     if res.card_awarded is not None:
         meta = get_rarity_meta(res.card_awarded.rarity)
@@ -65,6 +83,7 @@ async def _handle_daily(target, owner_id: int, db_user: User) -> None:
     text = (
         f"{header('🎁 <b>KUNLIK BONUS OLINDI!</b>')}\n"
         f"🪙 <b>+{fmt_coins(res.coins_awarded)}</b> coin   ⚡ <b>+15</b> XP\n"
+        f"{group_line}"
         f"{card_line}\n"
         f"🔥 Seriya: <b>{res.streak}</b> kun\n{_week_dots(res.streak)}\n\n"
         "💡 Har kuni kiring: seriya uzaygan sari bonus oshadi!"

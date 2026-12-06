@@ -39,6 +39,13 @@ DEFAULT_CFG: Dict[str, Any] = {
 TEAM_SIZE = 3
 
 
+def week_key() -> str:
+    """Toshkent vaqti bo'yicha hafta belgisi (haftalik turnir uchun)."""
+    from datetime import timedelta as _td, timezone as _tz
+
+    return utcnow().astimezone(_tz(_td(hours=5))).strftime("%G-W%V")
+
+
 class BattleService:
     @staticmethod
     async def get_config(session: AsyncSession) -> Dict[str, Any]:
@@ -71,6 +78,10 @@ class BattleService:
         today = utcnow().date().isoformat()
         if b.get("day") != today:
             b = {**b, "day": today, "fights": 0, "uses": {}}
+        if b.get("week") != week_key():  # yangi hafta: haftalik g'alabalar nolga tushadi
+            b["week"] = week_key()
+            b["week_wins"] = 0
+        b.setdefault("week_wins", 0)
         b.setdefault("wins", 0)
         b.setdefault("losses", 0)
         b.setdefault("rating", 0)
@@ -225,6 +236,7 @@ class BattleService:
         for uc, c, _p in team:
             b["uses"][str(c.id)] = int(b["uses"].get(str(c.id), 0)) + 1
         if won:
+            b["week_wins"] = int(b.get("week_wins", 0)) + 1
             b["wins"] += 1
             b["rating"] += cfg["rating_win"]
         else:

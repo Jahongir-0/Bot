@@ -57,6 +57,13 @@ async def nav_event(callback: CallbackQuery, db_user: User) -> None:
 
 @router.callback_query(EvtCb.filter(F.action == "buy_coins"))
 async def cb_event_buy_coins(callback: CallbackQuery, callback_data: EvtCb, db_user: User) -> None:
+    from services.hub_service import HubService
+
+    async with get_session() as _s:
+        allowed, why = await HubService.scope_allows(_s, callback.bot, callback.from_user.id, "event", callback_data.event_id)
+    if not allowed:
+        await callback.answer(why[:190], show_alert=True)
+        return
     async with get_session() as session:
         res = await EventService.buy_with_coins(session, callback_data.event_id, db_user)
         if res.success:
@@ -86,6 +93,13 @@ async def cb_event_buy_coins(callback: CallbackQuery, callback_data: EvtCb, db_u
 
 @router.callback_query(EvtCb.filter(F.action == "buy_stars"))
 async def cb_event_buy_stars(callback: CallbackQuery, callback_data: EvtCb, bot: Bot, db_user: User) -> None:
+    from services.hub_service import HubService
+
+    async with get_session() as _s:
+        allowed, why = await HubService.scope_allows(_s, callback.bot, callback.from_user.id, "event", callback_data.event_id)
+    if not allowed:
+        await callback.answer(why[:190], show_alert=True)
+        return
     async with get_session() as session:
         res, payload = await EventService.create_stars_order(session, callback_data.event_id, db_user)
         if res.success:

@@ -28,6 +28,9 @@ from utils.constants import MAX_CARD_PRICE, MIN_CARD_PRICE
 logger = logging.getLogger(__name__)
 
 
+_AUC_BG: set = set()
+
+
 class AuctionWishlistService:
     # ------------------------------------------------------------------
     # Card History
@@ -152,6 +155,16 @@ class AuctionWishlistService:
         await AuctionWishlistService.notify_wishlist_watchers(
             session, card.id, "auction", f"🔨 {card.character_name} auksionga qo‘yildi! Boshlang‘ich narx: {start_price:,} 🪙"
         )
+        try:
+            import asyncio as _asyncio
+
+            from services.hub_service import HubService
+
+            _t = _asyncio.create_task(HubService.mark_new("auction", auc.id))  # kanal e'loni (tranzaksiya tugagach)
+            _AUC_BG.add(_t)
+            _t.add_done_callback(_AUC_BG.discard)
+        except Exception:
+            logger.debug("Auksion e'loni rejalashtirilmadi", exc_info=True)
         return True, "Auksion boshlandi!", auc
 
     @staticmethod

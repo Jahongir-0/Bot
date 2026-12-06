@@ -170,6 +170,15 @@ async def cmd_start(
     await state.clear()
     ref_notice = ""
     args = (command.args or "").strip() if command else ""
+    if args.startswith("src_"):
+        # Manba statistikasi: yangi foydalanuvchi qaysi havola (kanal posti, reklama...) orqali kelgani
+        from services.hub_service import HubService
+
+        async with get_session() as _ss:
+            u = await _ss.get(User, db_user.id)
+            if u is not None and HubService.record_source(u, args[4:]):
+                await _ss.commit()
+        args = ""
     if args.startswith("uc_") and args[3:].isdigit():
         # Inline natijadagi tugma: karta ko'rinishi (egasi uchun — o'z tugmalari, boshqalar uchun — taklif/sotib olish/istak)
         from handlers.search import send_user_card_view

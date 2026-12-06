@@ -27,9 +27,10 @@ def _fmt_hours(h: float) -> str:
 
 
 async def _render(target, db_user_id: int, owner: int, note: str = "") -> None:
+    bot = getattr(target, "bot", None)
     async with get_session() as session:
         user = await session.get(User, db_user_id)
-        info = await PassiveIncomeService.status(session, user)
+        info = await PassiveIncomeService.status(session, user, bot)
         await session.commit()
     cfg = info["cfg"]
     if not cfg["enabled"]:
@@ -44,6 +45,10 @@ async def _render(target, db_user_id: int, owner: int, note: str = "") -> None:
         ]
         if info["remaining"] is not None:
             lines.append(f"📅 Bugun qolgan chegara: <b>{fmt_coins(info['remaining'])}</b> 🪙")
+        if info.get("sub_active"):
+            lines.append(f"📢 Kanal a’zosi bonusi: <b>+{info['sub_pct']}%</b> (+{fmt_coins(info['sub_amount'])} 🪙) — a’zo bo‘lgan vaqtingiz uchun")
+        elif info.get("sub_offer_pct"):
+            lines.append(f"📢 Rasmiy kanalga a’zo bo‘lsangiz passiv daromad <b>+{info['sub_offer_pct']}%</b> ko‘p bo‘ladi (chiqib ketsangiz to‘xtaydi)")
         if info["top"]:
             lines.append("\n🏆 <b>Eng daromadli kartalar:</b>")
             for name, lvl, h in info["top"]:
@@ -54,9 +59,22 @@ async def _render(target, db_user_id: int, owner: int, note: str = "") -> None:
         text = ("\n".join(lines))
     if note:
         text = f"{note}\n\n{text}"
+    sub_btn = []
+    try:
+        from services.hub_service import HubService
+
+        async with get_session() as _s:
+            _cfg = await HubService.get_config(_s)
+        if _cfg["sub_bonus_enabled"] and _cfg["channels"] and not info.get("sub_active"):
+            ch = _cfg["channels"][0]
+            if ch.get("username"):
+                sub_btn = [[InlineKeyboardButton(text=f"📢 Kanalga a’zo bo‘lish (+{_cfg['sub_bonus_pct']}%)", url=f"https://t.me/{ch['username']}")]]
+    except Exception:
+        sub_btn = []
     kb = InlineKeyboardMarkup(
         inline_keyboard=[
             [InlineKeyboardButton(text="💰 Yig‘ib olish", callback_data=IncomeCb(owner_id=owner, act="collect").pack())],
+            *sub_btn,
             [InlineKeyboardButton(text="🏠 Bosh Menu", callback_data=NavCb(owner_id=owner, target="home").pack())],
         ]
     )
@@ -77,7 +95,7 @@ async def cmd_income(message: Message, db_user: User) -> None:
 async def cb_collect(callback: CallbackQuery, db_user: User) -> None:
     async with get_session() as session:
         user = await session.get(User, db_user.id)
-        ok, msg, amount = await PassiveIncomeService.collect(session, user)
+        ok, msg, amount = await PassiveIncomeService.collect(session, user, callback.bot)
         await session.commit()
     if not ok:
         await callback.answer(msg, show_alert=True)

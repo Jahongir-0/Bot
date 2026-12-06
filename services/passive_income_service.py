@@ -109,7 +109,7 @@ class PassiveIncomeService:
         user.stats = st  # yangi obyekt: JSON o'zgarishi saqlanadi
 
     @staticmethod
-    async def status(session: AsyncSession, user: User) -> Dict[str, Any]:
+    async def status(session: AsyncSession, user: User, bot=None) -> Dict[str, Any]:
         cfg = await PassiveIncomeService.get_config(session)
         hourly, counted, top = await PassiveIncomeService.hourly_rate(session, user.id, cfg)
         p = PassiveIncomeService._state(user)
@@ -119,7 +119,25 @@ class PassiveIncomeService:
             PassiveIncomeService._save_state(user, {**p, "last": now.isoformat()})
             last = now
         hours = min(max((now - last).total_seconds() / 3600.0, 0.0), float(cfg["max_hours"]))
-        pending = int(hourly * hours)
+        # Kanal a'zolari bonusi: FAQAT a'zo bo'lgan vaqt uchun (chiqib ketsa to'xtaydi, qayta kirsa yangidan boshlanadi)
+        sub_pct, sub_amount, sub_active = 0, 0.0, False
+        if bot is not None:
+            from services.hub_service import HubService
+
+            hub = await HubService.get_config(session)
+            since = await HubService.membership_since(session, bot, user, hub)
+            if since is not None and int(hub["sub_bonus_pct"]) > 0:
+                sub_pct, sub_active = int(hub["sub_bonus_pct"]), True
+                overlap = max(0.0, min(hours, (now - max(last, since)).total_seconds() / 3600.0))
+                sub_amount = hourly * overlap * sub_pct / 100.0
+        sub_offer_pct = 0
+        if bot is not None and not sub_active:
+            from services.hub_service import HubService as _H
+
+            _cfg = await _H.get_config(session)
+            if _cfg["sub_bonus_enabled"] and _cfg["channels"]:
+                sub_offer_pct = int(_cfg["sub_bonus_pct"])
+        pending = int(hourly * hours + sub_amount)
         today = now.date().isoformat()
         used = int(p.get("day_total", 0)) if p.get("day") == today else 0
         remaining = max(0, cfg["daily_cap"] - used) if cfg["daily_cap"] > 0 else None
@@ -128,13 +146,14 @@ class PassiveIncomeService:
         return {
             "cfg": cfg, "hourly": hourly, "counted": counted, "top": top, "hours": hours,
             "pending": pending, "used_today": used, "remaining": remaining,
+            "sub_pct": sub_pct, "sub_active": sub_active, "sub_amount": int(sub_amount), "sub_offer_pct": sub_offer_pct,
             "full_in_hours": max(0.0, cfg["max_hours"] - hours),
         }
 
     @staticmethod
-    async def collect(session: AsyncSession, user: User) -> Tuple[bool, str, int]:
+    async def collect(session: AsyncSession, user: User, bot=None) -> Tuple[bool, str, int]:
         """(ok, xabar, olingan coin)"""
-        info = await PassiveIncomeService.status(session, user)
+        info = await PassiveIncomeService.status(session, user, bot)
         cfg = info["cfg"]
         if not cfg["enabled"]:
             return False, "Passiv daromad hozircha o‘chirilgan.", 0

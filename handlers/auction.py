@@ -296,6 +296,13 @@ async def cb_auction_detail(callback: CallbackQuery, callback_data: AucCb, db_us
 
 @router.callback_query(AucCb.filter(F.act == "bid"))
 async def cb_auction_bid(callback: CallbackQuery, callback_data: AucCb, db_user: User) -> None:
+    from services.hub_service import HubService
+
+    async with get_session() as _s:
+        allowed, why = await HubService.scope_allows(_s, callback.bot, callback.from_user.id, "auction", callback_data.aid)
+    if not allowed:
+        await callback.answer(why[:190], show_alert=True)
+        return
     async with get_session() as session:
         user = await session.get(User, db_user.id)
         ok, msg = await AuctionWishlistService.place_bid(session, callback_data.aid, user, callback_data.amt)
@@ -325,6 +332,13 @@ async def fsm_auction_bid(message: Message, state: FSMContext, db_user: User) ->
         return
     aid = int(data["auc_id"])
     await state.clear()
+    from services.hub_service import HubService
+
+    async with get_session() as _s:
+        allowed, why = await HubService.scope_allows(_s, message.bot, message.from_user.id, "auction", aid)
+    if not allowed:
+        await message.answer(why)
+        return
     async with get_session() as session:
         user = await session.get(User, db_user.id)
         ok, msg = await AuctionWishlistService.place_bid(session, aid, user, int(txt))

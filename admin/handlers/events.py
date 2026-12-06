@@ -401,6 +401,11 @@ async def cb_admin_evt(callback: CallbackQuery, callback_data: AdminCb, state: F
             await callback.answer(res.message, show_alert=True)
             return
         await state.clear()
+        from services.hub_service import HubService
+
+        hub_task = asyncio.create_task(HubService.mark_new("event", res.event.id))  # kanal/rasmiy guruh e'loni
+        _BG_TASKS.add(hub_task)
+        hub_task.add_done_callback(_BG_TASKS.discard)
         if target != "none":
             task = asyncio.create_task(announce_event(callback.bot, res.event.id, notify_admin_id=admin_id, target=target))
             _BG_TASKS.add(task)

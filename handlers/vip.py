@@ -2,16 +2,10 @@
 
 import logging
 
-from aiogram import F, Router
 from aiogram.exceptions import TelegramBadRequest, TelegramForbiddenError
+from aiogram import F, Router
 from aiogram.filters import Command
-from aiogram.types import (
-    CallbackQuery,
-    InlineKeyboardButton,
-    InlineKeyboardMarkup,
-    LabeledPrice,
-    Message,
-)
+from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup, CallbackQuery, LabeledPrice, Message
 
 from config.settings import get_settings
 from database.session import get_session
@@ -110,7 +104,7 @@ async def cb_vip_buy_stars(callback: CallbackQuery, callback_data: VipCb) -> Non
                         inline_keyboard=[[InlineKeyboardButton(text="▶️ Botni ochish", url=f"https://t.me/{me.username}?start=vip")]]
                     ),
                 )
-            except (TelegramForbiddenError, TelegramBadRequest) as send_exc:
-                logger.info("VIP shaxsiy chat ko‘rsatmasini yuborib bo‘lmadi: %s", send_exc)
+            except Exception:
+                pass
         return
     await callback.answer("💎 To‘lov oynasi shaxsiy chatga yuborildi!")

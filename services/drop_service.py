@@ -440,6 +440,14 @@ class DropService:
         from services.card_level_service import CardLevelService
 
         mults = await CardLevelService.get_drop_mults(session)
+        # Rasmiy (shaxsiy) guruh uchun alohida rank ehtimollari (masalan, Mythic/Divine faqat shu yerda tushadi)
+        try:
+            from services.hub_service import HubService
+
+            if await HubService.is_official_group(session, group.telegram_chat_id):
+                mults = await HubService.official_mults(session, mults)
+        except Exception:
+            logger.debug("Rasmiy guruh rank sozlamasi qo'llanmadi", exc_info=True)
         active_event = await CardService.get_active_event(session)
 
         # Shu guruhda oxirgi tashlangan kartalar: anime va personajlar takrorlanmasligi uchun

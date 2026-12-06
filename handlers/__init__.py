@@ -29,6 +29,7 @@ from handlers.support import router as support_router
 from handlers.trade import router as trade_router
 from handlers.coin_gift import router as coin_gift_router
 from handlers.battle import router as battle_router
+from handlers.channel_quiz import router as channel_quiz_router
 from handlers.income import router as income_router
 from handlers.transfer import router as transfer_router
 from handlers.vip import router as vip_router
@@ -43,6 +44,7 @@ def register_all_routers(dp: Dispatcher) -> None:
     dp.include_router(premium_emoji_router)
     dp.include_router(start_router)
     dp.include_router(hub_router)
+    dp.include_router(channel_quiz_router)
     dp.include_router(drop_router)
     dp.include_router(profile_router)
     dp.include_router(collection_router)
