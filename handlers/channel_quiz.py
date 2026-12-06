@@ -5,7 +5,10 @@ import logging
 import re
 
 from aiogram import F, Router
-from aiogram.exceptions import SkipHandler
+try:  # aiogram 3.x: SkipHandler joylashuvi versiyaga qarab farq qiladi
+    from aiogram.dispatcher.event.bases import SkipHandler
+except ImportError:  # pragma: no cover
+    from aiogram.exceptions import SkipHandler  # type: ignore
 from aiogram.types import Message
 
 from database.session import get_session
