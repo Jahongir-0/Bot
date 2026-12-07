@@ -51,6 +51,12 @@ async def _handle_daily(target, owner_id: int, db_user: User) -> None:
                 if int(chat.id) in HubService.chat_ids(hub, "groups") and int(hub["group_daily_bonus_pct"]) > 0:
                     group_pct = int(hub["group_daily_bonus_pct"])
                     group_bonus = int(res.coins_awarded * group_pct / 100)
+                    # Rasmiy guruh ustamasi ham umumiy chegaradan oshirib yubormasin
+                    from services.settings_service import SettingsService as _SS
+
+                    _cap = int((await _SS.get_daily_config(session)).get("max_total_coins", 0) or 0)
+                    if _cap > 0:
+                        group_bonus = max(0, min(group_bonus, _cap - int(res.coins_awarded)))
                     if group_bonus > 0:
                         await UserService.credit_coins(
                             session, db_user.id, group_bonus, "daily_bonus", "Rasmiy guruh kunlik bonus ustamasi",

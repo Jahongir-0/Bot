@@ -1,8 +1,11 @@
-Repozitoriydagi Telegram bot (aiogram 3, SQLAlchemy) uchun quyidagi o'zgarishlarni qo'lla va main ga push qil:
-1. Qidiruv (handlers/search.py, services/search_service.py, utils/formatting.py, keyboards/market.py): karta egalari + eng yuqori daraja, daraja ramkalari, "Hali hech kimda yo'q" ro'yxati olib tashlandi, inline qidiruv yo'riqnomasi.
-2. Admin kartalar (admin/v2/cards.py, keyboards/v2.py, utils/admin_nav.py, admin/handlers/cards.py): ko'rish/tahrirlash/o'chirishda filtrli ro'yxat va orqaga qaytganda o'sha sarlavha/sahifa.
-3. JSON + ketma-ket rasmlar (admin/v2/json_import.py, admin/v2/__init__.py).
-4. Tarix va hisobot (admin/v2/history.py, services/history_service.py, app/scheduler.py, utils/constants.py).
-5. Guruhga qo'shish (handlers/start.py, services/group_policy_service.py): mukofot faqat bot admin bo'lgandan keyin.
-6. Murojaatga REPLY bilan javob (admin/v2/support.py, handlers/support.py).
-Fayllarni zip ichidagi shu yo'llar bilan almashtir (yangilari: yangi fayl), `python -m compileall .` va `pytest` ishlat, xato bo'lsa tuzat, keyin commit "Bot yangilanishi: qidiruv, admin panel, JSON import, tarix" va push qil.
+Repozitoriydagi Telegram bot (aiogram 3, SQLAlchemy) uchun zip ichidagi fayllarni SHU YO'LLAR bilan almashtir (yangi fayllar: yangi fayl sifatida qo'sh), keyin `python -m compileall .` va `pytest` ishlat, xato bo'lsa tuzat, so'ng commit "Xatolar tuzatildi: orqaga tugmasi, kunlik bonus chegarasi, guruh/akkaunt tekshiruvi" va main ga push qil.
+
+Nima o'zgardi:
+1. AttributeError 'InaccessibleMessage'.photo (utils/tg_helpers.py, middlewares/net_resilience.py, handlers/collection.py, admin/v2/cards.py) — eski xabar tugmalari endi xato bermaydi.
+2. TelegramNetworkError (app/bot_factory.py, middlewares/net_resilience.py) — avtomatik qayta urinish, mustahkam HTTP sessiya, adminga spam alert o'rniga 15 daqiqada 1 ta xulosa.
+3. Orqaga tugmasi (utils/nav_stack.py, middlewares/nav_stack_mw.py, app/bot_factory.py) — har bir foydalanuvchining ekranlar tarixi saqlanadi, «⬅️ ...» tugmasi aynan kirilgan ekranga (sahifa, filtr bilan) qaytaradi. Tarixda yo'q bo'lsa eski tugma manzili ishlaydi.
+4. Kunlik bonus umumiy chegarasi (services/daily_service.py, services/settings_service.py, utils/constants.py, handlers/daily.py, admin/handlers/bot_settings.py) — admin paneldan «Umumiy chegara» (standart 1000).
+5. Guruhlar: chiqib ketganlar umumiy hisobga kirmaydi, ro'yxatda oxirgi chiqqani birinchi (models/group.py, admin/handlers/groups.py, admin/v2/groups_hub.py, admin/handlers/home.py, admin/v2/history.py, services/admin_service.py, services/hub_service.py).
+6. Qattiq tekshiruv: guruh faolligi jadvali group_day_activity (yangi jadval, create_all yaratadi), services/group_activity_service.py, services/audit_service.py, admin/v2/audit.py, middlewares/auth_ban.py, app/scheduler.py, models/__init__.py.
+7. Auksion kanal e'loni faqat admin qo'shganlari uchun (services/hub_service.py).
+Yangi test: tests/test_nav_stack.py.

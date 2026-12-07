@@ -284,8 +284,8 @@ async def cb_hist_stats(callback: CallbackQuery, admin_perms: set | None = None)
                 .limit(5)
             )
         ).all()
-        groups_total = int((await session.execute(select(func.count(Group.id)))).scalar_one() or 0)
-        groups_active = int((await session.execute(select(func.count(Group.id)).where(Group.is_active.is_(True)))).scalar_one() or 0)
+        groups_active = int((await session.execute(select(func.count(Group.id)).where(Group.is_active.is_(True), Group.bot_status == "active"))).scalar_one() or 0)
+        groups_total = groups_active  # chiqib ketgan guruhlar umumiy hisobga kirmaydi
     lines = [
         "📊 <b>UMUMIY STATISTIKA</b>\n━━━━━━━━━━━━━━━",
         f"👥 Foydalanuvchilar: <b>{users_total:,}</b> (🚫 ban: {banned})",
@@ -301,7 +301,7 @@ async def cb_hist_stats(callback: CallbackQuery, admin_perms: set | None = None)
         lines.append("\n🔥 <b>Eng ko‘p egalangan kartalar:</b>")
         for i, (name, rarity, n) in enumerate(popular, 1):
             lines.append(f"{i}. {esc(name)} ({esc(str(rarity))}) — {n} ta")
-    lines.append(f"\n🏘 Guruhlar: <b>{groups_total}</b> (faol: {groups_active})")
+    lines.append(f"\n🏘 Faol guruhlar: <b>{groups_active}</b>")
     o = callback.from_user.id
     b = InlineKeyboardBuilder()
     b.row(

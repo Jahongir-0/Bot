@@ -130,15 +130,35 @@ async def cb_admin_groups_list(callback: CallbackQuery, callback_data: AdminCb) 
             cond.append(Group.bot_status == "active")
         elif filter_mode == "left":
             cond.append((Group.bot_status.in_(["left", "kicked"])) | Group.is_active.is_(False))
+        elif filter_mode == "all":
+            pass
     async with get_session() as session:
         total = int((await session.execute(select(func.count(Group.id)).where(*cond))).scalar_one() or 0)
         offset = (page - 1) * PAGE_SIZE
         groups = list(
-            (await session.execute(select(Group).where(*cond).order_by(Group.is_active.desc(), Group.id.desc()).offset(offset).limit(PAGE_SIZE)))
+            (
+                await session.execute(
+                    select(Group)
+                    .where(*cond)
+                    # Faol guruhlar tepada (yangi qo'shilgani birinchi); chiqib ketganlar pastda,
+                    # eng OXIRGI chiqib ketgani birinchi.
+                    .order_by(
+                        (Group.is_active.is_(True) & (Group.bot_status == "active")).desc(),
+                        func.coalesce(Group.left_at, Group.updated_at).desc(),
+                        Group.id.desc(),
+                    )
+                    .offset(offset)
+                    .limit(PAGE_SIZE)
+                )
+            )
             .scalars()
             .all()
         )
-    f_labels = {"active": "FAOL GURUHLAR", "left": "CHIQARILGAN / O‘CHGAN GURUHLAR", "all": "BARCHA GURUHLAR"}
+    f_labels = {
+        "active": "FAOL GURUHLAR",
+        "left": "CHIQIB KETGAN GURUHLAR (umumiy hisobga kirmaydi)",
+        "all": "BARCHA GURUHLAR (faol + chiqib ketgan)",
+    }
     title = (
         "📅 <b>DROP JADVALI — GURUH TANLANG</b>"
         if callback_data.section == "schedule"

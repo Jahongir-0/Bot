@@ -1,6 +1,6 @@
 import logging
 
-from aiogram.exceptions import TelegramBadRequest, TelegramRetryAfter
+from aiogram.exceptions import TelegramBadRequest, TelegramNetworkError, TelegramRetryAfter
 from aiogram import Bot, Dispatcher
 from aiogram.client.default import DefaultBotProperties
 from aiogram.enums import ParseMode
@@ -22,10 +22,30 @@ def create_bot(settings: Settings) -> Bot:
         raise RuntimeError(
             "BOT_TOKEN is not set! Please configure BOT_TOKEN in your .env file."
         )
+    session = None
+    try:  # tarmoq chidamliligi: timeout + mustahkam ulanish sozlamalari
+        from aiogram.client.session.aiohttp import AiohttpSession
+
+        from middlewares.net_resilience import harden_session
+
+        session = AiohttpSession(timeout=60)
+        harden_session(session)
+    except Exception as exc:  # pragma: no cover
+        logger.warning("Maxsus HTTP session yaratilmadi: %s", exc)
+        session = None
+    bot_kwargs = {"session": session} if session is not None else {}
     bot = Bot(
         token=settings.bot_token,
         default=DefaultBotProperties(parse_mode=ParseMode.HTML),
+        **bot_kwargs,
     )
+    try:  # vaqtinchalik tarmoq uzilishlarida so'rovni qayta yuborish (eng tashqi middleware)
+        from middlewares.net_resilience import RETRY_AVAILABLE, NetworkRetryRequestMiddleware
+
+        if RETRY_AVAILABLE and NetworkRetryRequestMiddleware is not None:
+            bot.session.middleware(NetworkRetryRequestMiddleware())
+    except Exception as exc:  # pragma: no cover
+        logger.warning("Network retry middleware ulanmadi: %s", exc)
     try:  # guruh tozalash: muvaffaqiyatsiz bo'lsa bot baribir ishlayveradi
         from middlewares.group_cleanup import AVAILABLE, GroupCleanupRequestMiddleware
 
@@ -56,6 +76,9 @@ def create_dispatcher(lock_manager: LockManager) -> Dispatcher:
     auth_mw = GlobalAuthAndBanMiddleware()
     cb_guard = CallbackSecurityMiddleware()
 
+    from middlewares.net_resilience import InaccessibleMessageMiddleware
+
+    dp.callback_query.outer_middleware(InaccessibleMessageMiddleware())
     dp.message.outer_middleware(auth_mw)
     try:
         from middlewares.group_cleanup import AVAILABLE as _CLEAN_OK, GroupCleanupMiddleware
@@ -65,6 +88,11 @@ def create_dispatcher(lock_manager: LockManager) -> Dispatcher:
     except Exception as exc:  # pragma: no cover
         logger.warning("Group cleanup middleware ulanmadi: %s", exc)
     dp.callback_query.outer_middleware(auth_mw)
+    from middlewares.nav_stack_mw import NavStackMiddleware
+
+    _nav_mw = NavStackMiddleware()
+    dp.callback_query.outer_middleware(_nav_mw)
+    dp.message.outer_middleware(_nav_mw)
     dp.pre_checkout_query.outer_middleware(auth_mw)
     dp.callback_query.middleware(cb_guard)
 
@@ -88,6 +116,39 @@ def create_dispatcher(lock_manager: LockManager) -> Dispatcher:
             t in str(exc).lower() for t in ("query is too old", "message is not modified", "message to edit not found", "message can't be edited")
         ):
             logger.info("Zararsiz Telegram xatosi: %s", exc)
+            return True
+        if isinstance(exc, TelegramNetworkError):
+            # Vaqtinchalik tarmoq uzilishi (retry ham yordam bermadi): har xatoga alohida alert yubormaymiz
+            from middlewares.net_resilience import register_network_error
+
+            logger.warning("Telegram tarmoq xatosi: %s", exc)
+            if upd.callback_query is not None:
+                try:
+                    await upd.callback_query.answer("📡 Aloqa vaqtincha uzildi, 2-3 soniyadan keyin qayta bosing.", show_alert=False)
+                except Exception:
+                    pass
+            cnt = register_network_error()
+            if cnt and event.update.bot is not None:
+                from config.settings import get_settings as _gs
+
+                for admin_id in _gs().admin_ids:
+                    try:
+                        await event.update.bot.send_message(
+                            admin_id,
+                            f"📡 <b>Telegram bilan aloqa uzilishlari</b>\nSo‘nggi 15 daqiqada {cnt} ta tarmoq xatosi bo‘ldi "
+                            "(api.telegram.org bilan ulanish uzildi). Bot avtomatik qayta urindi. "
+                            "Agar tez-tez takrorlansa, hosting tarmog‘ini tekshiring.",
+                        )
+                    except Exception:
+                        pass
+            return True
+        if isinstance(exc, AttributeError) and "InaccessibleMessage" in str(exc):
+            logger.warning("Eski xabar tugmasi bosildi: %s", exc)
+            if upd.callback_query is not None:
+                try:
+                    await upd.callback_query.answer("⌛ Bu tugma eskirgan. /menu ni bosing.", show_alert=True)
+                except Exception:
+                    pass
             return True
         logger.exception("Unhandled update error: %s", event.exception)
         tg_user = None

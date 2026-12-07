@@ -67,6 +67,10 @@ class DailyService:
             )
             vip_mult = await CommunityService.get_vip_daily_multiplier(session, user)
             total_coins = int(round((cfg["base_coins"] + bonus) * vip_mult))
+            # Umumiy chegara: seriya qancha uzun bo'lmasin, kunlik bonus admin belgilagan miqdordan oshmaydi
+            cap = int(cfg.get("max_total_coins", 0) or 0)
+            if cap > 0:
+                total_coins = min(total_coins, cap)
 
             user.daily_streak = new_streak
             user.last_daily_date = today

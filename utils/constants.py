@@ -436,6 +436,7 @@ DEFAULT_SETTINGS: Dict[str, object] = {
         "base_coins": 150,
         "streak_step": 50,
         "max_streak_bonus": 1000,
+        "max_total_coins": 1000,
     },
     "daily_random_card": DEFAULT_DAILY_RANDOM_CARD,
     "ranking_mode": RankingMode.WEIGHTED.value,

@@ -475,6 +475,16 @@ async def run_scheduler_loop(bot: Bot, stop_event: asyncio.Event) -> None:
         try:
             await _daily_schedule_pass(bot)
             await _process_due_drops(bot)
+            try:  # guruh faolligi hisoblagichlarini bazaga yozish (har ~30 soniya) va eskilarini tozalash (kuniga 1 marta)
+                from services.group_activity_service import GroupActivityService
+
+                async with get_session() as _s:
+                    await GroupActivityService.flush(_s)
+                    if tick % 2880 == 7:
+                        await GroupActivityService.cleanup(_s)
+                    await _s.commit()
+            except Exception as exc:
+                logger.warning("Group activity flush xatosi: %s", exc)
             if tick % 2 == 0:
                 await finalize_ended_events(bot)
             await _process_v2_periodic_jobs(bot, tick)

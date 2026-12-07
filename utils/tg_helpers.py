@@ -167,6 +167,21 @@ async def edit_or_answer(
         await target.answer()
         return
 
+    # Eski (48 soatdan oshgan) xabarlar Telegramdan "InaccessibleMessage" bo'lib keladi:
+    # unda photo/edit_text/delete/answer yo'q. Bunday holda yangi xabar yuboramiz.
+    if not isinstance(msg, Message):
+        try:
+            await target.bot.send_message(
+                msg.chat.id, text, reply_markup=reply_markup, link_preview_options=lpo
+            )
+        except TelegramRetryAfter as exc:
+            note_flood(msg.chat.id, exc.retry_after)
+        try:
+            await target.answer()
+        except Exception:
+            pass
+        return
+
     # Chat limitga tushgan bo'lsa, so'rov yubormay, foydalanuvchiga tushunarli xabar beramiz
     left = flood_wait_left(msg.chat.id)
     if left:
@@ -177,8 +192,11 @@ async def edit_or_answer(
         return
 
     try:
-        if msg.photo:
-            await msg.delete()
+        if getattr(msg, "photo", None) or getattr(msg, "video", None) or getattr(msg, "animation", None):
+            try:
+                await msg.delete()
+            except Exception:
+                pass
             await msg.answer(text, reply_markup=reply_markup, link_preview_options=lpo)
         else:
             await msg.edit_text(text, reply_markup=reply_markup, link_preview_options=lpo)
@@ -190,9 +208,15 @@ async def edit_or_answer(
             pass
         return
     except TelegramBadRequest as exc:
-        if "message is not modified" in str(exc).lower():
+        low = str(exc).lower()
+        if "message is not modified" in low:
             pass
         else:
+            if "there is no text in the message" in low or "message can't be edited" in low:
+                try:
+                    await msg.delete()
+                except Exception:
+                    pass
             try:
                 await msg.answer(text, reply_markup=reply_markup, link_preview_options=lpo)
             except TelegramRetryAfter as exc2:
@@ -202,6 +226,44 @@ async def edit_or_answer(
         await target.answer()
     except TelegramBadRequest:
         pass  # callback allaqachon javoblangan bo'lishi mumkin
+
+
+def accessible_message(target) -> Optional[Message]:
+    """CallbackQuery.message haqiqiy Message bo'lsa qaytaradi, InaccessibleMessage/None bo'lsa None."""
+    msg = target.message if isinstance(target, CallbackQuery) else target
+    return msg if isinstance(msg, Message) else None
+
+
+async def replace_with_photo(
+    target: CallbackQuery,
+    image: str,
+    caption: str,
+    reply_markup: Optional[InlineKeyboardMarkup] = None,
+) -> bool:
+    """Eski xabarni o'chirib, o'rniga rasmli xabar yuboradi (InaccessibleMessage xavfsiz). Muvaffaqiyatli bo'lsa True."""
+    msg = target.message
+    if msg is None or not image:
+        return False
+    if not (image.startswith("http") or len(image) > 20):
+        return False
+    try:
+        if isinstance(msg, Message):
+            try:
+                await msg.delete()
+            except Exception:
+                pass
+        await target.bot.send_photo(msg.chat.id, photo=image, caption=caption[:1024], reply_markup=reply_markup)
+        try:
+            await target.answer()
+        except Exception:
+            pass
+        return True
+    except TelegramRetryAfter as exc:
+        note_flood(msg.chat.id, exc.retry_after)
+        return False
+    except Exception as exc:
+        logger.debug("replace_with_photo bo'lmadi: %s", exc)
+        return False
 
 
 async def send_card_visual(

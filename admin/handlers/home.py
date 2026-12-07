@@ -39,7 +39,7 @@ router.callback_query.middleware(_AdminRbacCallbackMiddleware())
 async def _build_admin_home_text() -> str:
     async with get_session() as session:
         u_cnt = int((await session.execute(select(func.count(User.id)))).scalar_one() or 0)
-        g_cnt = int((await session.execute(select(func.count(Group.id)).where(Group.is_active.is_(True)))).scalar_one() or 0)
+        g_cnt = int((await session.execute(select(func.count(Group.id)).where(Group.is_active.is_(True), Group.bot_status == "active"))).scalar_one() or 0)
         c_cnt = int((await session.execute(select(func.count(Card.id)).where(Card.is_deleted.is_(False)))).scalar_one() or 0)
         open_sup = int((await session.execute(select(func.count(SupportTicket.id)).where(SupportTicket.status == "open"))).scalar_one() or 0)
         sec_cnt = int((await session.execute(select(func.count(SecurityIncident.id)).where(SecurityIncident.is_resolved.is_(False)))).scalar_one() or 0)
@@ -130,7 +130,7 @@ async def cb_admin_stats(callback: CallbackQuery, admin_perms: set | None = None
         f"👤 Jami foydalanuvchilar: <b>{st['total_users']:,}</b>\n"
         f"🟢 24 soat faollar: <b>{rep['active_users_24h']:,}</b>\n"
         f"🚫 Ban qilinganlar: <b>{st['banned_users']:,}</b>\n"
-        f"👥 Jami guruhlar: <b>{st['total_groups']:,}</b> (Faol: <b>{rep['active_groups']:,}</b>)\n"
+        f"👥 Faol guruhlar: <b>{st['total_groups']:,}</b>\n"
         f"🎴 Katalogdagi kartalar: <b>{st['total_cards']:,}</b>\n"
         f"📦 Foydalanuvchilardagi nusxalar: <b>{st['total_copies']:,}</b>\n"
         f"🛒 Faol market e’lonlari: <b>{st['active_listings']:,}</b>\n"

@@ -128,7 +128,7 @@ class AdminService:
         banned_users = int(
             (await session.execute(select(func.count(User.id)).where(User.is_banned.is_(True)))).scalar_one() or 0
         )
-        total_groups = int((await session.execute(select(func.count(Group.id)))).scalar_one() or 0)
+        total_groups = int((await session.execute(select(func.count(Group.id)).where(Group.is_active.is_(True), Group.bot_status == "active"))).scalar_one() or 0)
         total_cards = int(
             (await session.execute(select(func.count(Card.id)).where(Card.is_deleted.is_(False)))).scalar_one() or 0
         )

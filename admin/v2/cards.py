@@ -869,7 +869,7 @@ async def cb_v2_card_element(callback: CallbackQuery, callback_data: AdmV2Cb, ad
     kb = admin_v2_card_detail_kb(
         callback.from_user.id, card, tab=callback_data.ext or "all", page=callback_data.p, is_super=is_super_admin(callback.from_user)
     )
-    if callback.message and callback.message.photo:
+    if getattr(callback.message, "photo", None):
         try:
             await callback.message.edit_caption(caption=text, reply_markup=kb)
             await callback.answer("🧬 Tur almashtirildi")
@@ -915,7 +915,7 @@ async def cb_v2_card_preset_level(callback: CallbackQuery, callback_data: AdmV2C
         page=callback_data.p,
         is_super=is_super_admin(callback.from_user),
     )
-    if callback.message and callback.message.photo:
+    if getattr(callback.message, "photo", None):
         try:
             await callback.message.edit_caption(caption=text, reply_markup=kb)
             await callback.answer(f"⭐ Boshlang‘ich daraja: Lvl {new_lvl}")

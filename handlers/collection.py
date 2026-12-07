@@ -47,7 +47,7 @@ from utils.formatting import (
     format_collection_summary,
     format_v25_card_caption,
 )
-from utils.tg_helpers import NotCommandFilter, edit_or_answer, is_private_chat
+from utils.tg_helpers import NotCommandFilter, edit_or_answer, is_private_chat, replace_with_photo
 
 router = Router(name="collection")
 
@@ -438,14 +438,8 @@ async def cb_card_detail(callback: CallbackQuery, callback_data: CollectionCb, d
         can_upgrade=can_upgrade,
     )
     img_ref = getattr(card, "image_file_id", None) or card.image
-    if callback.message and img_ref and (img_ref.startswith("http") or len(img_ref) > 20):
-        try:
-            await callback.message.delete()
-            await callback.message.answer_photo(photo=img_ref, caption=text, reply_markup=kb)
-            await callback.answer()
-            return
-        except Exception:
-            pass
+    if img_ref and await replace_with_photo(callback, img_ref, text, kb):
+        return
     await edit_or_answer(callback, text, reply_markup=kb)
 
 
@@ -542,13 +536,8 @@ async def cb_merge_do(callback: CallbackQuery, callback_data: CollectionCb, db_u
     )
     kb = back_home_kb(callback.from_user.id, "cards")
     img_ref = getattr(reward, "image_file_id", None) or reward.image
-    if callback.message and img_ref and (img_ref.startswith("http") or len(img_ref) > 20):
-        try:
-            await callback.message.delete()
-            await callback.message.answer_photo(photo=img_ref, caption=text, reply_markup=kb)
-            return
-        except Exception:
-            pass
+    if img_ref and await replace_with_photo(callback, img_ref, text, kb):
+        return
     await edit_or_answer(callback, text, reply_markup=kb)
 
 
@@ -612,7 +601,7 @@ async def cb_level_ask(callback: CallbackQuery, callback_data: CollectionCb, db_
         )
     )
     try:
-        if callback.message and callback.message.photo:
+        if getattr(callback.message, "photo", None):
             await callback.message.edit_caption(caption=text, reply_markup=b.as_markup())
             await callback.answer()
             return
@@ -843,7 +832,7 @@ async def cb_collection_bot_sell_ask(
         )
     )
     try:
-        if callback.message and callback.message.photo:
+        if getattr(callback.message, "photo", None):
             await callback.message.edit_caption(caption=text, reply_markup=b.as_markup())
             await callback.answer()
             return

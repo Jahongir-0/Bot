@@ -42,6 +42,7 @@ _DAILY_FIELD_LABELS = {
     "base_coins": "🪙 Asosiy kunlik coin",
     "streak_step": "🔥 Har kunlik seriya qo‘shimchasi (coin)",
     "max_streak_bonus": "🏆 Maksimal seriya bonusi (coin)",
+    "max_total_coins": "🧱 Kunlik bonusning UMUMIY chegarasi (coin, 0 = cheklovsiz)",
 }
 
 
@@ -104,7 +105,7 @@ async def _render_settings_home(target, owner_id: int) -> None:
     lines = [
         "⚙️ <b>BOT SOZLAMALARI</b>\n━━━━━━━━━━━━━━━",
         f"🎁 <b>Paket limiti (/pack):</b> {pack_txt}",
-        f"🎉 <b>Kunlik bonus:</b> {dcfg['base_coins']} 🪙 (+{dcfg['streak_step']}/kun, max +{dcfg['max_streak_bonus']})",
+        f"🎉 <b>Kunlik bonus:</b> {dcfg['base_coins']} 🪙 (+{dcfg['streak_step']}/kun, max +{dcfg['max_streak_bonus']}, umumiy chegara {dcfg['max_total_coins']:,})",
         f"🤝 <b>Referal:</b> {ref_cfg['inviter_coins']:,} 🪙 / {ref_cfg['invitee_coins']:,} 🪙",
         f"🆕 <b>Yangi foydalanuvchi bonusi:</b> {welcome_coins:,} 🪙",
         f"🏰 <b>Guruhga qo‘shish:</b> {group_reward_txt}",
@@ -132,12 +133,14 @@ async def _render_daily_menu(target, owner_id: int) -> None:
     b.row(InlineKeyboardButton(text=f"🪙 Asosiy coin: {dcfg['base_coins']}", callback_data=AdminCb(owner_id=owner_id, section="settings", action="daily_ed", extra="base_coins").pack()))
     b.row(InlineKeyboardButton(text=f"🔥 Streak qadam: +{dcfg['streak_step']}", callback_data=AdminCb(owner_id=owner_id, section="settings", action="daily_ed", extra="streak_step").pack()))
     b.row(InlineKeyboardButton(text=f"🏆 Max streak bonus: {dcfg['max_streak_bonus']}", callback_data=AdminCb(owner_id=owner_id, section="settings", action="daily_ed", extra="max_streak_bonus").pack()))
+    b.row(InlineKeyboardButton(text=f"🧱 Umumiy chegara: {dcfg['max_total_coins']:,}", callback_data=AdminCb(owner_id=owner_id, section="settings", action="daily_ed", extra="max_total_coins").pack()))
     b.row(InlineKeyboardButton(text="⬅️ ORQAGA", callback_data=AdminCb(owner_id=owner_id, section="settings").pack()))
     await edit_or_answer(
         target,
         "🎁 <b>KUNLIK BONUS SOZLAMALARI</b>\n━━━━━━━━━━━━━━━\n"
         f"🎴 Tasodifiy karta: <b>{'✅ beriladi' if card_on else '❌ berilmaydi'}</b>\n"
-        f"🪙 Asosiy coin: <b>{dcfg['base_coins']:,}</b> · 🔥 Streak qadam: <b>+{dcfg['streak_step']:,}</b> · 🏆 Max: <b>{dcfg['max_streak_bonus']:,}</b>",
+        f"🪙 Asosiy coin: <b>{dcfg['base_coins']:,}</b> · 🔥 Streak qadam: <b>+{dcfg['streak_step']:,}</b> · 🏆 Max: <b>{dcfg['max_streak_bonus']:,}</b>\n"
+        f"🧱 Umumiy chegara: <b>{dcfg['max_total_coins']:,}</b> 🪙 (kunlik bonus shu miqdordan oshmaydi)",
         reply_markup=b.as_markup(),
     )
 

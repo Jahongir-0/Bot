@@ -130,6 +130,22 @@ class GlobalAuthAndBanMiddleware(BaseMiddleware):
                     group.ban_until = None
                     group.ban_reason = None
 
+            # Guruh faolligi (nakrutka tekshiruvi uchun): xabar va bot ishlatilishi sanaladi
+            if group is not None and chat is not None and chat.type in ("group", "supergroup"):
+                try:
+                    from services.group_activity_service import GroupActivityService
+
+                    if isinstance(event, Message):
+                        if not event.new_chat_members and not event.left_chat_member and not event.successful_payment:
+                            _is_cmd = (event.text or "").startswith("/")
+                            GroupActivityService.record(group.id, user.id, False)
+                            if _is_cmd:
+                                GroupActivityService.record(group.id, user.id, True)
+                    elif isinstance(event, CallbackQuery):
+                        GroupActivityService.record(group.id, user.id, True)
+                except Exception:  # hisob xatosi botni to'xtatmasin
+                    pass
+
             is_adm, admin_perms = await CommunityService.get_admin_permissions(
                 session, tg_user.id, tg_user.username
             )

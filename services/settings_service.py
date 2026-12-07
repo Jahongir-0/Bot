@@ -135,6 +135,8 @@ class SettingsService:
             "base_coins": int(cfg.get("base_coins", 150)),
             "streak_step": int(cfg.get("streak_step", 50)),
             "max_streak_bonus": int(cfg.get("max_streak_bonus", 1000)),
+            # Bir martalik kunlik bonusning UMUMIY yuqori chegarasi (asosiy + seriya + VIP ustamasi). 0 = cheklovsiz.
+            "max_total_coins": int(cfg.get("max_total_coins", 1000)),
         }
 
     @staticmethod

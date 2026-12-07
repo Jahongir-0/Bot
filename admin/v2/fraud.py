@@ -170,6 +170,7 @@ async def cb_fraud(callback: CallbackQuery, callback_data: AdmV2Cb, state: FSMCo
     for gid, f in sorted(pending, key=lambda x: x[1].get("at", ""), reverse=True)[:10]:
         lines.append(f"• {esc(str(f.get('title', gid)))} — ball {f.get('score')} ({fmt_tashkent(None) if not f.get('at') else f.get('at', '')[:16].replace('T', ' ')})")
         b.row(InlineKeyboardButton(text=f"🚩 {str(f.get('title', gid))[:30]} · ball {f.get('score')}"[:60], callback_data=_cb(o, "det", tid=int(gid))))
+    b.row(InlineKeyboardButton(text="🔎 Qattiq tekshiruv (guruh + ko‘p akkaunt)", callback_data=AdmV2Cb(owner_id=o, sec="audit", act="v").pack()))
     b.row(
         InlineKeyboardButton(text="⬅️ ORQAGA", callback_data=AdmV2Cb(owner_id=o, sec="hub", act="v", ext="system").pack()),
         InlineKeyboardButton(text="🏠 Bosh menu", callback_data=NavCb(owner_id=o, target="home").pack()),

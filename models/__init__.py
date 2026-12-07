@@ -4,7 +4,7 @@ from models.admin import AdminAction, Ban, Setting
 from models.base import Base
 from models.card import Card
 from models.event import Event
-from models.group import Group, GroupMember
+from models.group import Group, GroupDayActivity, GroupMember
 from models.limited_event import EventBroadcast, EventPurchase, LimitedEvent
 from models.market import CardListing, Offer, PendingTransfer
 from models.schedule import ActiveDrop, DropSchedule
@@ -64,6 +64,7 @@ __all__ = [
     "ForcedChannel",
     "GameSession",
     "Group",
+    "GroupDayActivity",
     "GroupMember",
     "LimitedEvent",
     "Offer",

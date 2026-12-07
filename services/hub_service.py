@@ -309,6 +309,8 @@ class HubService:
             card = await session.get(Card, auc.card_id) if auc else None
         if auc is None or card is None:
             return
+        if auc.seller_user_id is not None:
+            return  # foydalanuvchi qo'ygan auksion kanalga tashlanmaydi: faqat admin paneldan qo'shilganlar
         meta = get_rarity_meta(card.rarity)
         ends = _aware(auc.ends_at).astimezone(TASHKENT).strftime("%d.%m %H:%M")
         text = (
@@ -348,7 +350,7 @@ class HubService:
             since = utcnow() - timedelta(minutes=30)
             rows = (
                 await session.execute(
-                    select(Auction).where(Auction.finalized.is_(True), Auction.ends_at >= since, Auction.bid_count > 0)
+                    select(Auction).where(Auction.finalized.is_(True), Auction.ends_at >= since, Auction.bid_count > 0, Auction.seller_user_id.is_(None))
                 )
             ).scalars().all()
             announced = list(cfg["announced_auctions"])
@@ -417,7 +419,7 @@ class HubService:
         for uid, n in (
             await session.execute(
                 select(Group.added_by_user_id, func.count(Group.id))
-                .where(Group.created_at >= start, Group.created_at < end, Group.added_by_user_id.is_not(None))
+                .where(Group.created_at >= start, Group.created_at < end, Group.added_by_user_id.is_not(None), Group.is_active.is_(True))
                 .group_by(Group.added_by_user_id)
             )
         ).all():
@@ -450,7 +452,7 @@ class HubService:
         ).all()
         g_scored = sorted(((int(c) * 3 + int(u) * 2, gid, int(c), int(u)) for gid, c, u in g_rows), key=lambda x: -x[0])[:limit]
         groups = {
-            g.id: g for g in (await session.execute(select(Group).where(Group.id.in_([g for _s, g, _c, _u in g_scored] or [0]), Group.is_banned.is_(False)))).scalars().all()
+            g.id: g for g in (await session.execute(select(Group).where(Group.id.in_([g for _s, g, _c, _u in g_scored] or [0]), Group.is_banned.is_(False), Group.is_active.is_(True)))).scalars().all()
         }
         groups_top = [(groups[gid], score, claims, uniq) for score, gid, claims, uniq in g_scored if gid in groups]
         return {"users": users_top, "groups": groups_top}

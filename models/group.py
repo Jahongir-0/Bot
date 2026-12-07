@@ -1,7 +1,7 @@
-from datetime import datetime
+from datetime import date, datetime
 from typing import Optional
 
-from sqlalchemy import BigInteger, Boolean, DateTime, Float, ForeignKey, Index, Integer, JSON, String, UniqueConstraint
+from sqlalchemy import BigInteger, Boolean, Date, DateTime, Float, ForeignKey, Index, Integer, JSON, String, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
 from models.base import Base, TimestampMixin, utcnow
@@ -51,6 +51,16 @@ class Group(Base, TimestampMixin):
     status_reason: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
 
 
+def active_group_conditions() -> list:
+    """Faol guruh sharti: bot guruhda turibdi. Chiqib ketgan/chiqarilgan guruhlar umumiy hisobga KIRMAYDI."""
+    return [Group.is_active.is_(True), Group.bot_status == "active"]
+
+
+def left_group_condition():
+    """Bot chiqib ketgan yoki chiqarib yuborilgan guruhlar sharti."""
+    return (Group.bot_status.in_(["left", "kicked"])) | Group.is_active.is_(False)
+
+
 class GroupMember(Base, TimestampMixin):
     __tablename__ = "group_members"
     __table_args__ = (
@@ -62,3 +72,25 @@ class GroupMember(Base, TimestampMixin):
     group_id: Mapped[int] = mapped_column(Integer, ForeignKey("groups.id", ondelete="CASCADE"), nullable=False, index=True)
     user_id: Mapped[int] = mapped_column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
     last_seen: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+
+
+class GroupDayActivity(Base):
+    """Guruhdagi kunlik faollik: kim necha xabar yozgan va botdan necha marta foydalangan.
+
+    Nakrutka (soxta) guruhlarni aniqlash uchun: a'zolar ko'p, lekin yozadiganlar yo'q yoki botdan
+    foydalanmaydigan guruhlar shu jadval orqali ajratiladi. Yozuvlar 45 kundan keyin tozalanadi.
+    """
+
+    __tablename__ = "group_day_activity"
+    __table_args__ = (
+        UniqueConstraint("group_id", "user_id", "day", name="uq_group_day_activity"),
+        Index("ix_group_day_activity_group_day", "group_id", "day"),
+        Index("ix_group_day_activity_user_day", "user_id", "day"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    group_id: Mapped[int] = mapped_column(Integer, ForeignKey("groups.id", ondelete="CASCADE"), nullable=False)
+    user_id: Mapped[int] = mapped_column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
+    day: Mapped[date] = mapped_column(Date, nullable=False)
+    msgs: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    bot_actions: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
