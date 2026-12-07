@@ -2,6 +2,7 @@
 import pytest
 from sqlalchemy import select
 
+from config.settings import Settings
 from models.transaction import CoinTransaction
 from models.user import User
 from services.card_level_service import CardLevelService
@@ -25,6 +26,10 @@ async def _user(session, tg_id: int, coins: int | None = None) -> User:
 
 def test_default_welcome_bonus_is_2000():
     assert DEFAULT_WELCOME_BONUS == 2000
+
+
+def test_auto_schema_upgrade_is_disabled_by_default():
+    assert Settings(_env_file=None).auto_schema_upgrade is False
 
 
 @pytest.mark.asyncio

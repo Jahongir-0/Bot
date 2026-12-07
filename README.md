@@ -102,14 +102,14 @@ Stars bilan olinganda **coin emas, kartaning o'zi** beriladi; event kartada coin
 `/give @username` → karta ismini yozasiz → sizdagi mos kartalar darajasi bilan chiqadi → tanlaysiz → tasdiqlaysiz. Pullik: `/give @user Gojo 1000`.
 
 ## Yangilanish
-Eski bazaga yangi ustun/jadvallar bot ishga tushganda **avtomatik** qo'shiladi. Alembic ishlatsangiz: `alembic upgrade head`.
+Eski bazaga moslik uchun avtomatik schema yangilash `AUTO_SCHEMA_UPGRADE=true` bilan yoqiladi. Production'da Alembic ishlating: `alembic upgrade head`; standart holatda bot ishga tushishi schema migratsiyasini bajarmaydi.
 Eslatma: guruhda ismni yozish (FSM) uchun BotFather'da `/setprivacy` → **Disable** tavsiya etiladi.
 
 
 ## Production / Railway
 
 - Railway PostgreSQL should be provided through `DATABASE_URL`. The application normalizes Railway's `postgresql://` URL to SQLAlchemy's asyncpg driver.
-- Railway starts the bot with `python -m app.main`; it does not run Alembic during startup. This avoids applying or reversing database migrations as part of a bot restart.
+- `railway.toml` runs `alembic upgrade head` before `python -m app.main`. The bot itself does not run Alembic during startup; `AUTO_SCHEMA_UPGRADE` defaults to `false`.
 - For small Railway PostgreSQL plans, the default pool is intentionally conservative: `DB_POOL_SIZE=5`, `DB_MAX_OVERFLOW=10`, `DB_POOL_TIMEOUT=30`. Increase only after measuring connection usage.
 - `REDIS_URL` is recommended in production for distributed locks, cooldowns and FSM state. Without Redis the bot falls back to in-memory state/locks and should run as a single instance.
 - Never commit `.env`, bot tokens, Stars secrets or database credentials. Use Railway environment variables / GitHub Secrets.

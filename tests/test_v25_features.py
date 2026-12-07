@@ -219,12 +219,23 @@ async def test_wishlist_blocks_owned_card_and_digit_search(db_session):
 async def test_merge_exclusions_and_daily_limit(db_session):
     user = await _user(db_session, 8110, coins=0)
     await CardLevelService.set_config_value(db_session, "merge_enabled", True)
-    await CardLevelService.set_config_value(db_session, "merge_count", 2)
+    await CardLevelService.set_config_value(db_session, "merge_cost_1", 2)
     await CardLevelService.set_config_value(db_session, "merge_daily_limit", 1)
 
     basics = (await db_session.execute(select(Card).where(Card.rarity == "Basic").limit(5))).scalars().all()
-    if len(basics) < 5:
-        pytest.skip("Not enough Basic seed cards")
+    while len(basics) < 5:
+        index = len(basics) + 1
+        card = Card(
+            card_code=f"MERGE-TEST-BASIC-{index}",
+            character_name=f"Merge Test {index}",
+            anime_name="Merge Test Anime",
+            image="https://example.test/merge-test.png",
+            rarity="Basic",
+            base_value=1000,
+        )
+        db_session.add(card)
+        basics.append(card)
+    await db_session.flush()
 
     # 3 ineligible cards (level > 1, favorite, showcased) + 2 eligible cards
     db_session.add_all([
@@ -238,8 +249,8 @@ async def test_merge_exclusions_and_daily_limit(db_session):
 
     assert await CardLevelService.count_spare(db_session, user.id, 1) == 2
 
-    ok, _msg, reward = await CardLevelService.merge(db_session, user.id, 1)
-    assert ok and reward is not None
+    ok, msg, reward = await CardLevelService.merge(db_session, user.id, 1)
+    assert ok and reward is not None, msg
 
     # Second merge on same day hits daily limit 1
     ok2, msg2, _r2 = await CardLevelService.merge(db_session, user.id, 1)
