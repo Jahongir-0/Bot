@@ -24,6 +24,7 @@ class DailyClaimResult:
     coins_awarded: int = 0
     streak: int = 0
     card_awarded: Optional[Card] = None
+    streak_card: Optional[Card] = None
 
 
 class DailyService:
@@ -95,6 +96,10 @@ class DailyService:
             )
             random_card = await GameplayService.pick_daily_random_card(session, user)
             await GameplayService.add_season_points(session, user.id, points=5, xp=15)
+            # N kun ketma-ket kirganlarga maxsus karta (admin yoqib/o'chiradi)
+            from services.prize_service import PrizeService
+
+            streak_card = await PrizeService.maybe_award_streak_card(session, user.id, new_streak)
             await session.flush()
 
             return DailyClaimResult(
@@ -103,4 +108,5 @@ class DailyService:
                 coins_awarded=total_coins,
                 streak=new_streak,
                 card_awarded=random_card,
+                streak_card=streak_card,
             )

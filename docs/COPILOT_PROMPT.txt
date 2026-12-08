@@ -9,3 +9,13 @@ Nima o'zgardi:
 6. Qattiq tekshiruv: guruh faolligi jadvali group_day_activity (yangi jadval, create_all yaratadi), services/group_activity_service.py, services/audit_service.py, admin/v2/audit.py, middlewares/auth_ban.py, app/scheduler.py, models/__init__.py.
 7. Auksion kanal e'loni faqat admin qo'shganlari uchun (services/hub_service.py).
 Yangi test: tests/test_nav_stack.py.
+
+2-bosqich (yangi):
+8. Tarmoq xatosi alerti markaziy ham cheklandi (utils/tg_helpers.py).
+9. Guruhga karta tashlash adolati: anime va personajlar oxirgi 7 kundagi tushish soniga qarab muvozanatlanadi, yangi qo'shilgan yoki rasmi ko'p personaj ustun bo'lmaydi (services/drop_service.py).
+10. Yangi Eternal rank (utils/constants.py, services/gameplay_service.py, models/card.py, keyboards/market.py, utils/formatting.py): hech qayerda tushmaydi/qidiruvda chiqmaydi, faqat admin sovrin sifatida beradi, kartasi maxsus bezakda ko'rinadi.
+
+3-bosqich (yangi):
+11. Kartalar ro'yxati qayta tuzildi (services/admin_service.py, keyboards/v2.py, admin/v2/cards.py): filtrlar — Barchasi, Tushganlar, Tushmaganlar (faqat tushishi mumkinlari), Userda bor, Userda yo'q (egasiz), Auksionda, Eventda, Media (tanlov paneli, ↩️ Orqaga oldingi ro'yxatga), Rank (tanlov paneli), Maxsus. Tugmalarda sonlar, kartada egasi soni va «qanday olingan» (drop/bozor/sovg'a/event/auksion/admin...).
+12. Sezon kartalari (yangi jadval season_prize_cards: models/season_prize.py; services/prize_service.py; admin/v2/season_prizes.py; keyboards/panel.py, admin/v2/common.py, admin/v2/__init__.py): rank → karta → «Sezon mukofotiga qo'shish» → o'rin (1-10). Ro'yxat (berilmagan/berilgan), Sovrinlar tarixi. Sezon tugaganda top-10 ga o'z o'rnidagi kartalardan BITTA tasodifiy beriladi, «Sezon chempioni» unvoni (services/gameplay_service.py). Sovrin kartalar «PRIZE» holatida: hech qayerda chiqmaydi. Tugashiga 1 kun qolganda karta tanlanmagan o'rinlar haqida adminga xabar (app/scheduler.py).
+13. Kunlik bonus kartasi: N kun ketma-ket kirganga karta (admin yoqadi/o'chiradi, kartalarni qo'shadi). Yoqilganda kunlik bonus ekranida tushuntirish chiqadi, o'chirilsa chiqmaydi (services/daily_service.py, handlers/daily.py).

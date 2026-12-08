@@ -14,6 +14,7 @@ from models.user import User
 from models.user_card import UserCard
 from services.user_service import InsufficientCoinsError, UserService
 from utils.grouping import anime_key, character_key, get_anime_key_of, get_character_key_of, get_group_reps
+from utils.constants import list_rarities
 
 
 class AdminService:
@@ -679,6 +680,61 @@ class AdminService:
         ).all()
         return list(rows)
 
+    _MEDIA_GROUPS = {
+        "anime": ["Anime"],
+        "manga": ["Manga", "Manhwa", "Manhua"],
+        "movie": ["Movie", "TV Series"],
+        "cartoon": ["Cartoon", "Comic"],
+        "other": ["Other"],
+    }
+
+    @staticmethod
+    async def _card_tab_conds(session: AsyncSession, tab: str) -> list:
+        """Kartalar ro'yxati bo'limlari (filtrlari) sharti. Har bir karta o'z joyida chiqadi:
+
+        - sent_group: guruhga tashlanganlar
+        - not_sent: hali tashlanmaganlar, lekin TUSHISHI MUMKINLARI (tushmaydigan rank/yopiq/maxsus kartalar chiqmaydi)
+        - owned / unowned: userda bor / hech kimda yo'q (egasiz)
+        - in_auction, event, prize (maxsus sovrin kartalari), media guruhlari, rank.<nom>
+        """
+        from models.v2_features import Auction
+        from services.card_level_service import CardLevelService
+
+        conds = [Card.is_deleted.is_(True)] if tab == "deleted" else [Card.is_deleted.is_(False)]
+        if tab.startswith("rank."):
+            conds.append(func.lower(Card.rarity) == tab.split(".", 1)[1].strip().lower())
+            return conds
+        if tab not in ("all", "prize", "deleted", "owned"):
+            conds.append(Card.card_state != "PRIZE")  # sovrin kartalari boshqa ro'yxatlarda chiqmaydi
+        if tab == "sent_group":
+            conds.append(Card.dropped_count > 0)
+        elif tab == "not_sent":
+            mults = await CardLevelService.get_drop_mults(session)
+            blocked = [r.lower() for r in list_rarities() if CardLevelService.rarity_mult(mults, r) <= 0]
+            blocked.append("eternal")
+            conds += [
+                Card.dropped_count == 0,
+                Card.is_event_card.is_(False),
+                Card.is_available.is_(True),
+                Card.drop_weight > 0,
+                func.lower(Card.rarity).not_in(blocked),
+            ]
+        elif tab == "owned":
+            conds.append(Card.id.in_(select(UserCard.card_id).distinct()))
+        elif tab == "unowned":
+            conds.append(~Card.id.in_(select(UserCard.card_id).distinct()))
+        elif tab == "in_auction":
+            conds.append((Card.card_state == "AUCTION") | Card.id.in_(select(Auction.card_id).where(Auction.status == "active").distinct()))
+        elif tab == "event":
+            conds.append(Card.is_event_card.is_(True))
+        elif tab == "limited":
+            conds.append(Card.limited_copies.is_not(None))
+        elif tab == "prize":
+            conds.append((Card.card_state == "PRIZE") | (func.lower(Card.rarity) == "eternal"))
+        elif tab in AdminService._MEDIA_GROUPS:
+            conds.append(Card.media_type.in_(AdminService._MEDIA_GROUPS[tab]))
+        return conds
+
     @staticmethod
     async def get_v2_cards_by_tab(
         session: AsyncSession,
@@ -688,36 +744,8 @@ class AdminService:
         page_size: int = 20,
     ) -> Tuple[List[Card], int]:
         from models.schedule import ActiveDrop
-        from models.v2_features import Auction
 
-        if tab == "deleted":
-            conds = [Card.is_deleted.is_(True)]
-        else:
-            conds = [Card.is_deleted.is_(False)]
-
-        if tab == "sent_group":
-            conds.append(Card.dropped_count > 0)
-        elif tab == "not_sent":
-            conds.append(Card.dropped_count == 0)
-            conds.append(Card.is_event_card.is_(False))
-        elif tab == "owned":
-            conds.append(Card.id.in_(select(UserCard.card_id).distinct()))
-        elif tab == "in_auction":
-            conds.append(Card.id.in_(select(Auction.card_id).where(Auction.status == "active").distinct()))
-        elif tab == "anime":
-            conds.append(Card.media_type == "Anime")
-        elif tab == "manga":
-            conds.append(Card.media_type.in_(["Manga", "Manhwa", "Manhua"]))
-        elif tab == "movie":
-            conds.append(Card.media_type.in_(["Movie", "TV Series"]))
-        elif tab == "cartoon":
-            conds.append(Card.media_type.in_(["Cartoon", "Comic"]))
-        elif tab == "event":
-            conds.append(Card.is_event_card.is_(True))
-        elif tab == "limited":
-            conds.append(Card.limited_copies.is_not(None))
-        elif tab == "other":
-            conds.append(Card.media_type == "Other")
+        conds = await AdminService._card_tab_conds(session, tab)
 
         if query.strip():
             q = query.strip()
@@ -750,6 +778,41 @@ class AdminService:
 
         cards = list((await session.execute(stmt)).scalars().all())
         return cards, total
+
+    @staticmethod
+    async def card_tab_counts(session: AsyncSession) -> Dict[str, int]:
+        """Filtr tugmalaridagi sonlar (admin ko'rishi uchun)."""
+        out: Dict[str, int] = {}
+        for tab in ("all", "sent_group", "not_sent", "owned", "unowned", "in_auction", "event", "prize"):
+            conds = await AdminService._card_tab_conds(session, tab)
+            out[tab] = int((await session.execute(select(func.count(Card.id)).where(*conds))).scalar_one() or 0)
+        for g, types in AdminService._MEDIA_GROUPS.items():
+            out[g] = int(
+                (await session.execute(select(func.count(Card.id)).where(Card.is_deleted.is_(False), Card.card_state != "PRIZE", Card.media_type.in_(types)))).scalar_one() or 0
+            )
+        rows = (
+            await session.execute(select(func.lower(Card.rarity), func.count(Card.id)).where(Card.is_deleted.is_(False)).group_by(func.lower(Card.rarity)))
+        ).all()
+        for r, n in rows:
+            out[f"rank.{r}"] = int(n)
+        return out
+
+    @staticmethod
+    async def card_owner_counts(session: AsyncSession, card_ids: List[int]) -> Dict[int, int]:
+        if not card_ids:
+            return {}
+        rows = (
+            await session.execute(select(UserCard.card_id, func.count(UserCard.id)).where(UserCard.card_id.in_(card_ids)).group_by(UserCard.card_id))
+        ).all()
+        return {int(c): int(n) for c, n in rows}
+
+    @staticmethod
+    async def card_acquire_breakdown(session: AsyncSession, card_id: int) -> Dict[str, int]:
+        """Karta userlarga qanday yetib borgan: drop, sotib olish, sovg'a, event, auksion, admin va h.k."""
+        rows = (
+            await session.execute(select(UserCard.acquired_via, func.count(UserCard.id)).where(UserCard.card_id == card_id).group_by(UserCard.acquired_via))
+        ).all()
+        return {str(v or "drop"): int(n) for v, n in rows}
 
     @staticmethod
     async def get_card_admin_analytics(session: AsyncSession, card_id: int) -> Dict[str, int]:

@@ -43,6 +43,7 @@ PANEL: Dict[str, dict] = {
             ("➕ Karta qo‘shish", _v2("cards", "add_menu"), "cards"),
             ("📋 Kartalar ro‘yxati", _v2("cards", "view_start", ext="sent_group", p=1), "cards"),
             ("🔍 Qidirish", _v2("cards", "search"), "cards"),
+            ("🏆 Sezon kartalari", _v2("sprize"), "season"),
             ("📡 Drop sozlamalari", _menu("drop"), "settings"),
             ("⚙️ Karta sozlamalari", _menu("card_set"), "cards"),
             ("🔨 Auksion", _v2("auction"), "auction"),

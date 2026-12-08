@@ -94,7 +94,7 @@ SECTION_PARENT = {
     "security": "system", "memory": "system",
     "channels": "community", "admins": "community",
     "report": "history", "logs": "history", "hist": "history",
-    "auction": "cards_evt", "econ": "cards_evt", "ranks": "rankcoin",
+    "auction": "cards_evt", "econ": "cards_evt", "ranks": "rankcoin", "sprize": "cards_evt",
 }
 
 

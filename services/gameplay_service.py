@@ -1,3 +1,4 @@
+import logging
 import random
 from datetime import datetime, timedelta
 from typing import Any, Dict, List, Optional, Set, Tuple, Union
@@ -36,6 +37,8 @@ from utils.constants import (
     sync_runtime_ranks,
 )
 
+logger = logging.getLogger(__name__)
+
 
 class GameplayService:
     # ------------------------------------------------------------------
@@ -45,6 +48,12 @@ class GameplayService:
     async def get_rank_definitions(session: AsyncSession) -> List[Dict[str, Any]]:
         raw = await SettingsService.get_value(session, "rank_definitions", DEFAULT_RANK_DEFINITIONS)
         items = list(raw) if isinstance(raw, list) and raw else list(DEFAULT_RANK_DEFINITIONS)
+        # Eternal rank (yashirin sovrin darajasi) har doim mavjud bo'lsin; drop ehtimoli 0 — jami 100% buzilmaydi
+        if not any(str(r.get("name", "")).strip().lower() == "eternal" for r in items):
+            eternal = next((dict(d) for d in DEFAULT_RANK_DEFINITIONS if str(d.get("name")).lower() == "eternal"), None)
+            if eternal is not None:
+                eternal["order"] = max([int(r.get("order", 0)) for r in items] + [0]) + 1
+                items.append(eternal)
         items.sort(key=lambda x: int(x.get("order", 99)))
         return items
 
@@ -1464,6 +1473,13 @@ class GameplayService:
                     f"Season #{s.season_number} Top {idx+1}",
                     reference_id=f"season:{s.id}:top:{idx+1}",
                 )
+        # Sovrin kartalar (top-10) va «Sezon chempioni» unvoni
+        try:
+            from services.prize_service import PrizeService
+
+            await PrizeService.award_top10(session, s)
+        except Exception:
+            logger.exception("Sezon sovrin kartalarini berishda xato (season %s)", s.id)
 
     @staticmethod
     async def extend_active_season(session: AsyncSession, extra_days: int) -> Optional[Season]:

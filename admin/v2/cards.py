@@ -470,24 +470,44 @@ _TAB_TITLES = {
     "other": "BOSHQA KARTALAR",
     "deleted": "O‘CHIRILGAN KARTALAR",
     "all": "BARCHA KARTALAR",
+    "unowned": "HECH KIMDA YO‘Q KARTALAR (egasiz)",
+    "prize": "MAXSUS / SOVRIN KARTALARI (boshqa joyda chiqmaydi)",
 }
 
 
 async def _render_cards_tab(callback: CallbackQuery, tab: str, page: int) -> None:
     owner = callback.from_user.id
     page = max(1, page)
+    # pm.<oldingi> / pr.<oldingi>: media yoki rank tanlash paneli; ro'yxat esa oldingi filtr bo'yicha qoladi
+    base_tab = tab.split(".", 1)[1] if tab[:3] in ("pm.", "pr.") else tab
     async with get_session() as session:
-        cards, total = await AdminService.get_v2_cards_by_tab(session, tab=tab, page=page, page_size=PAGE_SIZE)
-    if not cards and total > 0 and page > 1:
-        page = max(1, -(-total // PAGE_SIZE))  # oxirgi sahifa
-        async with get_session() as session:
-            cards, total = await AdminService.get_v2_cards_by_tab(session, tab=tab, page=page, page_size=PAGE_SIZE)
-    admin_nav.remember(owner, "view_tabs", ext=tab, p=page)
+        cards, total = await AdminService.get_v2_cards_by_tab(session, tab=base_tab, page=page, page_size=PAGE_SIZE)
+        if not cards and total > 0 and page > 1:
+            page = max(1, -(-total // PAGE_SIZE))  # oxirgi sahifa
+            cards, total = await AdminService.get_v2_cards_by_tab(session, tab=base_tab, page=page, page_size=PAGE_SIZE)
+        counts = await AdminService.card_tab_counts(session)
+        ids = [c.id for c in cards]
+        owners = await AdminService.card_owner_counts(session, ids)
+    extras = {}
+    for c in cards:
+        bits = []
+        if c.dropped_count and base_tab in ("sent_group", "all", "prize") and not c.is_event_card:
+            bits.append(f"📤{c.dropped_count}/{c.drop_limit}")
+        if owners.get(c.id):
+            bits.append(f"👥{owners[c.id]}")
+        elif base_tab in ("all", "unowned", "not_sent"):
+            bits.append("egasiz")
+        extras[c.id] = " ".join(bits)
+    admin_nav.remember(owner, "view_tabs", ext=base_tab, p=page)
     mode = admin_nav.get_mode(owner)
+    if base_tab.startswith("rank."):
+        title = f"{base_tab.split('.', 1)[1].upper()} RANKDAGI KARTALAR"
+    else:
+        title = _TAB_TITLES.get(base_tab, base_tab.upper())
     txt = (
         f"{admin_nav.MODE_TITLES[mode]}\n"
-        f"📂 <b>{_TAB_TITLES.get(tab, tab.upper())}</b>\n"
-        f"Jami: <b>{total}</b> ta | sahifa {page} | 20/sahifa"
+        f"📂 <b>{title}</b>\n"
+        f"Jami: <b>{total}</b> ta | sahifa {page} | {PAGE_SIZE}/sahifa"
     )
     if mode == admin_nav.MODE_EDIT:
         txt += "\n\n👇 Tahrirlash uchun kartani tanlang:"
@@ -498,7 +518,7 @@ async def _render_cards_tab(callback: CallbackQuery, tab: str, page: int) -> Non
     await edit_or_answer(
         callback,
         txt,
-        reply_markup=admin_v2_view_cards_kb(owner, cards, tab, page, total, page_size=PAGE_SIZE),
+        reply_markup=admin_v2_view_cards_kb(owner, cards, tab, page, total, page_size=PAGE_SIZE, counts=counts, extras=extras),
     )
 
 
@@ -727,7 +747,20 @@ async def _build_v2_card_detail_text(session, card: Card) -> str:
     except Exception:
         pass
 
-    owner_preview = ", ".join(f"{n} (×{q})" for n, q in owners_list[:4]) if owners_list else "Yo‘q"
+    owner_preview = ", ".join(f"{n} (×{q})" for n, q in owners_list[:4]) if owners_list else "Yo‘q (egasiz)"
+    acq_line = ""
+    try:
+        acq = await AdminService.card_acquire_breakdown(session, card.id)
+        if acq:
+            names = {
+                "drop": "drop", "market": "bozordan", "bot_store": "do‘kondan", "transfer": "sovg‘a/o‘tkazma",
+                "offer": "taklif", "offer_trade": "almashuv", "event": "event", "auction": "auksion",
+                "admin_grant": "admin bergan", "group_reward": "guruh mukofoti", "daily_random": "kunlik bonus",
+                "merge": "birlashtirish", "season_prize": "sezon sovrini",
+            }
+            acq_line = "\n🧭 <b>Qanday olingan:</b> " + ", ".join(f"{names.get(k, k)} ×{v}" for k, v in sorted(acq.items(), key=lambda kv: -kv[1]))
+    except Exception:
+        acq_line = ""
     acquired = getattr(latest_uc, "acquired_at", None) if latest_uc is not None else None
     claimed_dt = fmt_tashkent(acquired, "%Y-%m-%d %H:%M") if acquired else "—"
     preset_lvl = max(1, int(getattr(card, "preset_level", 1) or 1))
@@ -752,7 +785,7 @@ async def _build_v2_card_detail_text(session, card: Card) -> str:
     try:
         text = (
             f"{format_card_block(card, show_status=True, owner_name=owner_preview)}\n"
-            f"📤 <b>Tashlangan:</b> {drops_sent} marta\n"
+            f"📤 <b>Tashlangan:</b> {drops_sent} marta{acq_line}\n"
             f"🗓 <b>Oxirgi olingan sana:</b> <code>{claimed_dt}</code>"
             f"{preset_line}{an_block}\n"
             f"🆔 <b>Card DB ID:</b> <code>{card.id}</code>"

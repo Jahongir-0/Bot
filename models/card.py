@@ -50,3 +50,19 @@ class Card(Base, TimestampMixin):
     season_id: Mapped[Optional[int]] = mapped_column(Integer, nullable=True, index=True)
     preset_level: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
 
+
+
+def _enforce_eternal_hidden(mapper, connection, target) -> None:
+    """Eternal rankdagi karta hech qachon ommaviy (drop/event/auksion/paket/qidiruv) hovuzga tushmasin."""
+    if str(target.rarity or "").strip().lower() == "eternal":
+        target.drop_weight = 0
+        target.is_available = False
+        target.is_event_card = False
+        if (target.card_state or "") in ("", "AVAILABLE", "UNRELEASED"):
+            target.card_state = "PRIZE"
+
+
+from sqlalchemy import event as _sa_event  # noqa: E402
+
+_sa_event.listen(Card, "before_insert", _enforce_eternal_hidden)
+_sa_event.listen(Card, "before_update", _enforce_eternal_hidden)

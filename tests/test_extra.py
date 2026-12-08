@@ -276,7 +276,11 @@ async def test_v2_dynamic_ranks_must_sum_to_100(db_session):
         ],
     )
     ranks = await GameplayService.get_rank_definitions(db_session)
-    assert len(ranks) == 2 and sum(r["chance"] for r in ranks) == 100.0
+    regular_ranks = [r for r in ranks if r["name"] != "Eternal"]
+    eternal_rank = next(r for r in ranks if r["name"] == "Eternal")
+    assert len(regular_ranks) == 2
+    assert sum(r["chance"] for r in regular_ranks) == 100.0
+    assert eternal_rank["drop_probability"] == 0
 
 
 @pytest.mark.asyncio

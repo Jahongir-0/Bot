@@ -53,7 +53,7 @@ _SPEC: Dict[str, Tuple[Tuple[int, ...], frozenset, frozenset]] = {
     "adm": ((3,), frozenset({"view", "list", "detail", "group_view", "overview"}), frozenset()),
     "av2": ((3,), frozenset({
         "v", "list", "card_det", "view_tabs", "top", "rec", "stat", "about", "owners", "hist",
-        "g_list", "g_det", "u_list", "u_det",
+        "g_list", "g_det", "u_list", "u_det", "pick_rank", "pick_card", "card", "pitem", "hist", "dv",
     }), frozenset()),
 }
 

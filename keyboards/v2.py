@@ -144,29 +144,77 @@ def admin_v2_add_choice_kb(owner_id: int) -> InlineKeyboardMarkup:
     return b.as_markup()
 
 
-def _view_tabs_rows(builder: InlineKeyboardBuilder, owner_id: int, active_tab: str) -> None:
-    tabs = [
-        ("sent_group", "Tushganlar"),
-        ("not_sent", "Tushmaganlar"),
-        ("owned", "Userda bor"),
-        ("in_auction", "Auksionda"),
-        ("anime", "Anime"),
-        ("manga", "Manga"),
-        ("movie", "Kino"),
-        ("cartoon", "Multfilm"),
-        ("event", "Event"),
-        ("other", "Boshqa"),
-        ("all", "Barchasi"),
-    ]
-    for i in range(0, len(tabs), 3):
-        row_btns = []
-        for k, lbl in tabs[i : i + 3]:
-            if k in ("anime", "manga", "movie", "cartoon"):
-                cb = AdmV2Cb(owner_id=owner_id, sec="cards", act="titles", ext=k, p=1).pack()
-            else:
-                cb = AdmV2Cb(owner_id=owner_id, sec="cards", act="view_tabs", ext=k, p=1).pack()
-            row_btns.append(InlineKeyboardButton(text=("✅ " if active_tab == k else "") + lbl, callback_data=cb))
-        builder.row(*row_btns)
+_MEDIA_BUTTONS = [
+    ("anime", "🎌 Anime"),
+    ("manga", "📚 Manga"),
+    ("movie", "🎬 Kino/Serial"),
+    ("cartoon", "🧸 Multfilm/Komiks"),
+    ("other", "🔹 Boshqa"),
+]
+
+
+def _view_tabs_rows(
+    builder: InlineKeyboardBuilder,
+    owner_id: int,
+    active_tab: str,
+    counts: Optional[Dict[str, int]] = None,
+) -> None:
+    """Kartalar ro'yxati filtr paneli.
+
+    Asosiy qator: Barchasi | Tushganlar | Tushmaganlar | Userda bor | Userda yo'q | Auksionda | Event | Media | Rank | Maxsus.
+    «Media» yoki «Rank» bosilsa shu panel yangilanib media/rank tanlovi chiqadi; «↩️ Orqaga» oldingi ro'yxatga qaytaradi.
+    Tab qiymatlari: oddiy (all, sent_group...), media guruhi (anime...), rank.<nom>, tanlov rejimi pm.<oldingi> / pr.<oldingi>.
+    """
+    counts = counts or {}
+
+    def cb(ext: str) -> str:
+        return AdmV2Cb(owner_id=owner_id, sec="cards", act="view_tabs", ext=ext, p=1).pack()
+
+    def lbl(key: str, text: str, active: bool) -> str:
+        n = counts.get(key)
+        return ("✅ " if active else "") + text + (f" ({n})" if n is not None else "")
+
+    mode, _, prev = active_tab.partition(".") if active_tab[:3] in ("pm.", "pr.") else ("", "", active_tab)
+    media_keys = {k for k, _l in _MEDIA_BUTTONS}
+
+    if mode == "pm":
+        builder.row(InlineKeyboardButton(text="🎞 MEDIA TURINI TANLANG:", callback_data=cb(prev)))
+        for i in range(0, len(_MEDIA_BUTTONS), 2):
+            builder.row(*[InlineKeyboardButton(text=lbl(k, t, False), callback_data=cb(k)) for k, t in _MEDIA_BUTTONS[i:i + 2]])
+        builder.row(InlineKeyboardButton(text="↩️ Orqaga (oldingi ro‘yxat)", callback_data=cb(prev)))
+        return
+    if mode == "pr":
+        builder.row(InlineKeyboardButton(text="⭐ RANKNI TANLANG:", callback_data=cb(prev)))
+        ranks = list_rarities()
+        for i in range(0, len(ranks), 2):
+            row = []
+            for r in ranks[i:i + 2]:
+                row.append(InlineKeyboardButton(text=lbl(f"rank.{r.lower()}", f"{get_rarity_meta(r).emoji} {r}", False), callback_data=cb(f"rank.{r}")))
+            builder.row(*row)
+        builder.row(InlineKeyboardButton(text="↩️ Orqaga (oldingi ro‘yxat)", callback_data=cb(prev)))
+        return
+
+    t = active_tab
+    is_media = t in media_keys
+    is_rank = t.startswith("rank.")
+    builder.row(
+        InlineKeyboardButton(text=lbl("all", "📋 Barchasi", t == "all"), callback_data=cb("all")),
+        InlineKeyboardButton(text=lbl("sent_group", "📤 Tushganlar", t == "sent_group"), callback_data=cb("sent_group")),
+        InlineKeyboardButton(text=lbl("not_sent", "📥 Tushmaganlar", t == "not_sent"), callback_data=cb("not_sent")),
+    )
+    builder.row(
+        InlineKeyboardButton(text=lbl("owned", "👥 Userda bor", t == "owned"), callback_data=cb("owned")),
+        InlineKeyboardButton(text=lbl("unowned", "🫥 Userda yo‘q", t == "unowned"), callback_data=cb("unowned")),
+    )
+    builder.row(
+        InlineKeyboardButton(text=lbl("in_auction", "🔨 Auksionda", t == "in_auction"), callback_data=cb("in_auction")),
+        InlineKeyboardButton(text=lbl("event", "🎁 Eventda", t == "event"), callback_data=cb("event")),
+    )
+    builder.row(
+        InlineKeyboardButton(text=("✅ " if is_media else "") + "🎞 Media", callback_data=cb(f"pm.{t}")),
+        InlineKeyboardButton(text=("✅ " if is_rank else "") + "⭐ Rank", callback_data=cb(f"pr.{t}")),
+        InlineKeyboardButton(text=lbl("prize", "🌌 Maxsus", t == "prize"), callback_data=cb("prize")),
+    )
 
 
 def _cards_pager(b, owner_id: int, page: int, total_pages: int, act: str, tid: int = 0, ext: str = "") -> None:
@@ -196,18 +244,28 @@ def _cards_pager(b, owner_id: int, page: int, total_pages: int, act: str, tid: i
 
 
 def admin_v2_view_cards_kb(
-    owner_id: int, cards: List[Card], tab: str, page: int, total: int, page_size: int = 20
+    owner_id: int,
+    cards: List[Card],
+    tab: str,
+    page: int,
+    total: int,
+    page_size: int = 20,
+    counts: Optional[Dict[str, int]] = None,
+    extras: Optional[Dict[int, str]] = None,
 ) -> InlineKeyboardMarkup:
     b = InlineKeyboardBuilder()
-    _view_tabs_rows(b, owner_id, tab)
+    _view_tabs_rows(b, owner_id, tab, counts)
+    base_tab = tab.split(".", 1)[1] if tab[:3] in ("pm.", "pr.") else tab
+    extras = extras or {}
     for c in cards:
         meta = get_rarity_meta(c.rarity)
-        st = "🗑" if c.is_deleted else ("🎯" if c.is_event_card else ("🟢" if c.is_available else "🔴"))
+        st = "🗑" if c.is_deleted else ("🌌" if str(c.rarity).lower() == "eternal" else ("🎯" if c.is_event_card else ("🟢" if c.is_available else "🔴")))
         mode = admin_nav.get_mode(owner_id)
+        tail = extras.get(c.id, "")
         b.row(
             InlineKeyboardButton(
-                text=f"{admin_nav.MODE_CARD_PREFIX[mode]}{st} {meta.emoji} {c.character_name[:22]} · {c.anime_name[:18]}"[:60],
-                callback_data=AdmV2Cb(owner_id=owner_id, sec="cards", act=admin_nav.MODE_CARD_ACT[mode], tid=c.id, ext=tab, p=page).pack(),
+                text=f"{admin_nav.MODE_CARD_PREFIX[mode]}{st}{meta.emoji} {c.character_name[:20]} · {c.anime_name[:14]}{(' · ' + tail) if tail else ''}"[:62],
+                callback_data=AdmV2Cb(owner_id=owner_id, sec="cards", act=admin_nav.MODE_CARD_ACT[mode], tid=c.id, ext=base_tab, p=page).pack(),
             )
         )
     total_pages = max(1, math.ceil(total / page_size))

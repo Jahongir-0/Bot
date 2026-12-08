@@ -10,6 +10,7 @@ class Rarity(str, Enum):
     LEGENDARY = "Legend"
     MYTHIC = "Mythic"
     DIVINE = "Divine"
+    ETERNAL = "Eternal"
 
 
 MEDIA_TYPES: List[str] = [
@@ -34,6 +35,7 @@ CARD_STATES: List[str] = [
     "AUCTION",
     "LOCKED",
     "DELETED",
+    "PRIZE",
 ]
 
 ADMIN_PERMISSION_SECTIONS: List[Tuple[str, str]] = [
@@ -135,7 +137,24 @@ RARITY_REGISTRY: Dict[str, RarityMeta] = {
         order=6,
         default_drop_limit=1,
     ),
+    # Eternal: eng oliy rank. Hech qayerda (drop, event, auksion, paket, do'kon, qidiruv) chiqmaydi,
+    # faqat admin tomonidan maxsus sovrinlar uchun beriladi.
+    Rarity.ETERNAL.value: RarityMeta(
+        name="Eternal",
+        emoji="🌌",
+        default_reward=0,
+        default_base_value=1_000_000,
+        default_drop_weight=0,
+        rank_weight=500,
+        order=7,
+        default_drop_limit=1,
+    ),
 }
+
+
+def is_eternal(rarity: object) -> bool:
+    """Karta rank'i Eternal (yashirin sovrin darajasi) ekanini tekshiradi."""
+    return str(rarity or "").strip().lower() == Rarity.ETERNAL.value.lower()
 
 
 _RUNTIME_RANKS: List[Dict[str, object]] = []
@@ -150,6 +169,7 @@ LEGACY_RANK_ORDER_ALIASES: Dict[str, int] = {
     "legend": 4,
     "mythic": 5,
     "divine": 6,
+    "eternal": 7,
 }
 
 

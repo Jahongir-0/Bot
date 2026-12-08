@@ -6,7 +6,7 @@ from typing import Any, Dict, List, Optional, Tuple
 from zoneinfo import ZoneInfo
 
 from aiogram.exceptions import TelegramBadRequest, TelegramForbiddenError
-from sqlalchemy import and_, delete, exists, select, update
+from sqlalchemy import and_, delete, exists, func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -383,6 +383,28 @@ class DropService:
         return drop
 
     @staticmethod
+    async def _recent_drop_counts(session: AsyncSession, akey_fn, days: int = 7):
+        """Oxirgi N kunda (barcha guruhlarda) har bir anime va personaj necha marta tushgani."""
+        since = utcnow() - timedelta(days=days)
+        rows = (
+            await session.execute(
+                select(Card.anime_id, Card.anime_name, Card.character_id, Card.character_name, func.count(ActiveDrop.id))
+                .join(ActiveDrop, ActiveDrop.card_id == Card.id)
+                .where(ActiveDrop.created_at >= since)
+                .group_by(Card.anime_id, Card.anime_name, Card.character_id, Card.character_name)
+            )
+        ).all()
+        anime: Dict[str, int] = {}
+        chars: Dict[str, int] = {}
+        for aid, aname, cid, cname, n in rows:
+            n = int(n or 0)
+            ak = akey_fn(aid, aname)
+            anime[ak] = anime.get(ak, 0) + n
+            ck = cid or (cname or "").strip().casefold()
+            chars[ck] = chars.get(ck, 0) + n
+        return anime, chars
+
+    @staticmethod
     async def pick_card_for_group(
         session: AsyncSession,
         group: Group,
@@ -504,8 +526,12 @@ class DropService:
             by_anime: Dict[str, List[Card]] = {}
             for card in pool:
                 by_anime.setdefault(_akey(card.anime_id, card.anime_name), []).append(card)
-            # Har bir anime TENG ehtimol bilan (kartasi ko'p anime ustun bo'lib ketmaydi)
-            anime_cards = random.choice(list(by_anime.values()))
+            # Har bir anime/personaj TENG ulush oladi: oxirgi 7 kunda kam tushganlarga ehtimol oshadi,
+            # ko'p tushganlariga kamayadi (qo'shilgan rasm soni yoki qo'shilgan vaqtiga qaramaydi).
+            anime_counts, char_counts = await DropService._recent_drop_counts(session, _akey)
+            a_keys = list(by_anime.keys())
+            a_w = [1.0 / (1.0 + anime_counts.get(k, 0)) ** 1.5 for k in a_keys]
+            anime_cards = by_anime[random.choices(a_keys, weights=a_w, k=1)[0]]
 
             # 2) PERSONAJ: shu animening oxirgi tashlangan personajlari chetda qoladi
             by_char: Dict[str, List[Card]] = {}
@@ -513,7 +539,9 @@ class DropService:
                 by_char.setdefault(card.character_id or card.character_name.strip().casefold(), []).append(card)
             char_keys = list(by_char.keys())
             fresh = [k for k in char_keys if k not in recent_chars]
-            chosen_char = random.choice(fresh or char_keys)
+            cand_keys = fresh or char_keys
+            c_w = [1.0 / (1.0 + char_counts.get(k, 0)) ** 1.5 for k in cand_keys]
+            chosen_char = random.choices(cand_keys, weights=c_w, k=1)[0]
 
             # 3) KARTA: shu personajning kartalaridan rank og'irligi bo'yicha (nusxasi tugamaganlari)
             char_cards = by_char[chosen_char]

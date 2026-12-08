@@ -346,7 +346,12 @@ class CardLevelService:
         from utils.constants import get_runtime_ranks
 
         ranks = sorted(get_runtime_ranks(), key=lambda r: int(r.get("order", 99)))
-        orders = [int(r.get("order", 0)) for r in ranks if int(r.get("order", 0)) > 0]
+        orders = [
+            int(r.get("order", 0))
+            for r in ranks
+            if int(r.get("order", 0)) > 0
+            and str(r.get("name", "")).strip().lower() != "eternal"
+        ]
         if not orders:
             orders = [1, 2, 3, 4, 5, 6]
         max_ord = max(orders)

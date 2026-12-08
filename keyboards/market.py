@@ -315,6 +315,8 @@ def search_menu_kb(owner_id: int) -> InlineKeyboardMarkup:
 def search_rarity_kb(owner_id: int) -> InlineKeyboardMarkup:
     builder = InlineKeyboardBuilder()
     for r in list_rarities():
+        if r.strip().lower() == "eternal":
+            continue  # yashirin rank: qidiruvda ko'rinmaydi
         meta = get_rarity_meta(r)
         builder.row(
             InlineKeyboardButton(

@@ -35,6 +35,20 @@ def _time_left_text() -> str:
     return f"{h} soat {m} daqiqa" if h else f"{m} daqiqa"
 
 
+async def _streak_card_note() -> str:
+    """Admin «N kun ketma-ket» bonus kartasini yoqqan bo'lsagina tushuntirish chiqadi; o'chirilgan bo'lsa — hech narsa."""
+    try:
+        from services.prize_service import PrizeService
+
+        async with get_session() as session:
+            cfg = await PrizeService.get_daily_cfg(session)
+        if cfg["enabled"] and cfg["card_ids"]:
+            return f"\n🎴 <b>{cfg['every']} kun ketma-ket</b> kirsangiz — maxsus bonus karta sovg‘a qilinadi!"
+    except Exception:
+        pass
+    return ""
+
+
 async def _handle_daily(target, owner_id: int, db_user: User) -> None:
     group_bonus = 0
     group_pct = 0
@@ -74,6 +88,7 @@ async def _handle_daily(target, owner_id: int, db_user: User) -> None:
             f"{'✅ Bugungi bonusni olib bo‘ldingiz.' if already else '⏳ ' + esc(res.message)}\n\n"
             f"🔥 Seriya: <b>{res.streak}</b> kun\n{_week_dots(res.streak)}\n\n"
             f"⏰ Keyingi bonus: <b>{_time_left_text()}</b> dan keyin"
+            f"{await _streak_card_note()}"
         )
         await edit_or_answer(target, text, reply_markup=kb)
         return
@@ -86,22 +101,32 @@ async def _handle_daily(target, owner_id: int, db_user: User) -> None:
             f"\n🎴 <b>Tasodifiy karta:</b>\n"
             f"{meta.emoji} <b>{esc(res.card_awarded.character_name)}</b> · {esc(res.card_awarded.anime_name)}\n"
         )
+    streak_line = ""
+    if getattr(res, "streak_card", None) is not None:
+        sm = get_rarity_meta(res.streak_card.rarity)
+        streak_line = (
+            f"\n🎉 <b>{res.streak} kun ketma-ket kirdingiz — MAXSUS BONUS KARTA!</b>\n"
+            f"{sm.emoji} <b>{esc(res.streak_card.character_name)}</b> · {esc(res.streak_card.anime_name)}\n"
+        )
+    note = "" if streak_line else await _streak_card_note()
     text = (
         f"{header('🎁 <b>KUNLIK BONUS OLINDI!</b>')}\n"
         f"🪙 <b>+{fmt_coins(res.coins_awarded)}</b> coin   ⚡ <b>+15</b> XP\n"
         f"{group_line}"
-        f"{card_line}\n"
+        f"{card_line}{streak_line}\n"
         f"🔥 Seriya: <b>{res.streak}</b> kun\n{_week_dots(res.streak)}\n\n"
         "💡 Har kuni kiring: seriya uzaygan sari bonus oshadi!"
+        f"{note}"
     )
-    if res.card_awarded is not None:
+    show_card = getattr(res, "streak_card", None) or res.card_awarded
+    if show_card is not None:
         if isinstance(target, CallbackQuery) and target.message is not None:
             await target.answer()
             await safe_delete(target.bot, target.message.chat.id, target.message.message_id)
-            await send_card_message(target.bot, target.message.chat.id, res.card_awarded, text, kb)
+            await send_card_message(target.bot, target.message.chat.id, show_card, text, kb)
             return
         if isinstance(target, Message):
-            await send_card_message(target.bot, target.chat.id, res.card_awarded, text, kb)
+            await send_card_message(target.bot, target.chat.id, show_card, text, kb)
             return
     await edit_or_answer(target, text, reply_markup=kb)
 

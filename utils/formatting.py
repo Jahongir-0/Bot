@@ -81,6 +81,7 @@ _STATE_LABELS = {
     "TRADE": "🤝 Almashuvda",
     "LOCKED": "🔒 Band",
     "UNRELEASED": "⚪ Hali chiqmagan",
+    "PRIZE": "🌌 Maxsus sovrin",
     "DELETED": "🗑 O‘chirilgan",
 }
 
@@ -159,6 +160,14 @@ def format_v25_card_caption(
     owner_line = f"👤 Egasi: <b>{esc(owner_name)}</b>" if owner_name else "👤 Sizning kolleksiyangizda"
     deco = th["deco"]
     name_line = f"{deco} <b>{esc(card.character_name)}</b> {deco}".strip() if deco else f"🎴 <b>{esc(card.character_name)}</b>"
+    eternal = str(card.rarity or "").strip().lower() == "eternal"
+    if eternal:
+        th = dict(th)
+        th["top"] = "🌌✨━━━━━━━━━━━━━━━━✨🌌"
+        th["bottom"] = "🌌✨━━━━━━━━━━━━━━━━✨🌌"
+        th["badge"] = "👑 <b>ABADIY</b> · dunyoda faqat tanlanganlarga nasib etgan\n♾ Bu karta sotuvda ham, dropda ham yo‘q"
+        name_line = f"🌌 ✦ <b>{esc(card.character_name)}</b> ✦ 🌌"
+        rank_upper = "E T E R N A L"
 
     stats = [
         f"⭐ Daraja　<b>{level}</b> / {int(max_level)}",

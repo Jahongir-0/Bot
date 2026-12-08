@@ -30,6 +30,7 @@ from admin.v2 import (
     support,
     economy,
     audit,
+    season_prizes,
 )
 
 router = Router(name="admin_v2")
@@ -61,5 +62,6 @@ router.include_router(backup.router)
 router.include_router(support.router)
 router.include_router(economy.router)
 router.include_router(audit.router)
+router.include_router(season_prizes.router)
 
 __all__ = ["router"]

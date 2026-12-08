@@ -475,6 +475,24 @@ async def run_scheduler_loop(bot: Bot, stop_event: asyncio.Event) -> None:
         try:
             await _daily_schedule_pass(bot)
             await _process_due_drops(bot)
+            if tick % 20 == 3:
+                try:  # sezon tugashiga 1 kun qolganda sovrin karta tanlanmagan bo'lsa katta adminga xabar
+                    from services.prize_service import PrizeService, WARNED_KEY
+                    from services.settings_service import SettingsService as _SetSvc
+
+                    async with get_session() as _ws:
+                        warn = await PrizeService.season_warning_text(_ws)
+                        if warn is not None:
+                            season_id, warn_text = warn
+                            for _admin_id in get_settings().admin_ids:
+                                try:
+                                    await bot.send_message(_admin_id, warn_text)
+                                except Exception:
+                                    pass
+                            await _SetSvc.set_value(_ws, WARNED_KEY, season_id)
+                            await _ws.commit()
+                except Exception as exc:
+                    logger.warning("Sezon ogohlantirishi xatosi: %s", exc)
             try:  # guruh faolligi hisoblagichlarini bazaga yozish (har ~30 soniya) va eskilarini tozalash (kuniga 1 marta)
                 from services.group_activity_service import GroupActivityService
 

@@ -115,6 +115,24 @@ async def send_error_alert_to_super_admins(
     if is_benign_telegram_error(exc):
         logger.info("Kutilgan Telegram xatosi (adminga yuborilmadi) [%s]: %s", module_name, exc)
         return
+    low = str(exc).lower()
+    if type(exc).__name__ == "TelegramNetworkError" or "cannot connect to host" in low or "connection reset" in low:
+        # Vaqtinchalik tarmoq uzilishi: har biri uchun alohida alert yubormaymiz (15 daqiqada 1 ta xulosa)
+        from middlewares.net_resilience import register_network_error
+
+        logger.warning("Tarmoq xatosi [%s]: %s", module_name, exc)
+        cnt = register_network_error()
+        if cnt:
+            for admin_id in settings.admin_ids:
+                try:
+                    await bot.send_message(
+                        chat_id=admin_id,
+                        text=f"📡 <b>Telegram bilan aloqa uzilishlari</b>\nSo‘nggi 15 daqiqada {cnt} ta tarmoq xatosi. "
+                        "Bot avtomatik qayta urinadi. Tez-tez takrorlansa hosting tarmog‘ini tekshiring.",
+                    )
+                except Exception:
+                    pass
+        return
     tb = redact_secrets("".join(traceback.format_exception_only(type(exc), exc))).strip()
     short_tb = tb[:320]
     hint = _uzbek_error_hint(exc)
