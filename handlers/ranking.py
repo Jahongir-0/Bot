@@ -129,6 +129,29 @@ async def _show_ranking(
         await edit_or_answer(target, "\n".join(lines), reply_markup=kb, disable_web_page_preview=True)
         return
 
+    # ---------- Stars sarflaganlar ----------
+    if scope == "stars":
+        from services.stars_ledger_service import StarsLedgerService
+
+        async with get_session() as session:
+            rows_s = await StarsLedgerService.top(session, period=period, limit=10)
+            total_stars, payers = await StarsLedgerService.totals(session, period)
+        lines = [
+            "⭐ <b>ENG KO‘P STARS SARFLAGANLAR</b>",
+            f"{LINE}\n🗓 {PERIOD_LABELS.get(period, period)}\n"
+            f"💫 Botga jami sarflangan: <b>{fmt_coins(total_stars)}</b> Stars · 👥 <b>{payers}</b> kishi\n",
+        ]
+        if not rows_s:
+            lines.append("📭 Hozircha Stars bilan xarid qilganlar yo‘q.")
+        else:
+            rows = []
+            for idx, (u, val, cnt) in enumerate(rows_s, start=1):
+                is_me = db_user is not None and u.id == db_user.id
+                rows.append(_row(idx, esc(u.display_name), f"⭐ <b>{fmt_coins(val)}</b> Stars · 🧾 {cnt} to‘lov", f"⭐ {fmt_coins(val)} · {cnt}×", is_me))
+            lines.append(_join_rows(rows))
+        await edit_or_answer(target, "\n".join(lines), reply_markup=kb)
+        return
+
     # ---------- eng kuchli kolleksiya ----------
     if scope == "power":
         from services.card_level_service import CardLevelService

@@ -177,6 +177,7 @@ def admin_evt_confirm_kb(owner_id: int, target: str = "all") -> InlineKeyboardMa
         ("users", "👤 Userlarga"),
         ("all", "🌍 Ikkalasiga"),
         ("none", "🔇 E’lonsiz"),
+        ("official", "🔒 Faqat rasmiy"),
     ]
     for i in range(0, len(opts), 2):
         builder.row(

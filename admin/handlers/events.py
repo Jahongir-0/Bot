@@ -203,6 +203,7 @@ _TARGET_LABELS = {
     "users": "👤 Faqat userlarga",
     "all": "🌍 Guruh va userlarga",
     "none": "🔇 E’lonsiz (jim yaratish)",
+    "official": "🔒 Faqat rasmiy guruh va kanal",
 }
 
 
@@ -403,10 +404,12 @@ async def cb_admin_evt(callback: CallbackQuery, callback_data: AdminCb, state: F
         await state.clear()
         from services.hub_service import HubService
 
-        hub_task = asyncio.create_task(HubService.mark_new("event", res.event.id))  # kanal/rasmiy guruh e'loni
+        hub_task = asyncio.create_task(HubService.mark_new("event", res.event.id, target == "official"))  # kanal/rasmiy guruh e'loni
         _BG_TASKS.add(hub_task)
         hub_task.add_done_callback(_BG_TASKS.discard)
-        if target != "none":
+        if target == "official":
+            note = "🔒 Event faqat rasmiy guruh va kanalda e’lon qilindi va faqat shu yerda amal qiladi."
+        elif target != "none":
             task = asyncio.create_task(announce_event(callback.bot, res.event.id, notify_admin_id=admin_id, target=target))
             _BG_TASKS.add(task)
             task.add_done_callback(_BG_TASKS.discard)

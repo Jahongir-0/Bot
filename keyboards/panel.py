@@ -9,6 +9,8 @@ from __future__ import annotations
 from typing import Callable, Dict, List, Optional, Set, Tuple
 
 from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
+
+from admin.permissions import perm_ok
 from aiogram.utils.keyboard import InlineKeyboardBuilder
 
 from utils.callback_data import AdminCb, AdmV2Cb, NavCb, SuggestCb
@@ -40,9 +42,9 @@ PANEL: Dict[str, dict] = {
         "desc": "Kartalar bilan bog‘liq hamma narsa shu yerda.",
         "parent": None,
         "items": [
-            ("➕ Karta qo‘shish", _v2("cards", "add_menu"), "cards"),
-            ("📋 Kartalar ro‘yxati", _v2("cards", "view_start", ext="sent_group", p=1), "cards"),
-            ("🔍 Qidirish", _v2("cards", "search"), "cards"),
+            ("➕ Karta qo‘shish", _v2("cards", "add_menu"), "cards.add"),
+            ("📋 Kartalar ro‘yxati", _v2("cards", "view_start", ext="sent_group", p=1), "cards.view"),
+            ("🔍 Qidirish", _v2("cards", "search"), "cards.view"),
             ("🏆 Sezon kartalari", _v2("sprize"), "season"),
             ("📡 Drop sozlamalari", _menu("drop"), "settings"),
             ("⚙️ Karta sozlamalari", _menu("card_set"), "cards"),
@@ -207,7 +209,7 @@ def panel_kb(owner_id: int, key: str, allowed: Optional[Set[str]]) -> InlineKeyb
     btns = [
         InlineKeyboardButton(text=text, callback_data=fn(owner_id))
         for text, fn, perm in m["items"]
-        if allowed is None or perm in allowed
+        if allowed is None or perm_ok(allowed, perm)
     ]
     for i in range(0, len(btns), 2):
         b.row(*btns[i : i + 2])

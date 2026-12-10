@@ -195,6 +195,9 @@ async def on_successful_payment(message: Message, db_user: User) -> None:
             provider_payment_charge_id=sp.provider_payment_charge_id,
         )
         if order is not None:
+            from services.stars_ledger_service import StarsLedgerService
+
+            await StarsLedgerService.record(session, order.user_id, int(order.stars_amount), "coins", sp.telegram_payment_charge_id)
             await session.commit()
         else:
             await session.rollback()
@@ -253,6 +256,9 @@ async def _handle_event_payment(message: Message, db_user: User) -> None:
             sp.telegram_payment_charge_id,
         )
         if res.success:
+            from services.stars_ledger_service import StarsLedgerService
+
+            await StarsLedgerService.record(session, db_user.id, int(sp.total_amount), "event", sp.telegram_payment_charge_id)
             await session.commit()
         else:
             await session.rollback()
@@ -309,6 +315,9 @@ async def _handle_level_payment(message: Message, db_user: User) -> None:
             )
             if valid:
                 new_level = await CardLevelService.apply_stars_upgrade(session, db_user.id, int(parts[1]), int(parts[2]))
+                from services.stars_ledger_service import StarsLedgerService
+
+                await StarsLedgerService.record(session, db_user.id, int(sp.total_amount), "level", sp.telegram_payment_charge_id)
                 await session.commit()
             else:
                 await session.rollback()
@@ -343,6 +352,9 @@ async def _handle_vip_payment(message: Message, db_user: User) -> None:
         if tier and u is not None and sp.currency == "XTR" and int(sp.total_amount) == int(tier.get("stars", 0)):
             days = int(tier.get("duration_days", 30))
             await CommunityService.grant_vip(session, u, tier_key, days=days)
+            from services.stars_ledger_service import StarsLedgerService
+
+            await StarsLedgerService.record(session, u.id, int(sp.total_amount), "vip", sp.telegram_payment_charge_id)
             await CommunityService.notify_user(
                 session,
                 u.id,

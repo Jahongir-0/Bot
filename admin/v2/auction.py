@@ -34,6 +34,20 @@ router.callback_query.filter(IsAdminFilter())
 # ===========================================================================
 # 8. AUCTION (sec="auction", Pick undropped card + Step-by-step + Detail/Edit/End/Cancel)
 # ===========================================================================
+def _auc_step_kb(owner_id: int, official: bool):
+    b = InlineKeyboardBuilder()
+    for st in (50, 100, 250, 500):
+        b.add(InlineKeyboardButton(text=f"+{st}", callback_data=AdmV2Cb(owner_id=owner_id, sec="auction", act="step", tid=st).pack()))
+    b.adjust(2)
+    b.row(
+        InlineKeyboardButton(
+            text=("🔒 Faqat rasmiy guruh va kanal: ✅ YOQILGAN" if official else "🔒 Faqat rasmiy guruh va kanal: ⬜ o‘chiq"),
+            callback_data=AdmV2Cb(owner_id=owner_id, sec="auction", act="aoff").pack(),
+        )
+    )
+    return b.as_markup()
+
+
 async def _show_auctions_home(target, owner_id: int) -> None:
     async with get_session() as session:
         items, total = await AuctionWishlistService.list_active_auctions(session, page=1, page_size=15)
@@ -320,14 +334,19 @@ async def cb_v2_auction(callback: CallbackQuery, callback_data: AdmV2Cb, state: 
         )
         return
 
-    if act == "dur":
-        await state.update_data(auc_hours=callback_data.tid)
+    if act in ("dur", "aoff"):
+        if act == "dur":
+            await state.update_data(auc_hours=callback_data.tid)
+        else:
+            cur = bool((await state.get_data()).get("auc_official"))
+            await state.update_data(auc_official=not cur)
+        data = await state.get_data()
         await state.set_state(AdminV2States.waiting_auc_step)
-        b = InlineKeyboardBuilder()
-        for st in (50, 100, 250, 500):
-            b.add(InlineKeyboardButton(text=f"+{st}", callback_data=AdmV2Cb(owner_id=owner_id, sec="auction", act="step", tid=st).pack()))
-        b.adjust(2)
-        await edit_or_answer(callback, f"⏳ Davomiylik: <b>{callback_data.tid} soat</b>.\n\n3/3: Eng kam stavka oshish qadamini tanlang yoki yozing:", reply_markup=b.as_markup())
+        await edit_or_answer(
+            callback,
+            f"⏳ Davomiylik: <b>{data.get('auc_hours')} soat</b>.\n\n3/3: Eng kam stavka oshish qadamini tanlang yoki yozing:",
+            reply_markup=_auc_step_kb(owner_id, bool(data.get("auc_official"))),
+        )
         return
 
     if act == "step":
@@ -341,6 +360,7 @@ async def cb_v2_auction(callback: CallbackQuery, callback_data: AdmV2Cb, state: 
                 hours=int(data["auc_hours"]),
                 created_by_tg_id=owner_id,
                 min_step=max(10, callback_data.tid),
+                official_only=bool(data.get("auc_official")),
             )
             if ok:
                 await session.commit()
@@ -414,11 +434,10 @@ async def fsm_v2_auc_hours(message: Message, state: FSMContext) -> None:
         return
     await state.update_data(auc_hours=int(raw))
     await state.set_state(AdminV2States.waiting_auc_step)
-    b = InlineKeyboardBuilder()
-    for st in (50, 100, 250, 500):
-        b.add(InlineKeyboardButton(text=f"+{st}", callback_data=AdmV2Cb(owner_id=message.from_user.id, sec="auction", act="step", tid=st).pack()))
-    b.adjust(2)
-    await message.answer("3/3: Eng kam stavka qadamini tanlang yoki yozing:", reply_markup=b.as_markup())
+    await message.answer(
+        "3/3: Eng kam stavka qadamini tanlang yoki yozing:",
+        reply_markup=_auc_step_kb(message.from_user.id, bool((await state.get_data()).get("auc_official"))),
+    )
 
 
 @router.message(AdminV2States.waiting_auc_step, NotCommandFilter())
@@ -439,6 +458,7 @@ async def fsm_v2_auc_step(message: Message, state: FSMContext) -> None:
             hours=int(data["auc_hours"]),
             created_by_tg_id=message.from_user.id,
             min_step=int(raw),
+            official_only=bool(data.get("auc_official")),
         )
         if ok:
             await session.commit()

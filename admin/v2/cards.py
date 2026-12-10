@@ -811,7 +811,7 @@ async def cb_v2_card_detail(callback: CallbackQuery, callback_data: AdmV2Cb, adm
         card,
         tab=callback_data.ext or "all",
         page=callback_data.p,
-        is_super=is_super_admin(callback.from_user),
+        is_super=is_super_admin(callback.from_user), perms=admin_perms,
     )
     if callback.message and card.image and (card.image.startswith("http") or len(card.image) > 20):
         try:
@@ -835,7 +835,7 @@ async def _open_card_admin(message: Message, card_id: int, admin_perms: set | No
             return
         text = await _build_v2_card_detail_text(session, card)
     admin_nav.remember(message.from_user.id, "v")
-    kb = admin_v2_card_detail_kb(message.from_user.id, card, tab="all", page=1, is_super=is_super_admin(message.from_user))
+    kb = admin_v2_card_detail_kb(message.from_user.id, card, tab="all", page=1, is_super=is_super_admin(message.from_user), perms=admin_perms)
     if delete_cmd:
         await safe_delete(message.bot, message.chat.id, message.message_id)
     try:
@@ -900,7 +900,7 @@ async def cb_v2_card_element(callback: CallbackQuery, callback_data: AdmV2Cb, ad
         await session.commit()
         text = await _build_v2_card_detail_text(session, card)
     kb = admin_v2_card_detail_kb(
-        callback.from_user.id, card, tab=callback_data.ext or "all", page=callback_data.p, is_super=is_super_admin(callback.from_user)
+        callback.from_user.id, card, tab=callback_data.ext or "all", page=callback_data.p, is_super=is_super_admin(callback.from_user), perms=admin_perms
     )
     if getattr(callback.message, "photo", None):
         try:
@@ -946,7 +946,7 @@ async def cb_v2_card_preset_level(callback: CallbackQuery, callback_data: AdmV2C
         card,
         tab=callback_data.ext or "all",
         page=callback_data.p,
-        is_super=is_super_admin(callback.from_user),
+        is_super=is_super_admin(callback.from_user), perms=admin_perms,
     )
     if getattr(callback.message, "photo", None):
         try:
@@ -1125,7 +1125,7 @@ async def cb_v2_card_give_exec(callback: CallbackQuery, callback_data: AdmV2Cb, 
         card,
         tab="all",
         page=1,
-        is_super=is_super_admin(callback.from_user),
+        is_super=is_super_admin(callback.from_user), perms=admin_perms,
     )
     if callback.message and card.image and (card.image.startswith("http") or len(card.image) > 20):
         try:

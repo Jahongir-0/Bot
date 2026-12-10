@@ -214,7 +214,7 @@ class HubService:
         return sent
 
     @staticmethod
-    async def mark_new(kind: str, obj_id: int) -> None:
+    async def mark_new(kind: str, obj_id: int, official: bool = False) -> None:
         """Yangi event/auksion yaratilganda: standart doira (faqat rasmiy guruh) belgisini qo'yadi va e'lon qiladi."""
         from database.session import get_session
 
@@ -222,7 +222,7 @@ class HubService:
             await asyncio.sleep(2)
             async with get_session() as session:
                 cfg = await HubService.get_config(session)
-                if cfg.get(f"{kind}_scope_default") and cfg["groups"]:
+                if (official or cfg.get(f"{kind}_scope_default")) and cfg["groups"]:
                     cfg["scoped"][f"{kind}:{obj_id}"] = True
                     if len(cfg["scoped"]) > 500:
                         for k in list(cfg["scoped"].keys())[:250]:

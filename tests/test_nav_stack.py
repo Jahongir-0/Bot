@@ -45,3 +45,14 @@ def test_back_text_detection():
     assert n.is_back_text("⬅️ Orqaga")
     assert not n.is_back_text("⬅️")
     assert not n.is_back_text("➡️")
+
+
+def test_function_level_permissions():
+    from admin.permissions import normalize_toggle, perm_ok, required_perm
+
+    assert required_perm("av2:1:cards:del_one:5::1") == "cards.delete"
+    assert required_perm("av2:1:cards:unknown_act:0::1") == "cards"
+    only_add = {"cards.add"}
+    assert perm_ok(only_add, "cards") and perm_ok(only_add, "cards.add") and not perm_ok(only_add, "cards.delete")
+    assert perm_ok({"cards"}, "cards.delete")
+    assert sorted(normalize_toggle({"cards"}, "cards.delete"))[0] == "cards.add"

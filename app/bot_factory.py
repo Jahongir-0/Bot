@@ -92,6 +92,9 @@ def create_dispatcher(lock_manager: LockManager) -> Dispatcher:
 
     _nav_mw = NavStackMiddleware()
     dp.callback_query.outer_middleware(_nav_mw)
+    from admin.permissions_mw import AdminFunctionPermMiddleware
+
+    dp.callback_query.outer_middleware(AdminFunctionPermMiddleware())
     dp.message.outer_middleware(_nav_mw)
     dp.pre_checkout_query.outer_middleware(auth_mw)
     dp.callback_query.middleware(cb_guard)

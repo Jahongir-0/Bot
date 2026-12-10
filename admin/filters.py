@@ -27,6 +27,8 @@ def resolve_admin_perms(tg_user: Optional[TgUser], admin_perms: Optional[Set[str
 
 
 def has_admin_perm(tg_user: Optional[TgUser], admin_perms: Optional[Set[str]], section: str) -> bool:
-    if is_super_admin(tg_user):
-        return True
-    return section in (admin_perms or set())
+    """Bo'lim («cards») yoki funksiya («cards.add») huquqi. Bo'lim kaliti hamma funksiyalarni beradi;
+    faqat funksiya kalitlari berilsa, bo'limga kirish (menyu) ochiladi."""
+    from admin.permissions import perm_ok
+
+    return perm_ok(admin_perms, section, is_super_admin(tg_user))

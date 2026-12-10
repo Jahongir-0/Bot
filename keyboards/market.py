@@ -793,7 +793,7 @@ def transfer_confirm_kb(actor_telegram_id: int, transfer_id: int) -> InlineKeybo
     return builder.as_markup()
 
 
-EXTENDED_RANK_SCOPES = ("coins", "xp", "quiz", "games", "trades", "auction", "refs", "rare", "mythic", "divine")
+EXTENDED_RANK_SCOPES = ("stars", "coins", "xp", "quiz", "games", "trades", "auction", "refs", "rare", "mythic", "divine")
 
 
 def ranking_kb(
@@ -816,7 +816,7 @@ def ranking_kb(
     builder.row(*main)
     builder.row(_btn("coins", "🪙 Boylik"), _btn("xp", "⚡ Daraja"), _btn("rare", "⭐ Yuqori rank"))
     builder.row(_btn("quiz", "🧠 Viktorina"), _btn("games", "🎲 O‘yin"), _btn("trades", "🤝 Savdo"))
-    builder.row(_btn("power", "💪 Eng kuchli kolleksiya"))
+    builder.row(_btn("power", "💪 Eng kuchli kolleksiya"), _btn("stars", "⭐ Stars"))
     r5_name = get_rank_name_by_order(5, "Mythic")
     r6_name = get_rank_name_by_order(6, "Divine")
     m5 = get_rarity_meta(r5_name)

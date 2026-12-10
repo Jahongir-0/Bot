@@ -160,21 +160,29 @@ async def cb_v2_admins(callback: CallbackQuery, callback_data: AdmV2Cb, state: F
         )
         return
 
-    if act in ("psup", "ptog"):
+    if act in ("psup", "ptog", "ptogs", "pfun", "pback"):
         data = await state.get_data()
         target_tg_id = int(data.get("rbac_target_id") or callback_data.tid)
         role_name = str(data.get("rbac_role_name") or "Moderator")
         perms = set(data.get("rbac_perms") or [])
         is_sup = bool(data.get("rbac_is_super", False))
+        from admin.permissions import SUB_LABELS, normalize_toggle
+        from keyboards.v2 import admin_rbac_sub_kb
+
         if act == "psup":
             is_sup = not is_sup
-        else:
-            key = callback_data.ext
-            if key in perms:
-                perms.remove(key)
-            else:
-                perms.add(key)
+        elif act in ("ptog", "ptogs"):
+            perms = normalize_toggle(perms, callback_data.ext)
         await state.update_data(rbac_target_id=target_tg_id, rbac_role_name=role_name, rbac_perms=sorted(perms), rbac_is_super=is_sup)
+        if act in ("pfun", "ptogs"):
+            sec_key = callback_data.ext.split(".", 1)[0] if act == "ptogs" else (callback_data.ext or "")
+            await edit_or_answer(
+                callback,
+                f"🔧 <b>FUNKSIYA HUQUQLARI</b>\n👤 ID: <code>{target_tg_id}</code> · 🏷 <b>{esc(role_name)}</b>\n"
+                + ("Bo‘limni tanlang:" if not sec_key else "Kerakli funksiyalarni yoqing. Bo‘limdagi hamma funksiya yoqilsa «hammasi» deb hisoblanadi.\n<i>«Saqlash»ni bosishni unutmang.</i>"),
+                reply_markup=admin_rbac_sub_kb(owner_id, target_tg_id, sec_key, perms),
+            )
+            return
         await edit_or_answer(
             callback,
             f"🔐 <b>RUXSATLARNI BELGILASH</b>\n👤 ID: <code>{target_tg_id}</code> · 🏷 <b>{esc(role_name)}</b>",
@@ -187,8 +195,11 @@ async def cb_v2_admins(callback: CallbackQuery, callback_data: AdmV2Cb, state: F
         target_tg_id = int(data.get("rbac_target_id") or callback_data.tid)
         role_name = str(data.get("rbac_role_name") or "Moderator")
         is_sup = bool(data.get("rbac_is_super", False))
+        from admin.permissions import ALL_SUB_KEYS
+
         all_keys = [k for k, _ in ADMIN_PERMISSION_SECTIONS]
-        perms = all_keys if is_sup else [p for p in (data.get("rbac_perms") or []) if p in all_keys]
+        allowed_keys = set(all_keys) | ALL_SUB_KEYS
+        perms = all_keys if is_sup else [p for p in (data.get("rbac_perms") or []) if p in allowed_keys]
         await state.clear()
         async with get_session() as session:
             await CommunityService.upsert_admin_role(session, target_tg_id, role_name, perms, owner_id, is_super=is_sup)

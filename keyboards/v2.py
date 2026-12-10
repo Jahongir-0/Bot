@@ -28,7 +28,15 @@ from utils.callback_data import (
     WishCb,
 )
 from utils import admin_nav
-from utils.constants import ADMIN_PERMISSION_SECTIONS, PROFILE_BACKGROUNDS, PROFILE_FRAMES, get_pack_configs, get_rarity_meta
+from admin.permissions import perm_ok
+from utils.constants import (
+    ADMIN_PERMISSION_SECTIONS,
+    PROFILE_BACKGROUNDS,
+    PROFILE_FRAMES,
+    get_pack_configs,
+    get_rarity_meta,
+    list_rarities,
+)
 
 
 ADMIN_HUB_CATEGORIES: List[Tuple[str, str, str, Tuple[str, ...]]] = [
@@ -73,7 +81,7 @@ def admin_v2_home_kb(owner_id: int, allowed_sections: Set[str]) -> InlineKeyboar
     from keyboards.panel import ROOT_CATEGORIES
 
     for cat_key, title, _desc, secs in ROOT_CATEGORIES:
-        if any(s in allowed_sections for s in secs):
+        if any(perm_ok(allowed_sections, s) for s in secs):
             cat_btns.append(
                 InlineKeyboardButton(
                     text=title,
@@ -95,7 +103,7 @@ def admin_v2_hub_kb(owner_id: int, cat_key: str, allowed_sections: Set[str]) -> 
     builder = InlineKeyboardBuilder()
     btns: List[InlineKeyboardButton] = []
     for sec_key in target_secs:
-        if sec_key in allowed_sections:
+        if perm_ok(allowed_sections, sec_key):
             btns.append(
                 InlineKeyboardButton(
                     text=sec_labels.get(sec_key, sec_key.title()),
@@ -103,7 +111,7 @@ def admin_v2_hub_kb(owner_id: int, cat_key: str, allowed_sections: Set[str]) -> 
                 )
             )
     for text, kind, val, need in _HUB_EXTRAS.get(cat_key, []):
-        if need in allowed_sections and kind == "legacy":
+        if perm_ok(allowed_sections, need) and kind == "legacy":
             btns.append(
                 InlineKeyboardButton(
                     text=text,
@@ -373,42 +381,56 @@ def admin_v2_cards_action_list_kb(
     return b.as_markup()
 
 
-def admin_v2_card_detail_kb(owner_id: int, card: Card, tab: str = "all", page: int = 1, is_super: bool = False) -> InlineKeyboardMarkup:
+def admin_v2_card_detail_kb(
+    owner_id: int, card: Card, tab: str = "all", page: int = 1, is_super: bool = False, perms: Optional[Set[str]] = None
+) -> InlineKeyboardMarkup:
+    from admin.permissions import perm_ok
+
+    def can(key: str) -> bool:
+        return perms is None or perm_ok(perms, key, is_super)
+
     b = InlineKeyboardBuilder()
-    b.row(
-        InlineKeyboardButton(text="✏️ Tahrirlash", callback_data=AdmV2Cb(owner_id=owner_id, sec="cards", act="edit_pick", tid=card.id).pack()),
-        InlineKeyboardButton(text="🗑 O‘chirish", callback_data=AdmV2Cb(owner_id=owner_id, sec="cards", act="del_one", tid=card.id).pack()),
-    )
-    b.row(
-        InlineKeyboardButton(text="📖 Batafsil", callback_data=AdmV2Cb(owner_id=owner_id, sec="cards", act="about", tid=card.id).pack()),
-        InlineKeyboardButton(text="🔨 Auksion", callback_data=AdmV2Cb(owner_id=owner_id, sec="auction", act="new_card", tid=card.id).pack()),
-    )
+    first = []
+    if can("cards.edit"):
+        first.append(InlineKeyboardButton(text="✏️ Tahrirlash", callback_data=AdmV2Cb(owner_id=owner_id, sec="cards", act="edit_pick", tid=card.id).pack()))
+    if can("cards.delete"):
+        first.append(InlineKeyboardButton(text="🗑 O‘chirish", callback_data=AdmV2Cb(owner_id=owner_id, sec="cards", act="del_one", tid=card.id).pack()))
+    if first:
+        b.row(*first)
+    second = [InlineKeyboardButton(text="📖 Batafsil", callback_data=AdmV2Cb(owner_id=owner_id, sec="cards", act="about", tid=card.id).pack())]
+    if can("auction.create"):
+        second.append(InlineKeyboardButton(text="🔨 Auksion", callback_data=AdmV2Cb(owner_id=owner_id, sec="auction", act="new_card", tid=card.id).pack()))
+    b.row(*second)
     from utils.elements import element_label
 
-    b.row(
-        InlineKeyboardButton(
-            text=f"🧬 Tur: {element_label(card)} (almashtirish)",
-            callback_data=AdmV2Cb(owner_id=owner_id, sec="cards", act="elem", tid=card.id, ext=tab, p=page).pack(),
+    if can("cards.level"):
+        b.row(
+            InlineKeyboardButton(
+                text=f"🧬 Tur: {element_label(card)} (almashtirish)",
+                callback_data=AdmV2Cb(owner_id=owner_id, sec="cards", act="elem", tid=card.id, ext=tab, p=page).pack(),
+            )
         )
-    )
     if card.dropped_count == 0 and not card.is_event_card and not card.is_deleted:
         preset_lvl = max(1, int(getattr(card, "preset_level", 1) or 1))
-        b.row(
-            InlineKeyboardButton(text="➖ Lvl", callback_data=AdmV2Cb(owner_id=owner_id, sec="cards", act="lvl_dec", tid=card.id, ext=tab, p=page).pack()),
-            InlineKeyboardButton(text=f"⭐ Lvl {preset_lvl}", callback_data=AdmV2Cb(owner_id=owner_id, sec="cards", act="lvl_info", tid=card.id).pack()),
-            InlineKeyboardButton(text="➕ Lvl", callback_data=AdmV2Cb(owner_id=owner_id, sec="cards", act="lvl_inc", tid=card.id, ext=tab, p=page).pack()),
-        )
-        b.row(
-            InlineKeyboardButton(
-                text="📤 Guruhga tashlash",
-                callback_data=AdminCb(owner_id=owner_id, section="cards", action="drop_pick_grp", target_id=card.id, page=page).pack(),
-            ),
-            InlineKeyboardButton(
-                text="🎯 Event",
-                callback_data=AdmV2Cb(owner_id=owner_id, sec="cards", act="evt_go", tid=card.id).pack(),
-            ),
-        )
-    if not card.is_deleted:
+        if can("cards.level"):
+            b.row(
+                InlineKeyboardButton(text="➖ Lvl", callback_data=AdmV2Cb(owner_id=owner_id, sec="cards", act="lvl_dec", tid=card.id, ext=tab, p=page).pack()),
+                InlineKeyboardButton(text=f"⭐ Lvl {preset_lvl}", callback_data=AdmV2Cb(owner_id=owner_id, sec="cards", act="lvl_info", tid=card.id).pack()),
+                InlineKeyboardButton(text="➕ Lvl", callback_data=AdmV2Cb(owner_id=owner_id, sec="cards", act="lvl_inc", tid=card.id, ext=tab, p=page).pack()),
+            )
+        row = []
+        if can("cards.drop"):
+            row.append(
+                InlineKeyboardButton(
+                    text="📤 Guruhga tashlash",
+                    callback_data=AdminCb(owner_id=owner_id, section="cards", action="drop_pick_grp", target_id=card.id, page=page).pack(),
+                )
+            )
+        if can("cards.event"):
+            row.append(InlineKeyboardButton(text="🎯 Event", callback_data=AdmV2Cb(owner_id=owner_id, sec="cards", act="evt_go", tid=card.id).pack()))
+        if row:
+            b.row(*row)
+    if not card.is_deleted and can("cards.give"):
         b.row(
             InlineKeyboardButton(
                 text="🎁 Userga berish",
@@ -523,6 +545,8 @@ def admin_rbac_pick_user_kb(
 def admin_rbac_perms_kb(
     owner_id: int, target_tg_id: int, selected: Set[str], is_super_target: bool
 ) -> InlineKeyboardMarkup:
+    from admin.permissions import SUB_PERMISSIONS
+
     b = InlineKeyboardBuilder()
     b.row(
         InlineKeyboardButton(
@@ -534,7 +558,8 @@ def admin_rbac_perms_kb(
         for i in range(0, len(ADMIN_PERMISSION_SECTIONS), 2):
             row_btns = []
             for key, label in ADMIN_PERMISSION_SECTIONS[i : i + 2]:
-                mark = "✅ " if key in selected else "⬜ "
+                partial = any(p.startswith(key + ".") for p in selected)
+                mark = "✅ " if key in selected else ("◐ " if partial else "⬜ ")
                 row_btns.append(
                     InlineKeyboardButton(
                         text=f"{mark}{label}",
@@ -542,6 +567,7 @@ def admin_rbac_perms_kb(
                     )
                 )
             b.row(*row_btns)
+        b.row(InlineKeyboardButton(text="🔧 FUNKSIYA HUQUQLARI (batafsil)", callback_data=AdmV2Cb(owner_id=owner_id, sec="admins", act="pfun", tid=target_tg_id, ext="").pack()))
     b.row(
         InlineKeyboardButton(
             text="💾 SAQLASH",
@@ -551,6 +577,30 @@ def admin_rbac_perms_kb(
             text="❌ Bekor",
             callback_data=AdmV2Cb(owner_id=owner_id, sec="admins", act="v").pack(),
         ),
+    )
+    return b.as_markup()
+
+
+def admin_rbac_sub_kb(owner_id: int, target_tg_id: int, section: str, selected: Set[str]) -> InlineKeyboardMarkup:
+    """Funksiya huquqlari: avval bo'lim tanlanadi, so'ng uning funksiyalari yoqiladi/o'chiriladi."""
+    from admin.permissions import SUB_PERMISSIONS
+
+    labels = dict(ADMIN_PERMISSION_SECTIONS)
+    b = InlineKeyboardBuilder()
+    if not section:
+        for sec in SUB_PERMISSIONS:
+            full = sec in selected
+            n = sum(1 for k, _ in SUB_PERMISSIONS[sec] if k in selected)
+            state = "hammasi" if full else (f"{n}/{len(SUB_PERMISSIONS[sec])}" if n else "yo‘q")
+            b.row(InlineKeyboardButton(text=f"{labels.get(sec, sec)} — {state}", callback_data=AdmV2Cb(owner_id=owner_id, sec="admins", act="pfun", tid=target_tg_id, ext=sec).pack()))
+    else:
+        parent_full = section in selected
+        for key, label in SUB_PERMISSIONS.get(section, []):
+            on = parent_full or key in selected
+            b.row(InlineKeyboardButton(text=f"{'✅' if on else '⬜'} {label}", callback_data=AdmV2Cb(owner_id=owner_id, sec="admins", act="ptogs", tid=target_tg_id, ext=key).pack()))
+    b.row(
+        InlineKeyboardButton(text="⬅️ Huquqlarga qaytish", callback_data=AdmV2Cb(owner_id=owner_id, sec="admins", act="pback", tid=target_tg_id).pack()),
+        InlineKeyboardButton(text="💾 SAQLASH", callback_data=AdmV2Cb(owner_id=owner_id, sec="admins", act="psave", tid=target_tg_id).pack()),
     )
     return b.as_markup()
 

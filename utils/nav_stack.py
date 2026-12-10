@@ -37,6 +37,8 @@ _SPEC: Dict[str, Tuple[Tuple[int, ...], frozenset, frozenset]] = {
     "srch": ((2,), frozenset({"cat", "inspect", "menu", "results", "random"}), frozenset()),
     "ofr": ((2,), frozenset({"incoming", "mine"}), frozenset()),
     "rnk": ((), frozenset({"*"}), frozenset()),
+    "btl": ((2,), frozenset({"home", "pick", "top"}), frozenset({"tog", "auto", "clear", "reroll"})),
+    "dul": ((2,), frozenset({"pick"}), frozenset({"tog", "auto"})),
     "qst": ((2,), frozenset({"view"}), frozenset({"claim_all"})),
     "str": ((2,), frozenset({"shop"}), frozenset()),
     "gm": ((2,), frozenset({"v", "dice", "flip", "lucky", "slots", "mines", "wheel", "chest", "an", "seq"}), frozenset()),

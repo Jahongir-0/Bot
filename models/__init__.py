@@ -5,6 +5,8 @@ from models.base import Base
 from models.card import Card
 from models.event import Event
 from models.group import Group, GroupDayActivity, GroupMember
+from models.duel import BattleDuel
+from models.stars_spend import StarsSpend
 from models.season_prize import SeasonPrizeCard
 from models.limited_event import EventBroadcast, EventPurchase, LimitedEvent
 from models.market import CardListing, Offer, PendingTransfer
@@ -67,6 +69,8 @@ __all__ = [
     "Group",
     "GroupDayActivity",
     "SeasonPrizeCard",
+    "BattleDuel",
+    "StarsSpend",
     "GroupMember",
     "LimitedEvent",
     "Offer",

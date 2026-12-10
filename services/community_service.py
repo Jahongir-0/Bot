@@ -56,7 +56,9 @@ class CommunityService:
             return False, set()
         if role.is_super_admin:
             return True, all_secs
-        perms = {str(p) for p in (role.permissions or []) if str(p) in all_secs}
+        from admin.permissions import ALL_SUB_KEYS
+
+        perms = {str(p) for p in (role.permissions or []) if str(p) in all_secs or str(p) in ALL_SUB_KEYS}
         return True, perms
 
     @staticmethod

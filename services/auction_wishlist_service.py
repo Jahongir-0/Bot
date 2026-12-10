@@ -89,6 +89,7 @@ class AuctionWishlistService:
         min_step: int = 50,
         seller_user_id: Optional[int] = None,
         user_card_id: Optional[int] = None,
+        official_only: bool = False,
     ) -> Tuple[bool, str, Optional[Auction]]:
         if start_price <= 0 or hours <= 0:
             return False, "Narx va davomiylik musbat bo‘lishi kerak.", None
@@ -160,7 +161,7 @@ class AuctionWishlistService:
 
             from services.hub_service import HubService
 
-            _t = _asyncio.create_task(HubService.mark_new("auction", auc.id))  # kanal e'loni (tranzaksiya tugagach)
+            _t = _asyncio.create_task(HubService.mark_new("auction", auc.id, official_only))  # kanal e'loni (tranzaksiya tugagach)
             _AUC_BG.add(_t)
             _t.add_done_callback(_AUC_BG.discard)
         except Exception:

@@ -9,7 +9,9 @@ import logging
 import random
 from typing import Any, Dict, List, Optional, Tuple
 
-from sqlalchemy import select
+from datetime import timedelta
+
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from models.base import utcnow
@@ -35,6 +37,7 @@ DEFAULT_CFG: Dict[str, Any] = {
     "defense_reward": 15,    # jamoasi himoya qilib yutgan (offlayn) raqibga coin
     "rating_win": 15,
     "rating_loss": 8,
+    "rematch_days": 30,      # bitta raqib bilan qayta jang qilish uchun kutish (kun)
 }
 TEAM_SIZE = 3
 
@@ -56,7 +59,7 @@ class BattleService:
                 if k in stored:
                     cfg[k] = stored[k]
         try:
-            for k in ("daily_limit", "card_daily_uses", "win_reward", "loss_reward", "defense_reward", "type_bonus_pct", "match_range_pct", "rating_win", "rating_loss"):
+            for k in ("daily_limit", "card_daily_uses", "win_reward", "loss_reward", "defense_reward", "type_bonus_pct", "match_range_pct", "rating_win", "rating_loss", "rematch_days"):
                 cfg[k] = max(0, int(cfg[k]))
         except (TypeError, ValueError):
             return dict(DEFAULT_CFG)
@@ -115,27 +118,48 @@ class BattleService:
 
     # ------------------------------------------------------------------ raqib
     @staticmethod
+    def recent_opponents(b: Dict[str, Any], cfg: Dict[str, Any]) -> set:
+        """Yaqinda jang qilingan raqiblar: ular qayta tushmaydi (1 odam bilan faqat 1 marta)."""
+        days = max(1, int(cfg.get("rematch_days", 30)))
+        limit = (utcnow() - timedelta(days=days)).isoformat()
+        out = set()
+        for k, v in (b.get("opps") or {}).items():
+            if str(v) >= limit and str(k).isdigit():
+                out.add(int(k))
+        return out
+
+    @staticmethod
     async def find_opponent(session: AsyncSession, me: User, my_power: int, cfg: Dict[str, Any]):
-        """Kuchi yaqin haqiqiy raqib (jamoasi: eng kuchli 3 karta). Topilmasa None."""
-        lo = my_power * (100 - cfg["match_range_pct"]) / 100
-        hi = my_power * (100 + cfg["match_range_pct"]) / 100
+        """Kuchi eng MOS (online-offlinega qaramasdan) va yaqinda jang qilinmagan raqib. Topilmasa None.
+
+        Barcha jamoasi bor foydalanuvchilar orasidan tasodifiy nomzodlar olinadi, kuchi bo'yicha
+        eng yaqinlari ichidan biri tanlanadi; diapazon bosqichma-bosqich kengayadi.
+        """
+        recent = BattleService.recent_opponents(BattleService.state(me), cfg)
         cand_ids = [
             uid
             for (uid,) in (
                 await session.execute(
-                    select(User.id).where(User.id != me.id, User.is_banned.is_(False), User.total_cards >= TEAM_SIZE).order_by(User.last_activity.desc()).limit(60)
+                    select(User.id)
+                    .where(User.id != me.id, User.is_banned.is_(False), User.total_cards >= TEAM_SIZE)
+                    .order_by(func.random())
+                    .limit(90)
                 )
             ).all()
+            if uid not in recent
         ]
-        random.shuffle(cand_ids)
-        for uid in cand_ids[:25]:
+        scored = []
+        for uid in cand_ids[:45]:
             cards = (await BattleService.user_cards(session, uid))[:TEAM_SIZE]
             if len(cards) < TEAM_SIZE:
                 continue
-            power = sum(p for _uc, _c, p in cards)
-            if lo <= power <= hi:
-                opp = await session.get(User, uid)
-                return opp, cards
+            scored.append((abs(sum(p for _uc, _c, p in cards) - my_power), uid, cards))
+        for rng in (cfg["match_range_pct"], int(cfg["match_range_pct"] * 1.6), 100):
+            ok = [s for s in scored if s[0] <= my_power * rng / 100]
+            if ok:
+                ok.sort(key=lambda s: s[0])
+                _d, uid, cards = random.choice(ok[:3])
+                return await session.get(User, uid), cards
         return None
 
     @staticmethod
@@ -233,6 +257,11 @@ class BattleService:
                 session, opp.id, defender_reward, "battle_reward", "Jang himoyasi (g‘alaba)", meta={"defense": True, "attacker": me.display_name}
             )
         b["fights"] += 1
+        if opp is not None:  # shu raqib bilan keyingi kunlarda qayta jang qilinmaydi
+            opps = dict(b.get("opps") or {})
+            opps[str(opp.id)] = utcnow().isoformat()
+            keep = (utcnow() - timedelta(days=max(1, int(cfg.get("rematch_days", 30))))).isoformat()
+            b["opps"] = {k: v for k, v in opps.items() if str(v) >= keep}
         for uc, c, _p in team:
             b["uses"][str(c.id)] = int(b["uses"].get(str(c.id), 0)) + 1
         if won:
