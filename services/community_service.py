@@ -124,10 +124,12 @@ class CommunityService:
     # Forced Subscription Channels
     # ------------------------------------------------------------------
     @staticmethod
-    async def list_channels(session: AsyncSession, active_only: bool = False) -> List[ForcedChannel]:
+    async def list_channels(session: AsyncSession, active_only: bool = False, purpose: Optional[str] = None) -> List[ForcedChannel]:
         stmt = select(ForcedChannel).order_by(ForcedChannel.id.asc())
         if active_only:
             stmt = stmt.where(ForcedChannel.is_active.is_(True))
+        if purpose:
+            stmt = stmt.where(ForcedChannel.purpose == purpose)
         return list((await session.execute(stmt)).scalars().all())
 
     @staticmethod
@@ -142,6 +144,9 @@ class CommunityService:
         channel_type: str = "telegram",
         sub_mode: str = "vip",
         expires_at: Optional[datetime] = None,
+        purpose: str = "forced",
+        bonus_coins: int = 0,
+        link_kind: Optional[str] = None,
     ) -> ForcedChannel:
         ch = (await session.execute(select(ForcedChannel).where(ForcedChannel.chat_id == chat_id))).scalar_one_or_none()
         if ch is None:
@@ -156,6 +161,9 @@ class CommunityService:
                 is_active=True,
                 target_subscribers=target_subscribers,
                 added_by_tg_id=added_by_tg_id,
+                purpose=purpose,
+                bonus_coins=max(0, int(bonus_coins)),
+                link_kind=link_kind,
             )
             session.add(ch)
         else:
@@ -167,6 +175,9 @@ class CommunityService:
             ch.expires_at = expires_at
             ch.is_active = True
             ch.target_subscribers = target_subscribers
+            ch.purpose = purpose
+            ch.bonus_coins = max(0, int(bonus_coins))
+            ch.link_kind = link_kind
         await session.flush()
         return ch
 
@@ -221,7 +232,7 @@ class CommunityService:
         if user is not None and await CommunityService.has_vip_benefit(session, user, "bypass_forced_sub"):
             return True, []
 
-        channels = await CommunityService.list_channels(session, active_only=True)
+        channels = await CommunityService.list_channels(session, active_only=True, purpose="forced")
         if not channels:
             return True, []
 

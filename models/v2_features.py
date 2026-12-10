@@ -66,6 +66,10 @@ class ForcedChannel(Base, TimestampMixin):
     target_subscribers: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
     current_subscribers: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     added_by_tg_id: Mapped[Optional[int]] = mapped_column(BigInteger, nullable=True)
+    # forced = majburiy obuna (kirish sharti); bonus = ixtiyoriy, obuna bo'lgan bir marta coin oladi
+    purpose: Mapped[str] = mapped_column(String(12), nullable=False, default="forced", index=True)
+    bonus_coins: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    link_kind: Mapped[Optional[str]] = mapped_column(String(16), nullable=True)  # instagram|youtube|tiktok|other
 
 
 class Quiz(Base, TimestampMixin):

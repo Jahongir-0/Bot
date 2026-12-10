@@ -5,6 +5,7 @@ from models.base import Base
 from models.card import Card
 from models.event import Event
 from models.group import Group, GroupDayActivity, GroupMember
+from models.bonus_sub import BonusSubClaim
 from models.duel import BattleDuel
 from models.stars_spend import StarsSpend
 from models.season_prize import SeasonPrizeCard
@@ -70,6 +71,7 @@ __all__ = [
     "GroupDayActivity",
     "SeasonPrizeCard",
     "BattleDuel",
+    "BonusSubClaim",
     "StarsSpend",
     "GroupMember",
     "LimitedEvent",

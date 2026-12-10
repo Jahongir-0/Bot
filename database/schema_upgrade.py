@@ -108,6 +108,9 @@ def _col_defs(dialect: str):
             ("channel_type", "VARCHAR(24) NOT NULL DEFAULT 'telegram'"),
             ("sub_mode", "VARCHAR(24) NOT NULL DEFAULT 'vip'"),
             ("expires_at", dt),
+            ("purpose", "VARCHAR(12) NOT NULL DEFAULT 'forced'"),
+            ("bonus_coins", "INTEGER NOT NULL DEFAULT 0"),
+            ("link_kind", "VARCHAR(16)"),
         ],
         "quizzes": [
             ("target_scope", "VARCHAR(24) NOT NULL DEFAULT 'all'"),

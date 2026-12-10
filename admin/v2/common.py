@@ -29,6 +29,7 @@ class AdminV2States(StatesGroup):
     waiting_channel_title = State()
     waiting_channel_days = State()
     waiting_channel_subs = State()
+    waiting_channel_bonus = State()
 
     # Ranks
     waiting_rank_field = State()

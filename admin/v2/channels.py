@@ -39,7 +39,11 @@ async def _render_channels_menu(target, owner_id: int) -> None:
                 if n is not None:
                     live[ch.id] = n
         await session.commit()
-    lines = ["📢 <b>MAJBURIY OBUNA KANALLARI / GURUHLAR / LINKLAR</b>\n"]
+    from services.bonus_sub_service import BonusSubService
+
+    async with get_session() as _s2:
+        claim_counts = await BonusSubService.claim_counts(_s2)
+    lines = ["📢 <b>OBUNA: MAJBURIY va BONUS kanallar / guruhlar / linklar</b>\n🔒 majburiy · 🎁 bonus (coin beradi)\n"]
     b = InlineKeyboardBuilder()
     b.row(InlineKeyboardButton(text="➕ Kanal / Guruh / Link qo‘shish", callback_data=AdmV2Cb(owner_id=owner_id, sec="channels", act="add").pack()))
     mode_lbl = {"daily": "📅 Kunlik", "subscribers": "👥 Obunachi", "vip": "💎 VIP"}
@@ -52,15 +56,63 @@ async def _render_channels_menu(target, owner_id: int) -> None:
             lim += f" ({min(100, now_n * 100 // max(1, ch.target_subscribers))}%)"
         lim = now_txt + lim
         exp = f" · {fmt_tashkent(ch.expires_at, '%d.%m %H:%M')} gacha" if ch.expires_at else ""
-        lines.append(f"{st} <b>{esc(ch.title)}</b> [{mode_lbl.get(ch.sub_mode, ch.sub_mode)}]{lim}{exp}")
+        tag = f"🎁 +{ch.bonus_coins}🪙 · olgan: {claim_counts.get(ch.id, 0)}" if ch.purpose == "bonus" else "🔒"
+        lines.append(f"{st} {tag} <b>{esc(ch.title)}</b> [{mode_lbl.get(ch.sub_mode, ch.sub_mode)}]{lim}{exp}")
         b.row(
-            InlineKeyboardButton(text=f"{st} {ch.title[:24]}", callback_data=AdmV2Cb(owner_id=owner_id, sec="channels", act="tog", tid=ch.id).pack()),
+            InlineKeyboardButton(text=f"{st} {'🎁' if ch.purpose == 'bonus' else '🔒'} {ch.title[:22]}", callback_data=AdmV2Cb(owner_id=owner_id, sec="channels", act="tog", tid=ch.id).pack()),
             InlineKeyboardButton(text="🗑", callback_data=AdmV2Cb(owner_id=owner_id, sec="channels", act="del", tid=ch.id).pack()),
         )
     if not channels:
         lines.append("📭 Majburiy obunalar yo‘q.")
     b.row(_back_home_btn(owner_id, "channels"))
     await edit_or_answer(target, "\n".join(lines), reply_markup=b.as_markup())
+
+
+def _link_kind(url: str) -> str:
+    low = (url or "").lower()
+    if "instagram.com" in low:
+        return "instagram"
+    if "youtube.com" in low or "youtu.be" in low:
+        return "youtube"
+    if "tiktok.com" in low:
+        return "tiktok"
+    return "other"
+
+
+def _eff_type(data: dict) -> str:
+    """Zayafkali (so'rov bilan qo'shiladigan) Telegram kanal alohida tur sifatida saqlanadi."""
+    t = data.get("ch_type", "telegram")
+    if data.get("ch_jr") and t in ("telegram", "group"):
+        return "join_request"
+    return t
+
+
+def _extra(data: dict) -> dict:
+    return {
+        "channel_type": _eff_type(data),
+        "purpose": data.get("ch_purpose", "forced"),
+        "bonus_coins": int(data.get("ch_bonus", 0) or 0),
+        "link_kind": _link_kind(data.get("ch_link") or "") if data.get("ch_type") == "external" else None,
+    }
+
+
+def _purpose_kb(owner_id: int, data: dict) -> InlineKeyboardMarkup:
+    b = InlineKeyboardBuilder()
+    b.row(InlineKeyboardButton(text="🔒 MAJBURIY obuna (kirish sharti)", callback_data=AdmV2Cb(owner_id=owner_id, sec="channels", act="purp", ext="forced").pack()))
+    b.row(InlineKeyboardButton(text="🎁 BONUS obuna (obuna bo‘lgan coin oladi)", callback_data=AdmV2Cb(owner_id=owner_id, sec="channels", act="purp", ext="bonus").pack()))
+    if data.get("ch_type") in ("telegram", "group"):
+        on = bool(data.get("ch_jr"))
+        b.row(InlineKeyboardButton(text=("📨 Zayafkali kanal: ✅ HA" if on else "📨 Zayafkali (so‘rov bilan) kanal: ⬜ yo‘q"), callback_data=AdmV2Cb(owner_id=owner_id, sec="channels", act="jr").pack()))
+    b.row(InlineKeyboardButton(text="❌ Bekor", callback_data=AdmV2Cb(owner_id=owner_id, sec="channels", act="v").pack()))
+    return b.as_markup()
+
+
+_PURPOSE_TEXT = (
+    "Bu kanal/guruh/havola qaysi turda qo‘shiladi?\n\n"
+    "🔒 <b>Majburiy obuna</b> — foydalanuvchi obuna bo‘lmaguncha botdan foydalana olmaydi.\n"
+    "🎁 <b>Bonus obuna</b> — ixtiyoriy: obuna bo‘lgan foydalanuvchi <b>bir marta</b> coin oladi (Vazifalar → Bonus obunalar).\n\n"
+    "<i>Instagram/YouTube kabi tashqi havolalar bonus turida 20 soniya kutish bilan ishlaydi (Telegram ularni tekshira olmaydi).</i>"
+)
 
 
 def _channel_mode_kb(owner_id: int) -> InlineKeyboardMarkup:
@@ -92,6 +144,41 @@ async def cb_v2_channels(callback: CallbackQuery, callback_data: AdmV2Cb, state:
             "<i>Telegram kanallar uchun bot o‘sha kanalda admin bo‘lishi kerak.</i>",
             reply_markup=_cancel_kb(owner_id, "channels", "v"),
         )
+        return
+
+    if act == "jr":
+        data = await state.get_data()
+        await state.update_data(ch_jr=not bool(data.get("ch_jr")))
+        await edit_or_answer(callback, _PURPOSE_TEXT, reply_markup=_purpose_kb(owner_id, await state.get_data()))
+        return
+
+    if act == "purp":
+        purpose = callback_data.ext or "forced"
+        await state.update_data(ch_purpose=purpose)
+        if purpose == "bonus":
+            await state.set_state(AdminV2States.waiting_channel_bonus)
+            b = InlineKeyboardBuilder()
+            for amt in (50, 100, 150, 250, 500):
+                b.add(InlineKeyboardButton(text=f"{amt} 🪙", callback_data=AdmV2Cb(owner_id=owner_id, sec="channels", act="bcoin", tid=amt).pack()))
+            b.adjust(3)
+            b.row(InlineKeyboardButton(text="❌ Bekor", callback_data=AdmV2Cb(owner_id=owner_id, sec="channels", act="v").pack()))
+            await edit_or_answer(
+                callback,
+                "🎁 <b>Obuna bo‘lgan foydalanuvchiga necha coin berilsin?</b>\n"
+                "Tugmadan tanlang yoki son yozing (1 – 5 000).\n\n"
+                "<i>Maslahat: 50–150 coin — iqtisodiyotga zarar yetkazmaydigan, lekin foydalanuvchini xursand qiladigan miqdor. "
+                "Har bir kanal uchun coin faqat 1 marta beriladi, kunlik umumiy chegara ham bor.</i>",
+                reply_markup=b.as_markup(),
+            )
+            return
+        await state.update_data(ch_bonus=0)
+        await edit_or_answer(callback, "Endi obuna rejimini tanlang:", reply_markup=_channel_mode_kb(owner_id))
+        return
+
+    if act == "bcoin":
+        await state.update_data(ch_bonus=max(1, min(5000, callback_data.tid)))
+        await state.set_state(None)
+        await edit_or_answer(callback, f"🎁 Bonus: <b>{max(1, min(5000, callback_data.tid))} 🪙</b>\n\nEndi obuna rejimini tanlang (muddat / obunachi soni / doimiy):", reply_markup=_channel_mode_kb(owner_id))
         return
 
     if act == "mode":
@@ -127,7 +214,7 @@ async def cb_v2_channels(callback: CallbackQuery, callback_data: AdmV2Cb, state:
                 username=data.get("ch_uname"),
                 invite_link=data.get("ch_link"),
                 added_by_tg_id=owner_id,
-                channel_type=data.get("ch_type", "telegram"),
+                **_extra(data),
                 sub_mode="vip",
             )
             await session.commit()
@@ -147,7 +234,7 @@ async def cb_v2_channels(callback: CallbackQuery, callback_data: AdmV2Cb, state:
                 username=data.get("ch_uname"),
                 invite_link=data.get("ch_link"),
                 added_by_tg_id=owner_id,
-                channel_type=data.get("ch_type", "telegram"),
+                **_extra(data),
                 sub_mode="daily",
                 expires_at=exp,
             )
@@ -168,7 +255,7 @@ async def cb_v2_channels(callback: CallbackQuery, callback_data: AdmV2Cb, state:
                 invite_link=data.get("ch_link"),
                 added_by_tg_id=owner_id,
                 target_subscribers=max(1, callback_data.tid),
-                channel_type=data.get("ch_type", "telegram"),
+                **_extra(data),
                 sub_mode="subscribers",
             )
             await session.commit()
@@ -202,8 +289,8 @@ async def fsm_v2_channel_link(message: Message, state: FSMContext) -> None:
         await state.update_data(ch_id=f_chat.id, ch_title=f_chat.title or "Kanal", ch_uname=uname, ch_link=link, ch_type=ch_type)
         await state.set_state(None)
         await message.answer(
-            f"✅ Topildi: <b>{esc(f_chat.title or 'Kanal')}</b> (<code>{f_chat.id}</code>)\n\nEndi obuna rejimini tanlang:",
-            reply_markup=_channel_mode_kb(message.from_user.id),
+            f"✅ Topildi: <b>{esc(f_chat.title or 'Kanal')}</b> (<code>{f_chat.id}</code>)\n\n{_PURPOSE_TEXT}",
+            reply_markup=_purpose_kb(message.from_user.id, await state.get_data()),
         )
         return
 
@@ -250,8 +337,8 @@ async def fsm_v2_channel_link(message: Message, state: FSMContext) -> None:
         await state.update_data(ch_id=chat.id, ch_title=chat.title or str(chat.id), ch_uname=uname, ch_link=link, ch_type=ch_type)
         await state.set_state(None)
         await message.answer(
-            f"✅ <b>{esc(chat.title or str(chat.id))}</b> aniqlandi!\n\nEndi obuna rejimini tanlang:",
-            reply_markup=_channel_mode_kb(message.from_user.id),
+            f"✅ <b>{esc(chat.title or str(chat.id))}</b> aniqlandi!\n\n{_PURPOSE_TEXT}",
+            reply_markup=_purpose_kb(message.from_user.id, await state.get_data()),
         )
     except Exception as exc:
         await message.answer(
@@ -268,7 +355,7 @@ async def fsm_v2_channel_title(message: Message, state: FSMContext) -> None:
     title = (message.text or "Link").strip()[:200]
     await state.update_data(ch_title=title)
     await state.set_state(None)
-    await message.answer(f"🏷 Nomi: <b>{esc(title)}</b>\n\nEndi rejimni tanlang:", reply_markup=_channel_mode_kb(message.from_user.id))
+    await message.answer(f"🏷 Nomi: <b>{esc(title)}</b>\n\n{_PURPOSE_TEXT}", reply_markup=_purpose_kb(message.from_user.id, await state.get_data()))
 
 
 @router.message(AdminV2States.waiting_channel_days, NotCommandFilter())
@@ -290,7 +377,7 @@ async def fsm_v2_channel_days(message: Message, state: FSMContext) -> None:
             username=data.get("ch_uname"),
             invite_link=data.get("ch_link"),
             added_by_tg_id=message.from_user.id,
-            channel_type=data.get("ch_type", "telegram"),
+            **_extra(data),
             sub_mode="daily",
             expires_at=utcnow() + timedelta(days=days),
         )
@@ -319,9 +406,23 @@ async def fsm_v2_channel_subs(message: Message, state: FSMContext) -> None:
             invite_link=data.get("ch_link"),
             added_by_tg_id=message.from_user.id,
             target_subscribers=subs,
-            channel_type=data.get("ch_type", "telegram"),
+            **_extra(data),
             sub_mode="subscribers",
         )
         await session.commit()
     await message.answer(f"✅ Kanal <b>{subs:,}</b> obunachigacha qo‘shildi!")
     await _render_channels_menu(message, message.from_user.id)
+
+
+@router.message(AdminV2States.waiting_channel_bonus, NotCommandFilter())
+async def fsm_v2_channel_bonus(message: Message, state: FSMContext) -> None:
+    data = await state.get_data()
+    if data.get("owner_tg_id") != message.from_user.id:
+        return
+    raw = (message.text or "").strip().replace(",", "").replace(" ", "")
+    if not raw.isdigit() or not (1 <= int(raw) <= 5000):
+        await message.answer("⚠️ 1 dan 5000 gacha son yozing.")
+        return
+    await state.update_data(ch_bonus=int(raw))
+    await state.set_state(None)
+    await message.answer(f"🎁 Bonus: <b>{int(raw)} 🪙</b>\n\nEndi obuna rejimini tanlang (muddat / obunachi soni / doimiy):", reply_markup=_channel_mode_kb(message.from_user.id))

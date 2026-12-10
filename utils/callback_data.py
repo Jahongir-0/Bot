@@ -74,6 +74,12 @@ class QuestCb(CallbackData, prefix="qst"):
     action: str
 
 
+class BonusSubCb(CallbackData, prefix="bsb"):
+    owner_id: int
+    act: str  # det | claim
+    c: int = 0  # ForcedChannel.id
+
+
 class StarsCb(CallbackData, prefix="str"):
     owner_id: int
     action: str
