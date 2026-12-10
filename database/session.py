@@ -71,13 +71,21 @@ async def get_session() -> AsyncGenerator[AsyncSession, None]:
 async def init_db(target_engine: Optional[AsyncEngine] = None, auto_schema_upgrade: Optional[bool] = None) -> None:
     import models  # noqa: F401 - ensures all ORM models are registered on Base.metadata
 
-    from database.schema_upgrade import upgrade_schema_sync
+    from database.schema_upgrade import ensure_model_columns_sync, upgrade_schema_sync
 
     eng = target_engine or engine
     if auto_schema_upgrade is None:
         auto_schema_upgrade = get_settings().auto_schema_upgrade
     async with eng.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
+        # Yangi funksiya qo'shilganda modelda paydo bo'lgan, lekin bazada yo'q ustunlarni har doim tiklaydi
+        # (alembic ishlamagan yoki 'stamp' qilingan bo'lsa ham).
+        try:
+            await conn.run_sync(ensure_model_columns_sync)
+        except Exception:  # pragma: no cover
+            import logging
+
+            logging.getLogger(__name__).exception("ensure_model_columns_sync bajarilmadi")
         if auto_schema_upgrade:
             # Eski bazaga yangi ustun/jadval/indekslarni avtomatik qo'shadi (idempotent).
             await conn.run_sync(upgrade_schema_sync)

@@ -145,6 +145,98 @@ _DEFAULT_DROPS = {
 }
 
 
+def _literal_default(value, dialect: str):
+    """Python-darajadagi oddiy default qiymatni SQL literal ko'rinishiga o'tkazadi (topilmasa None)."""
+    if isinstance(value, bool):
+        if dialect == "postgresql":
+            return "TRUE" if value else "FALSE"
+        return "1" if value else "0"
+    if isinstance(value, (int, float)):
+        return str(value)
+    if isinstance(value, str):
+        return "'" + value.replace("'", "''") + "'"
+    return None
+
+
+def ensure_model_columns_sync(conn: Connection) -> list:
+    """ORM modellarida bor, lekin bazada yo'q ustunlarni avtomatik qo'shadi (idempotent, hech narsani o'chirmaydi).
+
+    Alembic/AUTO_SCHEMA_UPGRADE holatidan qat'i nazar har ishga tushganda ishlaydi, shuning uchun
+    'column ... does not exist' kabi xatolar qaytib chiqmaydi.
+    """
+    import models  # noqa: F401
+    from database.session import Base
+
+    dialect = conn.dialect.name
+    preparer = conn.dialect.identifier_preparer
+    insp = inspect(conn)
+    added: list = []
+
+    for table in Base.metadata.sorted_tables:
+        if not insp.has_table(table.name):
+            continue
+        existing = {c["name"] for c in insp.get_columns(table.name)}
+        for col in table.columns:
+            if col.name in existing or col.primary_key:
+                continue
+            try:
+                col_type = col.type.compile(dialect=conn.dialect)
+            except Exception as exc:  # pragma: no cover
+                logger.warning("Ustun turi aniqlanmadi %s.%s: %s", table.name, col.name, exc)
+                continue
+
+            default_sql = None
+            nullable = bool(col.nullable)
+            if col.server_default is not None and getattr(col.server_default, "arg", None) is not None:
+                arg = col.server_default.arg
+                default_sql = str(arg) if not isinstance(arg, str) else "'" + arg.replace("'", "''") + "'"
+            elif col.default is not None and getattr(col.default, "is_scalar", False):
+                default_sql = _literal_default(col.default.arg, dialect)
+            elif col.default is not None and getattr(col.default, "is_callable", False):
+                # default=dict / default=list kabi holatlar (JSON ustunlar)
+                try:
+                    produced = col.default.arg(None)
+                except Exception:
+                    produced = None
+                if isinstance(produced, dict):
+                    default_sql = "'{}'"
+                elif isinstance(produced, list):
+                    default_sql = "'[]'"
+
+            if not nullable and default_sql is None:
+                # Eski qatorlar uchun default topilmadi — NOT NULL qo'ymaymiz, aks holda ALTER yiqiladi.
+                nullable = True
+
+            ddl = f"{col_type}"
+            if default_sql is not None:
+                ddl += f" DEFAULT {default_sql}"
+            if not nullable:
+                ddl += " NOT NULL"
+            if_not = "IF NOT EXISTS " if dialect == "postgresql" else ""
+            stmt = (
+                f"ALTER TABLE {preparer.quote(table.name)} "
+                f"ADD COLUMN {if_not}{preparer.quote(col.name)} {ddl}"
+            )
+            try:
+                with conn.begin_nested():
+                    conn.execute(text(stmt))
+                added.append(f"{table.name}.{col.name}")
+                logger.warning("Schema repair: %s.%s ustuni qo'shildi", table.name, col.name)
+            except Exception as exc:
+                logger.error("Schema repair xatosi (%s): %s", stmt, exc)
+
+    if added:
+        for stmt in (
+            "CREATE INDEX IF NOT EXISTS ix_forced_channels_purpose ON forced_channels (purpose)",
+        ):
+            try:
+                with conn.begin_nested():
+                    conn.execute(text(stmt))
+            except Exception as exc:  # pragma: no cover
+                logger.debug("Index o'tkazib yuborildi (%s): %s", stmt, exc)
+    return added
+
+
 def upgrade_schema_sync(conn: Connection) -> None:
     import models  # noqa: F401
     from database.session import Base
