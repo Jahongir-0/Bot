@@ -58,8 +58,10 @@ async def main() -> None:
     lock_manager = await init_lock_manager(settings.redis_url)
     bot = create_bot(settings)
     from services.hub_service import HubService
+    from services.channel_quiz_service import ChannelQuizService
 
     HubService.bind_bot(bot)
+    await ChannelQuizService.resume_all()
     dp = create_dispatcher(lock_manager)
 
     await _set_bot_commands(bot)

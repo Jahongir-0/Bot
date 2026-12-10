@@ -13,6 +13,7 @@ from aiogram.types import Message
 
 from database.session import get_session
 from models.user import User
+from services.channel_quiz_service import ChannelQuizService
 from services.hub_service import HubService
 from services.user_service import UserService
 from utils.formatting import esc, fmt_coins
@@ -42,7 +43,39 @@ async def on_comment(message: Message, db_user: User) -> None:
     if org is None:
         raise SkipHandler()
     key = f"{org[0]}:{org[1]}"
-    guess = _norm(message.text or "")
+    guess = message.text or ""
+    result = await ChannelQuizService.handle_comment(key, guess, db_user)
+    if result is not None:
+        if result.get("correct"):
+            reward = int(result["reward"])
+            await message.reply(
+                f"✅ To‘g‘ri topdingiz, +{reward} coin berildi"
+            )
+            try:
+                text = (
+                    f"{result['post_text']}\n\n"
+                    f"✅ <b>Yakunlandi!</b> G‘olib: <b>{esc(db_user.display_name)}</b> · "
+                    f"javob: <b>{esc(result['answer'])}</b>"
+                )
+                for post in result["posts"]:
+                    if result.get("photo"):
+                        await message.bot.edit_message_caption(
+                            chat_id=int(post["chat"]),
+                            message_id=int(post["msg"]),
+                            caption=text[:1020],
+                        )
+                    else:
+                        await message.bot.edit_message_text(
+                            chat_id=int(post["chat"]),
+                            message_id=int(post["msg"]),
+                            text=text[:4000],
+                        )
+            except Exception as exc:
+                logger.debug("Kanal viktorina posti yangilanmadi: %s", exc)
+        return
+
+    # Eski bitta-savollik cfg["quizzes"] mantig'i uchun orqaga moslik.
+    guess = _norm(guess)
     async with get_session() as session:
         cfg = await HubService.get_config(session)
         quiz = cfg["quizzes"].get(key)

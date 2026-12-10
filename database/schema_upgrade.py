@@ -225,15 +225,13 @@ def ensure_model_columns_sync(conn: Connection) -> list:
             except Exception as exc:
                 logger.error("Schema repair xatosi (%s): %s", stmt, exc)
 
-    if added:
-        for stmt in (
-            "CREATE INDEX IF NOT EXISTS ix_forced_channels_purpose ON forced_channels (purpose)",
-        ):
-            try:
-                with conn.begin_nested():
-                    conn.execute(text(stmt))
-            except Exception as exc:  # pragma: no cover
-                logger.debug("Index o'tkazib yuborildi (%s): %s", stmt, exc)
+    if insp.has_table("forced_channels"):
+        stmt = "CREATE INDEX IF NOT EXISTS ix_forced_channels_purpose ON forced_channels (purpose)"
+        try:
+            with conn.begin_nested():
+                conn.execute(text(stmt))
+        except Exception as exc:  # pragma: no cover
+            logger.warning("forced_channels.purpose indeksi yaratilmadi (%s): %s", stmt, exc)
     return added
 
 

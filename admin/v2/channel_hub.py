@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import logging
 import re
+import html as html_stdlib
 from datetime import timedelta
 from typing import Any, List, Optional
 
@@ -18,6 +19,7 @@ from admin.v2.common import _deny_if_no_perm
 from database.session import get_session
 from models.base import utcnow
 from services.card_level_service import CardLevelService
+from services.channel_quiz_service import ChannelQuizService, parse_answers
 from services.gameplay_service import GameplayService
 from services.hub_service import HubService
 from utils.callback_data import AdmV2Cb, NavCb
@@ -37,8 +39,11 @@ class HubStates(StatesGroup):
     add_chat = State()
     post_content = State()
     post_buttons = State()
-    quiz_question = State()
-    quiz_answers = State()
+    quiz_reward = State()
+    quiz_collect_question = State()
+    quiz_collect_answers = State()
+    quiz_edit_text = State()
+    quiz_edit_answers = State()
     poll_question = State()
     poll_options = State()
     poll_hours = State()
@@ -465,6 +470,55 @@ async def cb_hub_post_send(callback: CallbackQuery, callback_data: AdmV2Cb, stat
 
 
 # ====================================================================== kanal viktorinasi
+def _quiz_review_text(questions: list) -> str:
+    lines = ["🧠 <b>KANAL VIKTORINASI — TASDIQLASH</b>", "━━━━━━━━━━━━━━━"]
+    for idx, question in enumerate(questions, 1):
+        raw = str(question.get("text") or "")
+        plain = html_stdlib.unescape(re.sub(r"<[^>]+>", "", raw)).replace("\n", " ").strip()
+        lines.append(f"\n<b>{idx}. {esc(plain[:160])}</b>")
+        lines.append(f"   Javoblar: <code>{esc(', '.join(question.get('answers', []))[:250])}</code>")
+    return "\n".join(lines)
+
+
+async def _show_quiz_review(target, state: FSMContext, owner_id: int) -> None:
+    data = await state.get_data()
+    questions = list(data.get("quiz_questions") or [])
+    if not questions:
+        await edit_or_answer(target, "⚠️ Kamida bitta savol kerak.", reply_markup=_cancel_kb(owner_id))
+        return
+    b = InlineKeyboardBuilder()
+    for idx in range(len(questions)):
+        b.add(
+            InlineKeyboardButton(
+                text=f"✏️ {idx + 1}",
+                callback_data=_cb(owner_id, "quiz_edit", tid=idx),
+            )
+        )
+    b.adjust(5)
+    b.row(
+        InlineKeyboardButton(text="➕ Savol qo‘shish", callback_data=_cb(owner_id, "quiz_add")),
+        InlineKeyboardButton(text="✅ Tasdiqlash va boshlash", callback_data=_cb(owner_id, "quiz_confirm")),
+    )
+    b.row(InlineKeyboardButton(text="❌ Bekor qilish", callback_data=_cb(owner_id, "v")))
+    await edit_or_answer(target, _quiz_review_text(questions), reply_markup=b.as_markup())
+
+
+async def _show_quiz_question_actions(target, state: FSMContext, owner_id: int) -> None:
+    data = await state.get_data()
+    questions = list(data.get("quiz_questions") or [])
+    b = InlineKeyboardBuilder()
+    if len(questions) < 20:
+        b.row(InlineKeyboardButton(text="➕ Savol qo‘shish", callback_data=_cb(owner_id, "quiz_add")))
+    b.row(InlineKeyboardButton(text="✅ Tugatish", callback_data=_cb(owner_id, "quiz_finish")))
+    b.row(InlineKeyboardButton(text="❌ Bekor qilish", callback_data=_cb(owner_id, "v")))
+    await edit_or_answer(
+        target,
+        f"✅ Savol #{len(questions)} saqlandi!\n"
+        f"{'Maksimum 20 savol.' if len(questions) >= 20 else 'Yana savol qo‘shasizmi?'}",
+        reply_markup=b.as_markup(),
+    )
+
+
 @router.callback_query(AdmV2Cb.filter((F.sec == SEC) & (F.act == "quiz")))
 async def cb_hub_quiz(callback: CallbackQuery, state: FSMContext, admin_perms: set | None = None) -> None:
     if await _deny_if_no_perm(callback, admin_perms, PERM):
@@ -474,18 +528,47 @@ async def cb_hub_quiz(callback: CallbackQuery, state: FSMContext, admin_perms: s
     if not cfg["channels"]:
         await callback.answer("Avval kanal qo‘shing.", show_alert=True)
         return
-    await state.set_state(HubStates.quiz_question)
-    await state.update_data(owner_tg_id=callback.from_user.id)
+    running = await ChannelQuizService.get_running()
+    if running is not None:
+        b = InlineKeyboardBuilder()
+        b.row(InlineKeyboardButton(text="⛔ To‘xtatish", callback_data=_cb(callback.from_user.id, "quiz_stop")))
+        b.row(InlineKeyboardButton(text="⬅️ Orqaga", callback_data=_cb(callback.from_user.id, "v")))
+        await edit_or_answer(
+            callback,
+            "⛔ <b>Boshqa viktorina hali running holatida.</b>\nYangi viktorina boshlash uchun avval uni to‘xtating.",
+            reply_markup=b.as_markup(),
+        )
+        return
+    await state.set_state(HubStates.quiz_reward)
+    await state.update_data(owner_tg_id=callback.from_user.id, quiz_questions=[], quiz_reward=0)
     await edit_or_answer(
         callback,
-        "🧠 <b>KANAL VIKTORINASI</b>\n\nSavolni yozing (rasm bilan ham bo‘ladi). Masalan: «Bu qaysi animening bosh qahramoni?»\n"
-        "Kanal postining <b>izohida</b> birinchi to‘g‘ri javob bergan yutadi.\n<i>Muhim: kanalga izoh (muhokama) guruhi ulangan bo‘lishi va bot shu guruhda bo‘lishi kerak.</i>\n<i>Bekor: /cancel</i>",
+        "🧠 <b>KANAL VIKTORINASI</b>\n\n"
+        "Har bir to‘g‘ri javob uchun necha coin berilsin?\n"
+        "<i>Musbat butun son, 1..10_000_000.</i>\n<i>Bekor: /cancel</i>",
         reply_markup=_cancel_kb(callback.from_user.id),
     )
 
 
-@router.message(HubStates.quiz_question, NotCommandFilter())
-async def fsm_hub_quiz_q(message: Message, state: FSMContext) -> None:
+@router.message(HubStates.quiz_reward, NotCommandFilter())
+async def fsm_hub_quiz_reward(message: Message, state: FSMContext) -> None:
+    data = await state.get_data()
+    if data.get("owner_tg_id") != message.from_user.id:
+        return
+    raw = (message.text or "").strip().replace(",", "").replace(" ", "")
+    if not raw.isdigit() or not (1 <= int(raw) <= 10_000_000):
+        await message.answer("⚠️ Musbat butun son kiriting: 1..10_000_000.")
+        return
+    await state.update_data(quiz_reward=int(raw))
+    await state.set_state(HubStates.quiz_collect_question)
+    await message.answer(
+        "❓ <b>Savolni yozing</b> (matn yoki rasm + caption):",
+        reply_markup=_cancel_kb(message.from_user.id),
+    )
+
+
+@router.message(HubStates.quiz_collect_question, NotCommandFilter())
+async def fsm_hub_quiz_question(message: Message, state: FSMContext) -> None:
     data = await state.get_data()
     if data.get("owner_tg_id") != message.from_user.id:
         return
@@ -494,53 +577,198 @@ async def fsm_hub_quiz_q(message: Message, state: FSMContext) -> None:
     if not text:
         await message.answer("⚠️ Savol matnini yozing.")
         return
-    await state.update_data(quiz_text=text, quiz_photo=photo)
-    await state.set_state(HubStates.quiz_answers)
+    await state.update_data(quiz_current_text=text, quiz_current_photo=photo)
+    await state.set_state(HubStates.quiz_collect_answers)
     await message.answer(
-        "✅ To‘g‘ri javob(lar)ni yozing. Bir nechta variant bo‘lsa vergul bilan: <code>Naruto, Naruto Uzumaki</code>\n<i>Katta-kichik harf farqi yo‘q.</i>",
+        "🔤 <b>To‘g‘ri javob(lar)ni yozing.</b>\n"
+        "Vergul, nuqta-vergul yoki yangi qator bilan ajrating:\n"
+        "<code>Naruto, Naruto Uzumaki</code>",
         reply_markup=_cancel_kb(message.from_user.id),
     )
 
 
-def _norm(t: str) -> str:
-    return re.sub(r"[^\w\s]", "", (t or "").lower(), flags=re.UNICODE).strip()
-
-
-@router.message(HubStates.quiz_answers, NotCommandFilter())
-async def fsm_hub_quiz_a(message: Message, state: FSMContext) -> None:
+@router.message(HubStates.quiz_collect_answers, NotCommandFilter())
+async def fsm_hub_quiz_answers(message: Message, state: FSMContext) -> None:
     data = await state.get_data()
     if data.get("owner_tg_id") != message.from_user.id:
         return
-    answers = [_norm(a) for a in (message.text or "").split(",") if _norm(a)]
+    answers = parse_answers(message.text or "")
     if not answers:
         await message.answer("⚠️ Kamida bitta javob yozing.")
         return
-    await state.clear()
-    async with get_session() as session:
-        cfg = await HubService.get_config(session)
-        reward = int(cfg["quiz_reward"])
-    body = (
-        "🧠━━━━━━━━━━━━━━🧠\n<b>KANAL VIKTORINASI!</b>\n\n"
-        f"{data['quiz_text']}\n\n"
-        f"💬 Javobni <b>izohda</b> yozing — birinchi to‘g‘ri javob bergan <b>{fmt_coins(reward)}</b> 🪙 yutadi!\n"
-        "🧠━━━━━━━━━━━━━━🧠"
+    questions = list(data.get("quiz_questions") or [])
+    questions.append(
+        {
+            "text": data.get("quiz_current_text", ""),
+            "photo": data.get("quiz_current_photo"),
+            "answers": answers,
+        }
     )
-    markup = InlineKeyboardMarkup(inline_keyboard=[await HubService.button_row("🎴 Botda o‘ynash", "ch_quiz")])
-    sent = await HubService.post_to_channels(body, data.get("quiz_photo"), markup)
-    async with get_session() as session:
-        cfg = await HubService.get_config(session)
-        for chat_id, msg_id in sent:
-            cfg["quizzes"][f"{chat_id}:{msg_id}"] = {
-                "answers": answers, "reward": reward, "status": "open", "text": body, "photo": bool(data.get("quiz_photo")),
-            }
-        if len(cfg["quizzes"]) > 100:
-            for k in list(cfg["quizzes"].keys())[:50]:
-                cfg["quizzes"].pop(k, None)
-        await HubService.save_config(session, cfg)
-        await session.commit()
+    await state.update_data(quiz_questions=questions)
+    await state.set_state(None)
+    await _show_quiz_question_actions(message, state, message.from_user.id)
+
+
+@router.callback_query(AdmV2Cb.filter((F.sec == SEC) & (F.act.in_({"quiz_add", "quiz_finish", "quiz_confirm"}))))
+async def cb_hub_quiz_flow(
+    callback: CallbackQuery,
+    callback_data: AdmV2Cb,
+    state: FSMContext,
+    admin_perms: set | None = None,
+) -> None:
+    if await _deny_if_no_perm(callback, admin_perms, PERM):
+        return
+    owner_id = callback.from_user.id
+    data = await state.get_data()
+    if data.get("owner_tg_id") != owner_id:
+        return
+    if callback_data.act == "quiz_add":
+        questions = list(data.get("quiz_questions") or [])
+        if len(questions) >= 20:
+            await callback.answer("Maksimum 20 savol.", show_alert=True)
+            return
+        await state.set_state(HubStates.quiz_collect_question)
+        await edit_or_answer(callback, "❓ <b>Yangi savolni yozing</b> (matn yoki rasm + caption):", reply_markup=_cancel_kb(owner_id))
+        return
+    if callback_data.act == "quiz_finish":
+        await _show_quiz_review(callback, state, owner_id)
+        return
+    questions = list(data.get("quiz_questions") or [])
+    if not questions:
+        await callback.answer("Kamida bitta savol kerak.", show_alert=True)
+        return
+    session = await ChannelQuizService.start(owner_id, int(data.get("quiz_reward", 0)), questions)
+    await state.clear()
+    if session is None:
+        await callback.answer("Boshqa viktorina running holatida.", show_alert=True)
+        return
+    await callback.answer("✅ Viktorina boshlandi!", show_alert=True)
+    await edit_or_answer(callback, "✅ <b>Viktorina boshlandi!</b>", reply_markup=_cancel_kb(owner_id))
+
+
+@router.callback_query(AdmV2Cb.filter((F.sec == SEC) & (F.act == "quiz_stop")))
+async def cb_hub_quiz_stop(
+    callback: CallbackQuery,
+    state: FSMContext,
+    admin_perms: set | None = None,
+) -> None:
+    if await _deny_if_no_perm(callback, admin_perms, PERM):
+        return
+    stopped = await ChannelQuizService.stop()
+    await state.clear()
+    await callback.answer("Viktorina to‘xtatildi." if stopped else "Running viktorina topilmadi.", show_alert=True)
+
+
+@router.callback_query(AdmV2Cb.filter((F.sec == SEC) & (F.act == "quiz_edit")))
+async def cb_hub_quiz_edit(
+    callback: CallbackQuery,
+    callback_data: AdmV2Cb,
+    state: FSMContext,
+    admin_perms: set | None = None,
+) -> None:
+    if await _deny_if_no_perm(callback, admin_perms, PERM):
+        return
+    owner_id = callback.from_user.id
+    data = await state.get_data()
+    idx = int(callback_data.tid)
+    questions = list(data.get("quiz_questions") or [])
+    if not (0 <= idx < len(questions)):
+        await callback.answer("Savol topilmadi.", show_alert=True)
+        return
+    await state.update_data(quiz_edit_idx=idx)
     b = InlineKeyboardBuilder()
-    _back_row(b, message.from_user.id)
-    await message.answer(f"✅ Viktorina yuborildi: <b>{len(sent)}</b> ta kanalga.", reply_markup=b.as_markup())
+    b.row(
+        InlineKeyboardButton(text="✏️ Savol matni", callback_data=_cb(owner_id, "quiz_edit_text")),
+        InlineKeyboardButton(text="🔤 Javoblar", callback_data=_cb(owner_id, "quiz_edit_answers")),
+    )
+    b.row(
+        InlineKeyboardButton(text="🗑 O‘chirish", callback_data=_cb(owner_id, "quiz_edit_delete")),
+        InlineKeyboardButton(text="⬅️ Orqaga", callback_data=_cb(owner_id, "quiz_edit_back")),
+    )
+    await edit_or_answer(callback, f"✏️ <b>{idx + 1}-savolni tahrirlash</b>", reply_markup=b.as_markup())
+
+
+@router.callback_query(AdmV2Cb.filter((F.sec == SEC) & (F.act.in_({"quiz_edit_text", "quiz_edit_answers"}))))
+async def cb_hub_quiz_edit_field(
+    callback: CallbackQuery,
+    callback_data: AdmV2Cb,
+    state: FSMContext,
+    admin_perms: set | None = None,
+) -> None:
+    if await _deny_if_no_perm(callback, admin_perms, PERM):
+        return
+    owner_id = callback.from_user.id
+    data = await state.get_data()
+    if data.get("owner_tg_id") != owner_id:
+        return
+    if callback_data.act == "quiz_edit_text":
+        await state.set_state(HubStates.quiz_edit_text)
+        await edit_or_answer(callback, "✏️ <b>Yangi savol matnini</b> yozing:", reply_markup=_cancel_kb(owner_id))
+    else:
+        await state.set_state(HubStates.quiz_edit_answers)
+        await edit_or_answer(callback, "🔤 <b>Yangi javoblarni</b> yozing:", reply_markup=_cancel_kb(owner_id))
+
+
+@router.message(HubStates.quiz_edit_text, NotCommandFilter())
+async def fsm_hub_quiz_edit_text(message: Message, state: FSMContext) -> None:
+    data = await state.get_data()
+    if data.get("owner_tg_id") != message.from_user.id:
+        return
+    text = message.html_text if (message.text or message.caption) else ""
+    if not text:
+        await message.answer("⚠️ Savol matnini yozing.")
+        return
+    idx = int(data.get("quiz_edit_idx", 0))
+    questions = list(data.get("quiz_questions") or [])
+    if 0 <= idx < len(questions):
+        questions[idx]["text"] = text
+        questions[idx]["photo"] = message.photo[-1].file_id if message.photo else None
+        await state.update_data(quiz_questions=questions)
+    await state.set_state(None)
+    await _show_quiz_review(message, state, message.from_user.id)
+
+
+@router.message(HubStates.quiz_edit_answers, NotCommandFilter())
+async def fsm_hub_quiz_edit_answers(message: Message, state: FSMContext) -> None:
+    data = await state.get_data()
+    if data.get("owner_tg_id") != message.from_user.id:
+        return
+    answers = parse_answers(message.text or "")
+    if not answers:
+        await message.answer("⚠️ Kamida bitta javob yozing.")
+        return
+    idx = int(data.get("quiz_edit_idx", 0))
+    questions = list(data.get("quiz_questions") or [])
+    if 0 <= idx < len(questions):
+        questions[idx]["answers"] = answers
+        await state.update_data(quiz_questions=questions)
+    await state.set_state(None)
+    await _show_quiz_review(message, state, message.from_user.id)
+
+
+@router.callback_query(AdmV2Cb.filter((F.sec == SEC) & (F.act.in_({"quiz_edit_delete", "quiz_edit_back"}))))
+async def cb_hub_quiz_edit_action(
+    callback: CallbackQuery,
+    callback_data: AdmV2Cb,
+    state: FSMContext,
+    admin_perms: set | None = None,
+) -> None:
+    if await _deny_if_no_perm(callback, admin_perms, PERM):
+        return
+    owner_id = callback.from_user.id
+    data = await state.get_data()
+    if callback_data.act == "quiz_edit_back":
+        await _show_quiz_review(callback, state, owner_id)
+        return
+    idx = int(data.get("quiz_edit_idx", -1))
+    questions = list(data.get("quiz_questions") or [])
+    if len(questions) <= 1:
+        await callback.answer("Kamida bitta savol bo‘lishi kerak.", show_alert=True)
+        return
+    if 0 <= idx < len(questions):
+        questions.pop(idx)
+        await state.update_data(quiz_questions=questions)
+    await _show_quiz_review(callback, state, owner_id)
 
 
 # ====================================================================== so'rovnoma
