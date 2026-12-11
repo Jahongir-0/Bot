@@ -236,6 +236,16 @@ def admin_user_detail_kb(owner_id: int, target_user: User) -> InlineKeyboardMark
     )
     builder.row(
         InlineKeyboardButton(
+            text="🧹 Hamma coinini olish",
+            callback_data=AdminCb(owner_id=owner_id, section="users", action="sub_all_coins", target_id=target_user.id).pack(),
+        ),
+        InlineKeyboardButton(
+            text="🧹 Hamma kartasini olish",
+            callback_data=AdminCb(owner_id=owner_id, section="users", action="rem_all_cards", target_id=target_user.id).pack(),
+        ),
+    )
+    builder.row(
+        InlineKeyboardButton(
             text="✉️ Xabar yuborish",
             callback_data=AdminCb(owner_id=owner_id, section="users", action="msg_prompt", target_id=target_user.id).pack(),
         ),
@@ -519,6 +529,20 @@ def admin_group_settings_kb(owner_id: int, group: Group, link: Optional[str] = N
             callback_data=AdminCb(owner_id=owner_id, section="groups", action="remove_prompt", target_id=group.id).pack(),
         ),
     )
+    if getattr(group, "is_banned", False):
+        builder.row(
+            InlineKeyboardButton(
+                text="✅ Guruhni blokdan chiqarish",
+                callback_data=AdminCb(owner_id=owner_id, section="groups", action="unblock", target_id=group.id).pack(),
+            )
+        )
+    else:
+        builder.row(
+            InlineKeyboardButton(
+                text="🚫 Guruhni bloklash (qayta qo‘shib bo‘lmaydi)",
+                callback_data=AdminCb(owner_id=owner_id, section="groups", action="block_prompt", target_id=group.id).pack(),
+            )
+        )
     builder.row(
         InlineKeyboardButton(
             text="⬅️ Guruhlar",

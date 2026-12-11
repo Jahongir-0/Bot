@@ -13,7 +13,7 @@ from database.session import get_session
 from keyboards.main_menu import back_home_kb, main_menu_kb
 from models.user import User
 from services.community_service import CommunityService
-from models.base import utcnow
+from models.base import ensure_utc, utcnow
 from services.drop_service import DropService
 from services.group_policy_service import GroupPolicyService
 from services.gameplay_service import GameplayService
@@ -351,6 +351,9 @@ def _need_admin_text(group_title: str, for_group: bool) -> str:
     )
 
 
+MIN_GROUP_MEMBERS = 10  # guruhda kamida shuncha (botlarsiz) a'zo bo'lishi shart (sozlama: min_group_members)
+
+
 @router.my_chat_member()
 async def on_bot_added_to_group(event: ChatMemberUpdated) -> None:
     if event.chat.type not in ("group", "supergroup"):
@@ -388,6 +391,37 @@ async def on_bot_added_to_group(event: ChatMemberUpdated) -> None:
             username=event.chat.username,
             user_id=actor_user.id if actor_user is not None else None,
         )
+        if just_added:
+            # 1) Bloklangan guruhni qayta qo'shib bo'lmaydi; 2) kamida MIN_GROUP_MEMBERS ta (botlarsiz) a'zo kerak
+            gate_text = None
+            if group.is_banned and (group.ban_until is None or ensure_utc(group.ban_until) > utcnow()):
+                gate_text = (
+                    "⛔ <b>Bu guruh bot administratsiyasi tomonidan bloklangan</b>, shuning uchun bot bu yerda ishlamaydi.\n"
+                    f"📌 Sabab: {esc(group.ban_reason or 'ko‘rsatilmagan')}"
+                )
+            else:
+                min_members = int(await SettingsService.get_value(session, "min_group_members", MIN_GROUP_MEMBERS) or MIN_GROUP_MEMBERS)
+                gate_stats = await GroupPolicyService.fetch_member_stats(event.bot, event.chat.id)
+                if gate_stats is not None and gate_stats.real < min_members:
+                    gate_text = (
+                        f"⚠️ Botni qo‘shish uchun guruhda kamida <b>{min_members} ta</b> a’zo bo‘lishi kerak "
+                        f"(hozir: <b>{gate_stats.real}</b>).\nA’zolar soni yetarli bo‘lgach, botni qayta qo‘shing."
+                    )
+            if gate_text is not None:
+                group.is_active = False
+                group.bot_status = "left"
+                group.left_at = utcnow()
+                group.status_reason = "Qo‘shish rad etildi (bloklangan yoki a’zolar kam)"
+                await session.commit()
+                try:
+                    await event.bot.send_message(event.chat.id, gate_text)
+                except Exception:
+                    pass
+                try:
+                    await event.bot.leave_chat(event.chat.id)
+                except Exception:
+                    pass
+                return
         if new_status in ("member", "administrator"):
             group.is_active = True
             group.bot_status = "active"

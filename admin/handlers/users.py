@@ -10,6 +10,8 @@ from aiogram.types import CallbackQuery, InlineKeyboardButton, InlineKeyboardMar
 from aiogram.utils.keyboard import InlineKeyboardBuilder
 from sqlalchemy import func, select
 
+from models.user_card import UserCard
+
 from admin.filters import has_admin_perm, IsAdminFilter
 from admin.handlers.common import AdminStates, _AdminRbacCallbackMiddleware
 from database.session import get_session
@@ -101,9 +103,57 @@ async def _notify_user_ban_status(bot, tg_id: int, banned: bool, reason: str = "
         pass
 
 
+async def _ask_perm_ban_reason(callback: CallbackQuery, state: FSMContext, uid: int) -> None:
+    async with get_session() as session:
+        u = await session.get(User, uid)
+        if u is not None and await AdminService.is_protected_admin_user(session, u):
+            await callback.answer("⛔ Bu admin! Uni ban qilib bo‘lmaydi.", show_alert=True)
+            return
+        name = u.display_name if u is not None else str(uid)
+    await state.set_state(AdminStates.user_perm_ban_reason)
+    await state.update_data(owner_tg_id=callback.from_user.id, target_user_id=uid)
+    await edit_or_answer(
+        callback,
+        f"🚫 <b>UMRBOD BAN</b>: {esc(name)}\n\nBan <b>sababini</b> yozing — shundan keyin foydalanuvchi bloklanadi va unga sabab ko‘rsatiladi:\n<i>Bekor: /cancel</i>",
+    )
+
+
+@router.message(AdminStates.user_perm_ban_reason, NotCommandFilter())
+async def fsm_user_perm_ban_reason(message: Message, state: FSMContext) -> None:
+    data = await state.get_data()
+    if data.get("owner_tg_id") != message.from_user.id:
+        return
+    reason = (message.text or "").strip()
+    if not reason:
+        await message.answer("⚠️ Sabab yozing.")
+        return
+    uid = int(data["target_user_id"])
+    await state.clear()
+    async with get_session() as session:
+        u = await session.get(User, uid)
+        if u is None:
+            await message.answer("❌ User topilmadi.")
+            return
+        try:
+            await SecurityBackupService.ban_user(session, message.from_user.id, u, reason, hours=None)
+            await session.commit()
+        except ValueError as exc:
+            await session.rollback()
+            await message.answer(f"⛔ {exc}")
+            await _render_admin_user(message, message.from_user.id, uid)
+            return
+    await _notify_user_ban_status(message.bot, u.telegram_id, True, reason=reason)
+    await message.answer("✅ Foydalanuvchi umrbod bloklandi.")
+    await _render_admin_user(message, message.from_user.id, uid)
+
+
 @router.callback_query(AdminCb.filter((F.section == "users") & (F.action.in_({"quick_ban", "quick_unban"}))))
-async def cb_admin_quick_ban(callback: CallbackQuery, callback_data: AdminCb) -> None:
+async def cb_admin_quick_ban(callback: CallbackQuery, callback_data: AdminCb, state: FSMContext) -> None:
     ban = callback_data.action == "quick_ban"
+    if ban:
+        # Umrbod ban qilishdan oldin SABAB so'raladi
+        await _ask_perm_ban_reason(callback, state, callback_data.target_id)
+        return
     async with get_session() as session:
         try:
             u = await AdminService.set_global_ban(session, callback.from_user.id, callback_data.target_id, ban=ban)
@@ -505,6 +555,70 @@ async def cb_admin_rem_card_exec(callback: CallbackQuery, callback_data: AdminCb
     await _render_admin_user(callback, callback.from_user.id, callback_data.target_id)
 
 
+def _confirm_kb(owner: int, uid: int, do_action: str) -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(
+        inline_keyboard=[
+            [InlineKeyboardButton(text="✅ HA, hammasini olish", callback_data=AdminCb(owner_id=owner, section="users", action=do_action, target_id=uid).pack())],
+            [InlineKeyboardButton(text="❌ Bekor", callback_data=AdminCb(owner_id=owner, section="users", action="detail", target_id=uid).pack())],
+        ]
+    )
+
+
+@router.callback_query(AdminCb.filter((F.section == "users") & (F.action.in_({"rem_all_cards", "sub_all_coins"}))))
+async def cb_admin_take_all_confirm(callback: CallbackQuery, callback_data: AdminCb) -> None:
+    uid = callback_data.target_id
+    async with get_session() as session:
+        u = await session.get(User, uid)
+        if u is None:
+            await callback.answer("Foydalanuvchi topilmadi.", show_alert=True)
+            return
+        if await AdminService.is_protected_admin_user(session, u):
+            await callback.answer("⛔ Bu admin! Undan hech narsa olib bo‘lmaydi.", show_alert=True)
+            return
+        n_cards = int((await session.execute(select(func.count(UserCard.id)).where(UserCard.user_id == uid))).scalar_one() or 0)
+        coins = int(u.coins or 0)
+        name = u.display_name
+    if callback_data.action == "rem_all_cards":
+        text = f"🧹 <b>HAMMA KARTALARNI OLISH</b>\n👤 {esc(name)}\n\n🎴 Olinadigan kartalar: <b>{n_cards}</b> ta (qulflanganlari qoladi).\nKartalar yana guruhga tashlash uchun bo‘shatiladi.\n\n<b>Tasdiqlaysizmi?</b>"
+        do = "rem_all_cards_do"
+    else:
+        text = f"🧹 <b>HAMMA COINLARNI OLISH</b>\n👤 {esc(name)}\n\n🪙 Olinadigan coin: <b>{coins:,}</b>\n\n<b>Tasdiqlaysizmi?</b>"
+        do = "sub_all_coins_do"
+    await edit_or_answer(callback, text, reply_markup=_confirm_kb(callback.from_user.id, uid, do))
+
+
+@router.callback_query(AdminCb.filter((F.section == "users") & (F.action.in_({"rem_all_cards_do", "sub_all_coins_do"}))))
+async def cb_admin_take_all_do(callback: CallbackQuery, callback_data: AdminCb) -> None:
+    uid = callback_data.target_id
+    cards = locked = coins = 0
+    async with get_session() as session:
+        u = await session.get(User, uid)
+        if u is None or await AdminService.is_protected_admin_user(session, u):
+            await callback.answer("⛔ Bajarib bo‘lmaydi.", show_alert=True)
+            return
+        tg = u.telegram_id
+        if callback_data.action == "rem_all_cards_do":
+            cards, locked = await AdminService.remove_all_cards_from_user(session, callback.from_user.id, uid)
+        else:
+            coins = await AdminService.remove_all_coins_from_user(session, callback.from_user.id, uid)
+        await session.commit()
+    if callback_data.action == "rem_all_cards_do":
+        msg = f"✅ {cards} ta karta olindi" + (f" ({locked} ta qulflangan qoldi)" if locked else "")
+        dm = f"🎴 Admin tomonidan kartalaringiz olindi ({cards} ta)."
+        ok = cards > 0
+    else:
+        msg = f"✅ {coins:,} 🪙 olindi" if coins else "ℹ️ Balans allaqachon bo‘sh."
+        dm = f"💰 Admin tomonidan balansingizdan {coins:,} 🪙 yechildi."
+        ok = coins > 0
+    if ok:
+        try:
+            await callback.bot.send_message(tg, dm)
+        except Exception:
+            pass
+    await callback.answer(msg, show_alert=True)
+    await _render_admin_user(callback, callback.from_user.id, uid)
+
+
 @router.callback_query(AdminCb.filter((F.section == "users") & (F.action == "msg_prompt")))
 async def cb_admin_user_msg_prompt(callback: CallbackQuery, callback_data: AdminCb, state: FSMContext) -> None:
     await state.set_state(AdminStates.user_dm_text)
@@ -587,6 +701,9 @@ async def cb_admin_ban_toggle(callback: CallbackQuery, callback_data: AdminCb, s
         return
 
     ban = act == "ban"
+    if ban:
+        await _ask_perm_ban_reason(callback, state, uid)
+        return
     async with get_session() as session:
         try:
             u = await AdminService.set_global_ban(session, callback.from_user.id, uid, ban=ban)

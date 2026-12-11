@@ -229,7 +229,7 @@ async def cb_support_view(callback: CallbackQuery, callback_data: SupCb, db_user
 async def cb_check_sub(callback: CallbackQuery, db_user: User, is_bot_admin: bool = False) -> None:
     async with get_session() as session:
         ok, missing = await CommunityService.check_user_subscriptions(
-            callback.bot, session, db_user, callback.from_user.id
+            callback.bot, session, db_user, callback.from_user.id, use_cache=False
         )
         await session.commit()
     if not ok and missing:

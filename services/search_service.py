@@ -2,7 +2,7 @@ import difflib
 from dataclasses import dataclass
 from typing import List, Optional, Tuple
 
-from sqlalchemy import exists, func, or_, select
+from sqlalchemy import String, and_, case, cast, exists, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from models.card import Card
@@ -10,6 +10,7 @@ from models.market import CardListing
 from models.user import User
 from models.user_card import UserCard
 from utils.constants import get_rarity_aliases
+from utils.search_text import normalize, tokenize
 
 
 @dataclass
@@ -44,28 +45,62 @@ def _card_id_cond(q: str, include_user_card_id: bool):
     return or_(*conds)
 
 
+def _text_fields(mode: str):
+    alias_text = cast(Card.aliases, String)
+    if mode == "character":
+        return [Card.character_name, alias_text]
+    if mode == "anime":
+        return [Card.anime_name]
+    return [Card.character_name, Card.anime_name, alias_text, Card.card_code]
+
+
+def _tokens_cond(tokens: List[str], mode: str, match_all: bool = True):
+    """Har bir so'z (tartibidan qat'i nazar) nomda/animeda/taxallusda/kodda bo'lishi kerak."""
+    fields = _text_fields(mode)
+    parts = [or_(*[f.ilike(f"%{t}%") for f in fields]) for t in tokens]
+    return and_(*parts) if match_all else or_(*parts)
+
+
+def relevance_order(mode: str, query: str):
+    """Aniqroq moslik tepada: to'liq nom → nom boshi → so'z boshi → nom ichida → anime nomi → boshqa."""
+    q = query.strip().lower()
+    if not q or mode in ("rarity", "card_id", "random", "unowned"):
+        return None
+    name = func.lower(Card.character_name)
+    anime = func.lower(Card.anime_name)
+    toks = tokenize(query)
+    all_in_name = and_(*[name.like(f"%{t}%") for t in toks]) if toks else None
+    whens = [
+        (name == q, 0),
+        (name.like(f"{q}%"), 1),
+        (name.like(f"% {q}%"), 2),
+        (name.like(f"%{q}%"), 3),
+    ]
+    if all_in_name is not None:
+        whens.append((all_in_name, 4))
+    whens += [(anime == q, 5), (anime.like(f"%{q}%"), 6)]
+    return case(*whens, else_=7)
+
+
 def _apply_card_filters(stmt, count_stmt, mode: str, query: str, include_user_card_id: bool = True):
     q = query.strip()
     if not q:
         return stmt, count_stmt
 
-    pattern = f"%{q}%"
     rarity_aliases = get_rarity_aliases(q) or [q.lower()]
-    if mode == "character":
-        cond = Card.character_name.ilike(pattern)
-    elif mode == "anime":
-        cond = Card.anime_name.ilike(pattern)
+    tokens = tokenize(q)
+    text_cond = _tokens_cond(tokens, mode if mode in ("character", "anime") else "any") if tokens else None
+    if mode in ("character", "anime"):
+        cond = text_cond if text_cond is not None else Card.character_name.ilike(f"%{q}%")
     elif mode == "rarity":
         cond = func.lower(Card.rarity).in_(rarity_aliases)
     elif mode == "card_id":
         cond = _card_id_cond(q, include_user_card_id=include_user_card_id)
     elif mode == "any":
-        cond = or_(
-            Card.character_name.ilike(pattern),
-            Card.anime_name.ilike(pattern),
-            func.lower(Card.rarity).in_(rarity_aliases),
-            _card_id_cond(q, include_user_card_id=include_user_card_id),
-        )
+        parts = [func.lower(Card.rarity).in_(rarity_aliases), _card_id_cond(q, include_user_card_id=include_user_card_id)]
+        if text_cond is not None:
+            parts.insert(0, text_cond)
+        cond = or_(*parts)
     else:
         return stmt, count_stmt
 
@@ -109,13 +144,9 @@ class SearchService:
         else:
             total = int((await session.execute(count_stmt)).scalar_one() or 0)
             offset = (max(1, page) - 1) * page_size
-            rows = (
-                await session.execute(
-                    stmt.order_by(Card.base_value.desc(), UserCard.id.desc())
-                    .offset(offset)
-                    .limit(page_size)
-                )
-            ).all()
+            rel = relevance_order(mode, query)
+            order = ([rel] if rel is not None else []) + [Card.base_value.desc(), UserCard.id.desc()]
+            rows = (await session.execute(stmt.order_by(*order).offset(offset).limit(page_size))).all()
 
         results: List[GlobalCardSearchItem] = []
         for uc, card, owner in rows:
@@ -177,19 +208,9 @@ class SearchService:
         stmt, count_stmt = _apply_card_filters(stmt, count_stmt, mode, query, include_user_card_id=False)
 
         total = int((await session.execute(count_stmt)).scalar_one() or 0)
-        if total == 0 and query.strip() and mode in ("character", "any"):
-            # Alias va yozuv xatosiga chidamli qidiruv
-            all_released = list((await session.execute(select(Card).where(*base_conds))).scalars().all())
-            q_low = query.strip().lower()
-            matched: List[Card] = []
-            for c in all_released:
-                aliases = [str(a).lower() for a in (getattr(c, "aliases", None) or [])]
-                if any(q_low in a for a in aliases):
-                    matched.append(c)
-            if not matched:
-                names = [c.character_name for c in all_released]
-                close = set(difflib.get_close_matches(query.strip(), names, n=10, cutoff=0.55))
-                matched = [c for c in all_released if c.character_name in close]
+        q_clean = query.strip()
+        if total == 0 and q_clean and mode in ("character", "anime", "any"):
+            matched = await SearchService._fuzzy_catalog(session, base_conds, q_clean, mode)
             total = len(matched)
             offset = (max(1, page) - 1) * page_size
             return matched[offset : offset + page_size], total
@@ -197,18 +218,56 @@ class SearchService:
         if mode == "random":
             cards = list((await session.execute(stmt.order_by(func.random()).limit(page_size))).scalars().all())
         else:
-            order_col = (
+            rel = relevance_order(mode, query) if q_clean else None
+            order_cols = []
+            if rel is not None:
+                order_cols.append(rel)  # qidiruvda eng mos natija birinchi
+            order_cols.append(
                 Card.character_name.asc()
                 if sort_by == "alpha"
                 else (Card.id.desc() if sort_by == "newest" else Card.base_value.desc())
             )
+            order_cols.append(Card.id.asc())
             offset = (max(1, page) - 1) * page_size
-            cards = list(
-                (await session.execute(stmt.order_by(order_col, Card.id.asc()).offset(offset).limit(page_size)))
-                .scalars()
-                .all()
-            )
+            cards = list((await session.execute(stmt.order_by(*order_cols).offset(offset).limit(page_size))).scalars().all())
         return cards, total
+
+    @staticmethod
+    async def _fuzzy_catalog(session: AsyncSession, base_conds: list, query: str, mode: str) -> List[Card]:
+        """SQL hech narsa topmasa: so'zlar bo'yicha YOKI sharti, diakritik/imlo xatosiga chidamli moslik."""
+        qn = normalize(query)
+        toks = tokenize(query)
+        pool = list((await session.execute(select(Card).where(*base_conds).limit(20000))).scalars().all())
+        scored: List[Tuple[float, Card]] = []
+        for c in pool:
+            name_n = normalize(c.character_name)
+            anime_n = normalize(c.anime_name)
+            alias_n = [normalize(a) for a in (c.aliases or [])]
+            fields = [name_n] + alias_n if mode == "character" else ([anime_n] if mode == "anime" else [name_n, anime_n] + alias_n)
+            best = 0.0
+            for f in fields:
+                if not f:
+                    continue
+                if qn == f:
+                    best = max(best, 1.0)
+                elif qn in f or (toks and all(t in f for t in toks)):
+                    best = max(best, 0.9)
+                elif toks and any(t in f for t in toks if len(t) >= 3):
+                    best = max(best, 0.7)
+                else:
+                    ratio = difflib.SequenceMatcher(None, qn, f).ratio()
+                    if ratio >= 0.6:
+                        best = max(best, ratio * 0.8)
+                    for w in f.split():
+                        for t in toks:
+                            if len(t) >= 3 and len(w) >= 3:
+                                r = difflib.SequenceMatcher(None, t, w).ratio()
+                                if r >= 0.75:
+                                    best = max(best, r * 0.75)
+            if best > 0:
+                scored.append((best, c))
+        scored.sort(key=lambda x: (-x[0], -int(x[1].base_value or 0), x[1].id))
+        return [c for _s, c in scored[:200]]
 
     @staticmethod
     async def get_card_owners_map(

@@ -1,7 +1,8 @@
 import logging
+import time
 import random
 from dataclasses import dataclass
-from datetime import date, datetime, time, timedelta, timezone
+from datetime import date, datetime, time as datetime_time, timedelta, timezone
 from typing import Any, Dict, List, Optional, Tuple
 from zoneinfo import ZoneInfo
 
@@ -41,6 +42,7 @@ class ClaimResult:
 
 
 class DropService:
+    _COUNTS_CACHE = None  # (vaqt, anime_hisobi, personaj_hisobi)
     @staticmethod
     def _local_today() -> date:
         tz = ZoneInfo(get_settings().timezone)
@@ -104,7 +106,7 @@ class DropService:
             return []
         start_h = max(0, min(23, int(rules.get("window_start_hour", 0))))
         end_h = max(start_h + 1, min(24, int(rules.get("window_end_hour", 24))))
-        midnight = datetime.combine(day, time(0, 0), tzinfo=tz)
+        midnight = datetime.combine(day, datetime_time(0, 0), tzinfo=tz)
         day_start = midnight + timedelta(hours=start_h)
         day_end = midnight + timedelta(hours=end_h)
 
@@ -385,6 +387,10 @@ class DropService:
     @staticmethod
     async def _recent_drop_counts(session: AsyncSession, akey_fn, days: int = 7):
         """Oxirgi N kunda (barcha guruhlarda) har bir anime va personaj necha marta tushgani."""
+        now_m = time.monotonic()
+        cached = DropService._COUNTS_CACHE
+        if cached is not None and now_m - cached[0] < 90.0:
+            return cached[1], cached[2]
         since = utcnow() - timedelta(days=days)
         rows = (
             await session.execute(
@@ -402,6 +408,7 @@ class DropService:
             anime[ak] = anime.get(ak, 0) + n
             ck = cid or (cname or "").strip().casefold()
             chars[ck] = chars.get(ck, 0) + n
+        DropService._COUNTS_CACHE = (now_m, anime, chars)
         return anime, chars
 
     @staticmethod
@@ -542,6 +549,12 @@ class DropService:
             cand_keys = fresh or char_keys
             c_w = [1.0 / (1.0 + char_counts.get(k, 0)) ** 1.5 for k in cand_keys]
             chosen_char = random.choices(cand_keys, weights=c_w, k=1)[0]
+            # keshdagi hisobni darhol yangilaymiz: bir vaqtda ko'p guruhga tashlanganda ham teng taqsimlanadi
+            for _ak, _lst in by_anime.items():
+                if _lst is anime_cards:
+                    anime_counts[_ak] = anime_counts.get(_ak, 0) + 1
+                    break
+            char_counts[chosen_char] = char_counts.get(chosen_char, 0) + 1
 
             # 3) KARTA: shu personajning kartalaridan rank og'irligi bo'yicha (nusxasi tugamaganlari)
             char_cards = by_char[chosen_char]

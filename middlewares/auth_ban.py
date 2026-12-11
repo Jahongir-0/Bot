@@ -23,6 +23,7 @@ logger = logging.getLogger(__name__)
 
 _GROUP_TOUCH_TTL = 600.0
 _group_touched: Dict[Tuple[int, int], float] = {}
+_light_ids: Dict[Tuple[int, int], Tuple[int, int]] = {}  # (tg_id, chat_id) -> (user.id, group.id)
 _ANON_ADMIN_ID = 1087968824  # Telegram'ning GroupAnonymousBot ID si
 _anon_hint_sent: Dict[int, float] = {}
 
@@ -88,6 +89,33 @@ class GlobalAuthAndBanMiddleware(BaseMiddleware):
         elif isinstance(event, CallbackQuery) and event.message is not None:
             chat = event.message.chat
 
+        # YENGIL YO'L: guruhdagi oddiy suhbat xabari (buyruq emas, javob emas, holat kutilmayapti) hech qaysi
+        # ishlovchiga kerak emas — faqat faollik hisoblanadi. Bazaga umuman murojaat qilinmaydi.
+        if (
+            isinstance(event, Message)
+            and chat is not None
+            and chat.type in ("group", "supergroup")
+            and event.text
+            and not event.text.startswith("/")
+            and event.reply_to_message is None
+            and not is_album_part
+        ):
+            ids = _light_ids.get((tg_user.id, chat.id))
+            if ids is not None and time.monotonic() - _group_touched.get((chat.id, tg_user.id), 0.0) <= _GROUP_TOUCH_TTL:
+                fsm = data.get("state")
+                try:
+                    in_flow = bool(fsm is not None and await fsm.get_state())
+                except Exception:
+                    in_flow = True
+                if not in_flow:
+                    try:
+                        from services.group_activity_service import GroupActivityService
+
+                        GroupActivityService.record(ids[1], ids[0], False)
+                    except Exception:
+                        pass
+                    return None
+
         bot = data.get("bot")
 
         async with get_session() as session:
@@ -132,6 +160,9 @@ class GlobalAuthAndBanMiddleware(BaseMiddleware):
 
             # Guruh faolligi (nakrutka tekshiruvi uchun): xabar va bot ishlatilishi sanaladi
             if group is not None and chat is not None and chat.type in ("group", "supergroup"):
+                if len(_light_ids) > 100_000:
+                    _light_ids.clear()
+                _light_ids[(tg_user.id, chat.id)] = (user.id, group.id)
                 try:
                     from services.group_activity_service import GroupActivityService
 

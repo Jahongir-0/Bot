@@ -56,3 +56,11 @@ def test_function_level_permissions():
     assert perm_ok(only_add, "cards") and perm_ok(only_add, "cards.add") and not perm_ok(only_add, "cards.delete")
     assert perm_ok({"cards"}, "cards.delete")
     assert sorted(normalize_toggle({"cards"}, "cards.delete"))[0] == "cards.add"
+
+
+def test_search_text_normalize():
+    from utils.search_text import normalize, tokenize
+
+    assert normalize("Ōtsutsuki  Kaguya") == "otsutsuki kaguya"
+    assert tokenize("Monkey D. Luffy") == ["monkey", "luffy"]
+    assert tokenize("Eren O‘Brien") == ["eren", "obrien"]

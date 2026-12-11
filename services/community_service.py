@@ -39,11 +39,18 @@ class CommunityService:
         )
         return res.scalar_one_or_none()
 
+    _ADMIN_CACHE: Dict[int, Tuple[float, bool, Set[str]]] = {}
+    _ADMIN_CACHE_TTL = 20.0
+
+    @staticmethod
+    def clear_admin_cache() -> None:
+        CommunityService._ADMIN_CACHE.clear()
+
     @staticmethod
     async def get_admin_permissions(
         session: AsyncSession, tg_id: int, username: Optional[str] = None
     ) -> Tuple[bool, Set[str]]:
-        """Qaytaradi: (is_admin_or_super, allowed_sections)."""
+        """Qaytaradi: (is_admin_or_super, allowed_sections). Natija 20 soniyaga keshlanadi (har xabarda DB so'ralmasligi uchun)."""
         settings = get_settings()
         all_secs = {k for k, _ in ADMIN_PERMISSION_SECTIONS}
         if tg_id in settings.admin_ids:
@@ -51,15 +58,25 @@ class CommunityService:
         if username and username.lstrip("@").lower() in settings.admin_usernames:
             return True, all_secs
 
+        hit = CommunityService._ADMIN_CACHE.get(tg_id)
+        now = time.monotonic()
+        if hit is not None and now - hit[0] < CommunityService._ADMIN_CACHE_TTL:
+            return hit[1], set(hit[2])
+
         role = await CommunityService.get_admin_role(session, tg_id)
         if role is None:
-            return False, set()
-        if role.is_super_admin:
-            return True, all_secs
-        from admin.permissions import ALL_SUB_KEYS
+            result: Tuple[bool, Set[str]] = (False, set())
+        elif role.is_super_admin:
+            result = (True, all_secs)
+        else:
+            from admin.permissions import ALL_SUB_KEYS
 
-        perms = {str(p) for p in (role.permissions or []) if str(p) in all_secs or str(p) in ALL_SUB_KEYS}
-        return True, perms
+            perms = {str(p) for p in (role.permissions or []) if str(p) in all_secs or str(p) in ALL_SUB_KEYS}
+            result = (True, perms)
+        if len(CommunityService._ADMIN_CACHE) > 20_000:
+            CommunityService._ADMIN_CACHE.clear()
+        CommunityService._ADMIN_CACHE[tg_id] = (now, result[0], set(result[1]))
+        return result
 
     @staticmethod
     async def has_section_access(
@@ -109,6 +126,7 @@ class CommunityService:
             if username:
                 role.username = username
         await session.flush()
+        CommunityService.clear_admin_cache()
         return role
 
     @staticmethod
@@ -118,6 +136,7 @@ class CommunityService:
             return False
         role.is_active = False
         await session.flush()
+        CommunityService.clear_admin_cache()
         return True
 
     # ------------------------------------------------------------------
@@ -178,6 +197,7 @@ class CommunityService:
             ch.purpose = purpose
             ch.bonus_coins = max(0, int(bonus_coins))
             ch.link_kind = link_kind
+        CommunityService.clear_sub_cache()
         await session.flush()
         return ch
 
@@ -187,6 +207,7 @@ class CommunityService:
         if ch is None:
             return None
         ch.is_active = not ch.is_active
+        CommunityService.clear_sub_cache()
         await session.flush()
         return ch
 
@@ -196,6 +217,7 @@ class CommunityService:
         if ch is None:
             return False
         await session.delete(ch)
+        CommunityService.clear_sub_cache()
         await session.flush()
         return True
 
@@ -221,19 +243,42 @@ class CommunityService:
         ch.current_subscribers = n
         return n
 
+    # Majburiy obuna tekshiruvi tezkorligi: obuna bo'lgan foydalanuvchi 2 daqiqa qayta tekshirilmaydi,
+    # majburiy kanallar yo'qligi 30 soniya eslab qolinadi (har tugmada Telegram API / DB so'ralmaydi).
+    _SUB_OK_CACHE: Dict[int, float] = {}
+    _SUB_OK_TTL = 120.0
+    _NO_FORCED_UNTIL = 0.0
+
+    @staticmethod
+    def clear_sub_cache() -> None:
+        CommunityService._SUB_OK_CACHE.clear()
+        CommunityService._NO_FORCED_UNTIL = 0.0
+
     @staticmethod
     async def check_user_subscriptions(
         bot,
         session: AsyncSession,
         user: Optional[User],
         tg_user_id: int,
+        use_cache: bool = True,
     ) -> Tuple[bool, List[ForcedChannel]]:
         """Qaytaradi: (is_ok, missing_channels). VIP bypass va muddatli/obunachili kanallar tekshiriladi."""
+        now_m = time.monotonic()
+        if use_cache:
+            if now_m < CommunityService._NO_FORCED_UNTIL:
+                return True, []
+            ok_until = CommunityService._SUB_OK_CACHE.get(tg_user_id, 0.0)
+            if now_m < ok_until:
+                return True, []
+        else:
+            CommunityService._SUB_OK_CACHE.pop(tg_user_id, None)
+
         if user is not None and await CommunityService.has_vip_benefit(session, user, "bypass_forced_sub"):
             return True, []
 
         channels = await CommunityService.list_channels(session, active_only=True, purpose="forced")
         if not channels:
+            CommunityService._NO_FORCED_UNTIL = now_m + 30.0
             return True, []
 
         now = utcnow()
@@ -257,6 +302,10 @@ class CommunityService:
             except Exception:
                 continue
         await session.flush()
+        if not missing:
+            if len(CommunityService._SUB_OK_CACHE) > 100_000:
+                CommunityService._SUB_OK_CACHE.clear()
+            CommunityService._SUB_OK_CACHE[tg_user_id] = now_m + CommunityService._SUB_OK_TTL
         return len(missing) == 0, missing
 
     # ------------------------------------------------------------------

@@ -95,26 +95,36 @@ async def _render_results(
         )
         return
 
+    # «cat_...» rejimi: foydalanuvchilar kartalarini o'tkazib yuborib, faqat umumiy katalogni ko'rsatadi
+    catalog_only = mode.startswith("cat_")
+    real_mode = mode[4:] if catalog_only else mode
     async with get_session() as session:
-        items, total = await SearchService.search_global_cards(
-            session=session,
-            mode=mode,
-            query=query,
-            page=page,
-            page_size=PAGE_SIZE,
-        )
+        if catalog_only:
+            items, total = [], 0
+        else:
+            items, total = await SearchService.search_global_cards(
+                session=session,
+                mode=real_mode,
+                query=query,
+                page=page,
+                page_size=PAGE_SIZE,
+            )
         catalog_cards = []
         catalog_total = 0
         owners_map: dict = {}
         if total == 0:
             catalog_cards, catalog_total = await SearchService.search_catalog_cards(
                 session=session,
-                mode=mode,
+                mode=real_mode,
                 query=query,
                 page=page,
                 page_size=PAGE_SIZE,
             )
             owners_map = await SearchService.get_card_owners_map(session, [c.id for c in catalog_cards])
+        elif page == 1 and query.strip():
+            _c, hint_total = await SearchService.search_catalog_cards(session=session, mode=real_mode, query=query, page=1, page_size=1)
+            if hint_total > 0:
+                catalog_total = hint_total
 
     if total > 0:
         lines = [header("🔍 <b>QIDIRUV NATIJALARI</b>"), f"📌 Topildi: <b>{total}</b> ta\n"]
@@ -130,19 +140,23 @@ async def _render_results(
                 f"📺 {esc(item.card.anime_name)} · {meta.emoji} {esc(meta.name)}\n"
                 f"👤 Egasi: {esc(item.owner.display_name)} · {status_line}\n"
             )
-        await edit_or_answer(
-            target,
-            "\n".join(lines),
-            reply_markup=search_results_kb(
-                owner_id=owner_id,
-                items=items,
-                mode=mode,
-                query=query,
-                page=page,
-                total=total,
-                page_size=PAGE_SIZE,
-            ),
+        kb = search_results_kb(
+            owner_id=owner_id,
+            items=items,
+            mode=mode,
+            query=query,
+            page=page,
+            total=total,
+            page_size=PAGE_SIZE,
         )
+        if catalog_total > 0 and not catalog_only:
+            kb = InlineKeyboardMarkup(
+                inline_keyboard=[
+                    *kb.inline_keyboard,
+                    [InlineKeyboardButton(text=f"📖 Katalogdagi mos kartalar ({catalog_total})", callback_data=SearchCb(owner_id=owner_id, action="results", mode=f"cat_{real_mode}", query=query, page=1).pack())],
+                ]
+            )
+        await edit_or_answer(target, "\n".join(lines), reply_markup=kb)
         return
 
     if catalog_cards:

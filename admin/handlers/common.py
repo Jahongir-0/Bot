@@ -63,6 +63,8 @@ class AdminStates(StatesGroup):
     group_drop_count = State()
     group_msg_text = State()
     group_remove_reason = State()
+    group_block_reason = State()
+    user_perm_ban_reason = State()
 
     # Settings
     edit_ref_inviter = State()

@@ -1,4 +1,4 @@
-"""Vazifalar: bo'limlarga ajratilgan (Kunlik · Haftalik · Bonus obunalar · Asosiy yutuqlar)."""
+"""Vazifalar: bo'limlarga ajratilgan (Kunlik · Haftalik · Obuna bonuslari · Asosiy yutuqlar)."""
 from aiogram import F, Router
 from aiogram.filters import Command
 from aiogram.types import CallbackQuery, ChatJoinRequest, InlineKeyboardButton, Message
@@ -57,13 +57,13 @@ async def _show_menu(target, owner: int, db_user: User) -> None:
         "Bo‘limni tanlang — har biri alohida mukofot beradi:\n",
         f"📅 <b>Kunlik</b> — {d_done}/{len(d_items)} bajarildi (har kuni yangilanadi)",
         f"🗓 <b>Haftalik</b> — {w_done}/{len(w_items)} bajarildi (dushanba yangilanadi)",
-        f"⭐ <b>Bonus obunalar</b> — " + (f"{len(subs)} ta mavjud · jami <b>+{fmt_coins(sub_coins)} 🪙</b>" if subs else "hozircha yangi yo‘q"),
+        f"⭐ <b>Obuna bonuslari</b> — " + (f"{len(subs)} ta mavjud · jami <b>+{fmt_coins(sub_coins)} 🪙</b>" if subs else "hozircha yangi yo‘q"),
         f"🏆 <b>Asosiy yutuqlar</b> — {m_done}/{len(main_items)} bajarildi",
     ]
     b = InlineKeyboardBuilder()
     b.row(InlineKeyboardButton(text=("🔴 " if ready(d_items, d_all, d_bonus_taken) else "") + "📅 Kunlik vazifalar", callback_data=_qcb(owner, "daily")))
     b.row(InlineKeyboardButton(text=("🔴 " if ready(w_items, w_all, w_bonus_taken) else "") + "🗓 Haftalik vazifalar", callback_data=_qcb(owner, "weekly")))
-    b.row(InlineKeyboardButton(text=("🔴 " if subs else "") + f"⭐ Bonus obunalar{f' ({len(subs)})' if subs else ''}", callback_data=_qcb(owner, "subs")))
+    b.row(InlineKeyboardButton(text=("🔴 " if subs else "") + f"⭐ Obuna bonuslari{f' ({len(subs)})' if subs else ''}", callback_data=_qcb(owner, "subs")))
     b.row(InlineKeyboardButton(text=("🔴 " if any(i.completed and not i.claimed for i in main_items) else "") + "🏆 Asosiy yutuqlar", callback_data=_qcb(owner, "main")))
     b.row(
         InlineKeyboardButton(text="⬅️ PROFIL", callback_data=NavCb(owner_id=owner, target="profile").pack()),
@@ -124,20 +124,20 @@ async def _show_main(target, owner: int, db_user: User) -> None:
     await edit_or_answer(target, "\n".join(lines), reply_markup=b.as_markup())
 
 
-# ------------------------------------------------------------------ bonus obunalar
+# ------------------------------------------------------------------ obuna bonuslari
 async def _show_subs(target, owner: int, db_user: User) -> None:
     async with get_session() as session:
         user = await session.get(User, db_user.id) or db_user
         subs = await BonusSubService.available(session, target.bot, int(user.telegram_id))
         await session.commit()
     lines = [
-        header("⭐ <b>BONUS OBUNALAR</b>"),
+        header("⭐ <b>OBUNA BONUSLARI</b>"),
         "Kanal yoki guruhga obuna bo‘ling va <b>bir martalik coin</b> oling.",
         "Olingan bonuslar bu ro‘yxatdan o‘chadi, chiqib qayta kirsangiz coin qayta berilmaydi.\n",
     ]
     b = InlineKeyboardBuilder()
     if not subs:
-        lines.append("📭 Hozircha yangi bonus obuna yo‘q. Tez orada yangilari qo‘shiladi!")
+        lines.append("📭 Hozircha yangi obuna bonusi yo‘q. Tez orada yangilari qo‘shiladi!")
     for ch in subs:
         b.row(InlineKeyboardButton(text=f"{kind_label(ch).split()[0]} {ch.title[:28]} · +{fmt_coins(ch.bonus_coins)} 🪙", callback_data=BonusSubCb(owner_id=owner, act="det", c=ch.id).pack()))
     lines.append("\n📣 <i>Siz ham o‘z kanalingiz yoki guruhingizni shu yerga qo‘shmoqchimisiz? «💬 Aloqa» bo‘limi orqali adminga yozing.</i>")

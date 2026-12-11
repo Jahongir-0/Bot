@@ -19,6 +19,7 @@ from keyboards.admin import (
     admin_schedule_detail_kb,
 )
 from keyboards.v2 import admin_v2_home_kb
+from models.base import utcnow
 from models.card import Card
 from models.group import Group
 from models.schedule import ActiveDrop
@@ -27,6 +28,7 @@ from services.admin_service import AdminService
 from services.card_service import CardService
 from services.community_service import CommunityService
 from services.drop_service import DropService
+from services.security_backup_service import SecurityBackupService
 from services.settings_service import SettingsService
 from utils.callback_data import AdminCb
 from utils.constants import PAGE_SIZE, get_rarity_meta
@@ -308,6 +310,8 @@ async def _render_group_detail(target, owner_id: int, group_id: int) -> None:
             st_txt += f"\n📝 Sabab: {esc(group.status_reason)}"
     else:
         st_txt = "🟢 Faol"
+    if getattr(group, "is_banned", False):
+        st_txt = f"🚫 BLOKLANGAN — {esc(group.ban_reason or 'sabab ko‘rsatilmagan')}" + ("" if not group.ban_until else f" (muddat: {fmt_tashkent(group.ban_until)})")
     text = (
         f"{format_group_settings(group)}\n"
         f"{adder_line}{link_line}"
@@ -323,7 +327,7 @@ async def _render_group_detail(target, owner_id: int, group_id: int) -> None:
         (F.section == "groups")
         & (
             F.action.in_(
-                {"group_view", "toggle_drop", "toggle_auto", "drop_inc", "drop_dec", "drop_now", "drop_set", "msg_prompt", "top_users", "remove_prompt"}
+                {"group_view", "toggle_drop", "toggle_auto", "drop_inc", "drop_dec", "drop_now", "drop_set", "msg_prompt", "top_users", "remove_prompt", "block_prompt", "unblock"}
             )
         )
     )
@@ -351,6 +355,28 @@ async def cb_admin_group_control(callback: CallbackQuery, callback_data: AdminCb
             callback,
             "❌ <b>GURUHNI O‘CHIRISH</b>\n\nGuruhga xayrlashuv xabari bilan birga yuboriladigan <b>sababni</b> yozing (bot guruhdan chiqib ketadi):\n<i>Bekor: /cancel</i>",
         )
+        return
+
+    if act == "block_prompt":
+        await state.set_state(AdminStates.group_block_reason)
+        await state.update_data(group_id=gid, owner_tg_id=callback.from_user.id)
+        await edit_or_answer(
+            callback,
+            "🚫 <b>GURUHNI BLOKLASH</b>\n\nGuruh bloklanadi, bot undan chiqib ketadi (agar guruhda bo‘lsa) va guruhni "
+            "<b>qayta qo‘shib bo‘lmaydi</b>.\n\nEndi bloklash <b>sababini</b> yozing:\n<i>Bekor: /cancel</i>",
+        )
+        return
+
+    if act == "unblock":
+        async with get_session() as session:
+            grp = await session.get(Group, gid)
+            if grp is None:
+                await callback.answer("Guruh topilmadi.", show_alert=True)
+                return
+            await SecurityBackupService.unban_group(session, callback.from_user.id, grp)
+            await session.commit()
+        await callback.answer("✅ Guruh blokdan chiqarildi. Endi uni qayta qo‘shish mumkin.", show_alert=True)
+        await _render_group_detail(callback, callback.from_user.id, gid)
         return
 
     if act == "top_users":
@@ -453,6 +479,42 @@ async def fsm_group_msg_text(message: Message, state: FSMContext) -> None:
         await message.answer("✅ Xabar guruhga yuborildi!")
     except Exception as exc:
         await message.answer(f"❌ Yuborib bo‘lmadi: {esc(str(exc))}")
+    await _render_group_detail(message, message.from_user.id, gid)
+
+
+@router.message(AdminStates.group_block_reason, NotCommandFilter())
+async def fsm_group_block_reason(message: Message, state: FSMContext) -> None:
+    data = await state.get_data()
+    if data.get("owner_tg_id") != message.from_user.id:
+        return
+    reason = (message.text or "").strip()
+    if not reason:
+        await message.answer("⚠️ Sabab yozing.")
+        return
+    gid = int(data["group_id"])
+    await state.clear()
+    async with get_session() as session:
+        grp = await session.get(Group, gid)
+        if grp is None:
+            await message.answer("❌ Guruh topilmadi.")
+            return
+        chat_id, title = grp.telegram_chat_id, grp.title
+        await SecurityBackupService.ban_group(session, message.from_user.id, grp, reason, hours=None)
+        if grp.is_active:
+            grp.is_active = False
+            grp.bot_status = "left"
+            grp.left_at = utcnow()
+            grp.status_reason = f"Bloklandi: {reason}"[:255]
+        await session.commit()
+    try:
+        await message.bot.send_message(chat_id, f"⛔ <b>Bu guruh bot administratsiyasi tomonidan bloklandi.</b>\n📌 Sabab: {esc(reason)}")
+    except Exception:
+        pass
+    try:
+        await message.bot.leave_chat(chat_id)
+    except Exception:
+        pass
+    await message.answer(f"🚫 Guruh bloklandi: <b>{esc(title)}</b>\nBot guruhdan chiqdi, qayta qo‘shib bo‘lmaydi.")
     await _render_group_detail(message, message.from_user.id, gid)
 
 

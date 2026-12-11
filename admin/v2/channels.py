@@ -43,7 +43,7 @@ async def _render_channels_menu(target, owner_id: int) -> None:
 
     async with get_session() as _s2:
         claim_counts = await BonusSubService.claim_counts(_s2)
-    lines = ["📢 <b>OBUNA: MAJBURIY va BONUS kanallar / guruhlar / linklar</b>\n🔒 majburiy · 🎁 bonus (coin beradi)\n"]
+    lines = ["📢 <b>OBUNA: MAJBURIY obuna va OBUNA BONUSI kanallari / guruhlar / linklar</b>\n🔒 majburiy · 🎁 obuna bonusi (coin beradi)\n"]
     b = InlineKeyboardBuilder()
     b.row(InlineKeyboardButton(text="➕ Kanal / Guruh / Link qo‘shish", callback_data=AdmV2Cb(owner_id=owner_id, sec="channels", act="add").pack()))
     mode_lbl = {"daily": "📅 Kunlik", "subscribers": "👥 Obunachi", "vip": "💎 VIP"}
@@ -99,7 +99,7 @@ def _extra(data: dict) -> dict:
 def _purpose_kb(owner_id: int, data: dict) -> InlineKeyboardMarkup:
     b = InlineKeyboardBuilder()
     b.row(InlineKeyboardButton(text="🔒 MAJBURIY obuna (kirish sharti)", callback_data=AdmV2Cb(owner_id=owner_id, sec="channels", act="purp", ext="forced").pack()))
-    b.row(InlineKeyboardButton(text="🎁 BONUS obuna (obuna bo‘lgan coin oladi)", callback_data=AdmV2Cb(owner_id=owner_id, sec="channels", act="purp", ext="bonus").pack()))
+    b.row(InlineKeyboardButton(text="🎁 OBUNA BONUSI (obuna bo‘lgan coin oladi)", callback_data=AdmV2Cb(owner_id=owner_id, sec="channels", act="purp", ext="bonus").pack()))
     if data.get("ch_type") in ("telegram", "group"):
         on = bool(data.get("ch_jr"))
         b.row(InlineKeyboardButton(text=("📨 Zayafkali kanal: ✅ HA" if on else "📨 Zayafkali (so‘rov bilan) kanal: ⬜ yo‘q"), callback_data=AdmV2Cb(owner_id=owner_id, sec="channels", act="jr").pack()))
@@ -110,7 +110,7 @@ def _purpose_kb(owner_id: int, data: dict) -> InlineKeyboardMarkup:
 _PURPOSE_TEXT = (
     "Bu kanal/guruh/havola qaysi turda qo‘shiladi?\n\n"
     "🔒 <b>Majburiy obuna</b> — foydalanuvchi obuna bo‘lmaguncha botdan foydalana olmaydi.\n"
-    "🎁 <b>Bonus obuna</b> — ixtiyoriy: obuna bo‘lgan foydalanuvchi <b>bir marta</b> coin oladi (Vazifalar → Bonus obunalar).\n\n"
+    "🎁 <b>Obuna bonusi</b> — ixtiyoriy: obuna bo‘lgan foydalanuvchi <b>bir marta</b> coin oladi (Vazifalar → Obuna bonuslari).\n\n"
     "<i>Instagram/YouTube kabi tashqi havolalar bonus turida 20 soniya kutish bilan ishlaydi (Telegram ularni tekshira olmaydi).</i>"
 )
 
