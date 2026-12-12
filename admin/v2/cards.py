@@ -475,6 +475,21 @@ _TAB_TITLES = {
 }
 
 
+def _free_card_state(c) -> str:
+    """Hech kimda yo'q (egasiz) kartaning aniq holati: nega u hozir tushmayotgani yoki tushishi mumkinligi."""
+    if str(c.rarity or "").lower() == "eternal" or c.card_state == "PRIZE":
+        return "🌌 sovrin"
+    if c.card_state == "ADMIN_USED":
+        return "⛔ admin ishlatgan"
+    if c.is_event_card:
+        return "🎯 event"
+    if c.dropped_count >= c.drop_limit:
+        return "💤 egasiz·ishlatilmaydi"
+    if not c.is_available:
+        return "🔒 yopiq"
+    return "🟢 tushishi mumkin"
+
+
 async def _render_cards_tab(callback: CallbackQuery, tab: str, page: int) -> None:
     owner = callback.from_user.id
     page = max(1, page)
@@ -496,7 +511,7 @@ async def _render_cards_tab(callback: CallbackQuery, tab: str, page: int) -> Non
         if owners.get(c.id):
             bits.append(f"👥{owners[c.id]}")
         elif base_tab in ("all", "unowned", "not_sent"):
-            bits.append("egasiz")
+            bits.append(_free_card_state(c))
         extras[c.id] = " ".join(bits)
     admin_nav.remember(owner, "view_tabs", ext=base_tab, p=page)
     mode = admin_nav.get_mode(owner)

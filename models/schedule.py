@@ -45,4 +45,6 @@ class ActiveDrop(Base, TimestampMixin):
         nullable=True,
     )
     claimed_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    # 7 kun hech kim olmagan drop: xabar o'chiriladi, tashlash o'rni qaytadi (CardCycleService.expire_old_drops)
+    expired_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
     reward_coins: Mapped[int] = mapped_column(Integer, nullable=False, default=20)

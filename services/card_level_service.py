@@ -42,10 +42,10 @@ LEVEL_TITLES = [
 
 DEFAULT_LEVEL_CONFIG: Dict[str, Any] = {
     "max_level": 10,
-    "coin_cost_factor": 0.5,   # narx = karta qiymati x omil x joriy daraja
+    "coin_cost_factor": 0.3,   # narx = karta qiymati x omil x joriy daraja (osonroq: avval 0.5)
     "power_step": 0.15,        # har bir daraja kuchni +15% oshiradi
     "dup_refund_percent": 50,  # maksimal darajada dublikat tushsa, qiymatning necha foizi coin bo'lib qaytadi
-    "stars_per_level": 20,     # Stars narxi = shu son x joriy daraja
+    "stars_per_level": 15,     # Stars narxi = shu son x joriy daraja
     "stars_max_level": 5,      # Stars bilan faqat shu darajagacha ko'tariladi
     "bot_sell_level_bonus_pct": 10,  # Botga sotishda har bir qo'shimcha daraja uchun +foiz (o'rtacha 10%)
     "merge_enabled": True,     # Birlashtirish yoqilgan/o'chiq
@@ -475,9 +475,14 @@ class CardLevelService:
 
         chosen_to_burn = random.sample(spare, cost)
         reward = random.choice(list(pool))
+        burned_card_ids = [uc.card_id for uc in chosen_to_burn]
         for uc in chosen_to_burn:
             await session.delete(uc)
         await session.flush()
+        from services.card_cycle_service import CardCycleService
+
+        for _cid in burned_card_ids:
+            await CardCycleService.release_copy(session, _cid)  # sarflangan nusxalar bot hisobiga ketdi
 
         rcfg = await SettingsService.get_rarity_config(session)
         reward_val = CardLevelService.rank_value_for_card(reward, rcfg)

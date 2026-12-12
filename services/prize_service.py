@@ -7,13 +7,11 @@ from __future__ import annotations
 
 import logging
 import random
-from datetime import datetime
 from typing import Any, Dict, List, Optional, Tuple
 
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from config.settings import get_settings
 from models.base import ensure_utc, utcnow
 from models.card import Card
 from models.season_prize import SeasonPrizeCard

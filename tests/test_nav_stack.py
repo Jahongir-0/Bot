@@ -64,3 +64,21 @@ def test_search_text_normalize():
     assert normalize("Ōtsutsuki  Kaguya") == "otsutsuki kaguya"
     assert tokenize("Monkey D. Luffy") == ["monkey", "luffy"]
     assert tokenize("Eren O‘Brien") == ["eren", "obrien"]
+
+
+def test_fine_permissions_for_all_sections():
+    from admin.permissions import ALL_SUB_KEYS, perm_ok, required_perm
+
+    assert required_perm("adm:1:groups:block_prompt:5:0:1") == "groups.block"
+    assert required_perm("av2:1:season:end_go:0::1") == "season.end"
+    assert required_perm("av2:1:quiz:v:0::1") is None  # menyu — bo'lim huquqi yetarli
+    assert perm_ok({"groups.block"}, "groups") and not perm_ok({"groups.block"}, "groups.drop_now")
+    assert len(ALL_SUB_KEYS) > 60
+
+
+def test_copy_limits_per_rank():
+    from utils.constants import get_rarity_meta
+
+    expected = {"Basic": 6, "Elita": 5, "Epic": 4, "Legend": 3, "Mythic": 2, "Divine": 1, "Eternal": 1}
+    for name, lim in expected.items():
+        assert get_rarity_meta(name).default_drop_limit == lim

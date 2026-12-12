@@ -566,11 +566,11 @@ class MarketService:
                 )
             )
 
-            from services.card_service import CardService
+            from services.card_cycle_service import CardCycleService
 
-            CardService.restore_dropped_copy(card, uc)
             await session.delete(uc)
             await session.flush()
+            await CardCycleService.release_copy(session, card.id)  # nusxa bot hisobiga ketdi
 
             await UserService.credit_coins(
                 session=session,

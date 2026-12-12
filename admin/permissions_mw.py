@@ -10,7 +10,7 @@ from admin.permissions import SUB_LABELS, required_perm
 
 class AdminFunctionPermMiddleware(BaseMiddleware):
     async def __call__(self, handler, event, data):
-        if isinstance(event, CallbackQuery) and event.data and event.data[:4] in ("adm:", "av2:"):
+        if isinstance(event, CallbackQuery) and event.data and event.data[:4] in ("adm:", "av2:", "bst:"):
             req = required_perm(event.data)
             if req and not has_admin_perm(event.from_user, data.get("admin_perms"), req):
                 label = SUB_LABELS.get(req, req)

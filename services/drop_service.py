@@ -315,6 +315,7 @@ class DropService:
                 .where(
                     ActiveDrop.telegram_chat_id == telegram_chat_id,
                     ActiveDrop.is_claimed.is_(False),
+                    ActiveDrop.expired_at.is_(None),
                 )
                 .order_by(ActiveDrop.id.desc())
                 .limit(limit)
@@ -578,6 +579,8 @@ class DropService:
                 return ClaimResult(success=False, reason="not_found")
             if drop.is_claimed:
                 return ClaimResult(success=False, reason="already_claimed")
+            if drop.expired_at is not None:
+                return ClaimResult(success=False, reason="not_found")
 
             card = await session.get(Card, drop.card_id)
             winner = await session.get(User, claimer_user_id)
@@ -589,7 +592,7 @@ class DropService:
             now = utcnow()
             upd = await session.execute(
                 update(ActiveDrop)
-                .where(ActiveDrop.id == drop_id, ActiveDrop.is_claimed.is_(False))
+                .where(ActiveDrop.id == drop_id, ActiveDrop.is_claimed.is_(False), ActiveDrop.expired_at.is_(None))
                 .values(
                     is_claimed=True,
                     claimed_by_user_id=claimer_user_id,

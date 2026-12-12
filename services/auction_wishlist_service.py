@@ -361,7 +361,9 @@ class AuctionWishlistService:
                     uc.is_locked = False
                     uc.card_state = "OWNED"
             elif card:
-                card.card_state = "AVAILABLE"
+                from services.card_cycle_service import CardCycleService
+
+                CardCycleService.mark_admin_used(card)  # admin auksioni: qolgan nusxalar qayta tashlanmaydi
             return
 
         winner_id = auc.highest_bidder_id
@@ -477,7 +479,9 @@ class AuctionWishlistService:
                 except IntegrityError:
                     pass
             if card:
-                card.card_state = "OWNED"
+                from services.card_cycle_service import CardCycleService
+
+                CardCycleService.mark_admin_used(card)
 
         auc.status = "ended"
         auc.finalized = True
@@ -642,8 +646,9 @@ class AuctionWishlistService:
         else:
             card = await session.get(Card, auc.card_id)
             if card:
-                card.card_state = "AVAILABLE"
-                card.is_available = True
+                from services.card_cycle_service import CardCycleService
+
+                CardCycleService.mark_admin_used(card)
         auc.status = "cancelled"
         auc.finalized = True
         await session.flush()

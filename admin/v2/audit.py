@@ -13,9 +13,6 @@ from aiogram.utils.keyboard import InlineKeyboardBuilder
 from admin.filters import IsAdminFilter
 from admin.v2.common import _deny_if_no_perm
 from database.session import get_session
-from models.base import utcnow
-from models.group import Group
-from models.user import User
 from services.audit_service import GroupAuditService, UserAuditService
 from utils.callback_data import AdminCb, AdmV2Cb, NavCb
 from utils.formatting import esc, fmt_coins

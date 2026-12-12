@@ -36,6 +36,7 @@ CARD_STATES: List[str] = [
     "LOCKED",
     "DELETED",
     "PRIZE",
+    "ADMIN_USED",
 ]
 
 ADMIN_PERMISSION_SECTIONS: List[Tuple[str, str]] = [
@@ -85,7 +86,7 @@ RARITY_REGISTRY: Dict[str, RarityMeta] = {
         default_drop_weight=48,
         rank_weight=1,
         order=1,
-        default_drop_limit=3,
+        default_drop_limit=6,
     ),
     Rarity.RARE.value: RarityMeta(
         name="Elita",
@@ -95,7 +96,7 @@ RARITY_REGISTRY: Dict[str, RarityMeta] = {
         default_drop_weight=25,
         rank_weight=3,
         order=2,
-        default_drop_limit=2,
+        default_drop_limit=5,
     ),
     Rarity.EPIC.value: RarityMeta(
         name="Epic",
@@ -105,7 +106,7 @@ RARITY_REGISTRY: Dict[str, RarityMeta] = {
         default_drop_weight=14,
         rank_weight=7,
         order=3,
-        default_drop_limit=2,
+        default_drop_limit=4,
     ),
     Rarity.LEGENDARY.value: RarityMeta(
         name="Legend",
@@ -115,7 +116,7 @@ RARITY_REGISTRY: Dict[str, RarityMeta] = {
         default_drop_weight=8,
         rank_weight=15,
         order=4,
-        default_drop_limit=1,
+        default_drop_limit=3,
     ),
     Rarity.MYTHIC.value: RarityMeta(
         name="Mythic",
@@ -125,7 +126,7 @@ RARITY_REGISTRY: Dict[str, RarityMeta] = {
         default_drop_weight=4,
         rank_weight=40,
         order=5,
-        default_drop_limit=1,
+        default_drop_limit=2,
     ),
     Rarity.DIVINE.value: RarityMeta(
         name="Divine",

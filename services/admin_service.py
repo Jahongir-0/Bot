@@ -223,6 +223,9 @@ class AdminService:
         if card is None or user is None:
             return None
         dup = None
+        from services.card_cycle_service import CardCycleService
+
+        CardCycleService.mark_admin_used(card)  # admin ishlatdi: qolgan nusxalar tashlanmaydi
         if await UserService.owns_card(session, user_id, card_id):
             dup = await CardLevelService.apply_duplicate(session, user.id, card)
         else:
@@ -262,7 +265,6 @@ class AdminService:
     async def _revoke_user_card(session: AsyncSession, admin_telegram_id: int, uc: UserCard) -> None:
         """Bitta karta nusxasini foydalanuvchidan olib tashlaydi va uni qayta tashlash/tarqatish uchun bo'shatadi."""
         from models.v2_features import CardHistory
-        from services.card_service import CardService
 
         user_id, card_id = uc.user_id, uc.card_id
         # Bu nusxaga yuborilgan faol takliflar escrow coin ushlab turadi: o'chirishdan oldin qaytaramiz
@@ -282,19 +284,6 @@ class AdminService:
         await session.execute(update(Offer).where(Offer.user_card_id == uc.id).values(user_card_id=None))
         card = await session.get(Card, card_id)
         if card is not None:
-            was_drop = uc.acquired_via == "drop"
-            CardService.restore_dropped_copy(card, uc)
-            if not was_drop and int(card.dropped_count or 0) > 0 and card.card_state != "PRIZE" and str(card.rarity).lower() != "eternal":
-                # Boshqa yo'l bilan (bozor/sovg'a/...) kelgan nusxa ham aylanmadan chiqdi: tashlash o'rni bo'shaydi,
-                # lekin hozir boshqalarda turgan nusxalar sonidan pastga tushmaydi.
-                circulating = int(
-                    (await session.execute(select(func.count(UserCard.id)).where(UserCard.card_id == card_id, UserCard.id != uc.id))).scalar_one() or 0
-                )
-                if int(card.dropped_count) > circulating:
-                    card.dropped_count = max(circulating, int(card.dropped_count) - 1)
-                if not card.is_deleted and not card.is_event_card and card.dropped_count < card.drop_limit:
-                    card.is_available = True
-                    card.card_state = "AVAILABLE"
             session.add(
                 CardHistory(
                     card_id=card.id,
@@ -307,6 +296,9 @@ class AdminService:
             )
         await session.delete(uc)
         await session.flush()
+        from services.card_cycle_service import CardCycleService
+
+        await CardCycleService.release_copy(session, card_id)
 
     @staticmethod
     async def remove_card_from_user(

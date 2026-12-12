@@ -104,6 +104,9 @@ def _col_defs(dialect: str):
             ("media_type", "VARCHAR(16)"),
             ("media_file_id", "VARCHAR(255)"),
         ],
+        "active_drops": [
+            ("expired_at", dt),
+        ],
         "forced_channels": [
             ("channel_type", "VARCHAR(24) NOT NULL DEFAULT 'telegram'"),
             ("sub_mode", "VARCHAR(24) NOT NULL DEFAULT 'vip'"),

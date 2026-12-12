@@ -82,6 +82,7 @@ _STATE_LABELS = {
     "LOCKED": "🔒 Band",
     "UNRELEASED": "⚪ Hali chiqmagan",
     "PRIZE": "🌌 Maxsus sovrin",
+    "ADMIN_USED": "⛔ Admin ishlatgan",
     "DELETED": "🗑 O‘chirilgan",
 }
 

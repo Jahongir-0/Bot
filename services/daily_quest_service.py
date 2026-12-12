@@ -11,7 +11,6 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from config.settings import get_settings
-from models.base import utcnow
 from models.group import GroupDayActivity
 from models.transaction import CoinTransaction, DailyReward
 from models.user import User

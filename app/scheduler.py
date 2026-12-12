@@ -475,6 +475,16 @@ async def run_scheduler_loop(bot: Bot, stop_event: asyncio.Event) -> None:
         try:
             await _daily_schedule_pass(bot)
             await _process_due_drops(bot)
+            if tick == 3 or tick % 120 == 3:
+                try:  # nusxalar soni (6/5/4/3/2/1/1) — bir marta; olinmagan 7 kunlik droplarni qaytarish — har ~1 soatda
+                    from services.card_cycle_service import CardCycleService
+
+                    async with get_session() as _cs:
+                        await CardCycleService.apply_copy_limits_once(_cs)
+                        await CardCycleService.expire_old_drops(bot, _cs)
+                        await _cs.commit()
+                except Exception as exc:
+                    logger.warning("Karta aylanishi ishi xatosi: %s", exc)
             if tick % 20 == 3:
                 try:  # sezon tugashiga 1 kun qolganda sovrin karta tanlanmagan bo'lsa katta adminga xabar
                     from services.prize_service import PrizeService, WARNED_KEY

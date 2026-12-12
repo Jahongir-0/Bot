@@ -15,7 +15,7 @@ from database.session import get_session
 from models.card import Card
 from services.gameplay_service import GameplayService
 from services.prize_service import CHAMPION_TITLE, PLACES, PrizeService
-from utils.callback_data import AdmV2Cb, NavCb
+from utils.callback_data import AdmV2Cb
 from utils.constants import get_rarity_meta, list_rarities
 from utils.formatting import esc, format_card_block
 from utils.tg_helpers import edit_or_answer

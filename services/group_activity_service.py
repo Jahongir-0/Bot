@@ -56,14 +56,22 @@ class GroupActivityService:
             return 0
         days = {k[2] for k, _ in items}
         gids = {k[0] for k, _ in items}
+        uids = {k[1] for k, _ in items}
+        wanted = {k for k, _ in items}
         existing = {}
         rows = (
             await session.execute(
-                select(GroupDayActivity).where(GroupDayActivity.day.in_(days), GroupDayActivity.group_id.in_(gids))
+                select(GroupDayActivity).where(
+                    GroupDayActivity.day.in_(days),
+                    GroupDayActivity.group_id.in_(gids),
+                    GroupDayActivity.user_id.in_(uids),
+                )
             )
         ).scalars().all()
         for r in rows:
-            existing[(r.group_id, r.user_id, r.day)] = r
+            key = (r.group_id, r.user_id, r.day)
+            if key in wanted:
+                existing[key] = r
         written = 0
         for (gid, uid, day), (msgs, acts) in items:
             row = existing.get((gid, uid, day))

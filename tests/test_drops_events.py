@@ -62,7 +62,7 @@ def test_slot_times_are_spread_over_the_whole_day():
 async def test_schedule_uses_member_count(db_session):
     owner = await _user(db_session, 8001)
     grp = await _group(db_session, -100801, owner)
-    tomorrow = date.today() + timedelta(days=1)
+    tomorrow = DropService._local_today() + timedelta(days=1)
     slots = await DropService.ensure_daily_schedule_for_group(
         db_session, grp, target_date=tomorrow, member_count=100
     )

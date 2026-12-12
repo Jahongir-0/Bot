@@ -72,6 +72,17 @@ def create_dispatcher(lock_manager: LockManager) -> Dispatcher:
 
     dp = Dispatcher(storage=storage)
 
+    # Tezlik monitoringi: sekin yangilanish va sekin SQL so'rovlar logga yoziladi (/tezlik)
+    try:
+        from database import query_monitor
+        from database.session import engine as _engine
+        from middlewares.perf_monitor import PerfMonitorMiddleware
+
+        query_monitor.install(_engine)
+        dp.update.outer_middleware(PerfMonitorMiddleware())
+    except Exception as exc:  # pragma: no cover
+        logger.warning("Tezlik monitoringi ulanmadi: %s", exc)
+
     # Register global security and user-sync middlewares
     auth_mw = GlobalAuthAndBanMiddleware()
     cb_guard = CallbackSecurityMiddleware()

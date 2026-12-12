@@ -182,6 +182,9 @@ class BotStoreService:
             return False, "Karta topilmadi.", None
         if int(price_coins) <= 0:
             return False, "Narx musbat bo‘lishi kerak.", None
+        from services.card_cycle_service import CardCycleService
+
+        CardCycleService.mark_admin_used(card)  # admin ishlatdi: qolgan nusxalar tashlanmaydi
         listing = BotStoreListing(
             card_id=card.id,
             card_level=max(1, int(card_level)),
