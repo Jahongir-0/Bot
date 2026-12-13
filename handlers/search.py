@@ -658,8 +658,6 @@ async def _admin_inline(inline_query: InlineQuery, rest: str) -> bool:
                         )
                     )
             else:
-                if "cards" not in perms and not is_super_admin(tg):
-                    return False
                 lvl_cfg = await CardLevelService.get_config(session)
                 cards, total = await SearchService.search_catalog_cards(
                     session=session,

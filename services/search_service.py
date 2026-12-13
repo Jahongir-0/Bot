@@ -108,6 +108,66 @@ def _apply_card_filters(stmt, count_stmt, mode: str, query: str, include_user_ca
     return stmt.where(cond), count_stmt.where(cond)
 
 
+def _fuzzy_match_score(query: str, fields: List[str]) -> float:
+    """Aniq, so'zlar bo'yicha yoki imlo xatosiga chidamli moslikni baholaydi."""
+    qn = normalize(query)
+    toks = tokenize(query)
+    if not qn:
+        return 0.0
+    best = 0.0
+    for field in fields:
+        f = normalize(field)
+        if not f:
+            continue
+        if qn == f:
+            best = max(best, 1.0)
+        elif qn in f or (toks and all(t in f for t in toks)):
+            best = max(best, 0.9)
+        elif len(qn) >= 4:
+            ratio = difflib.SequenceMatcher(None, qn, f).ratio()
+            if ratio >= 0.75:
+                best = max(best, ratio * 0.8)
+            words = f.split()
+            if len(toks) == 1:
+                for word in words:
+                    if len(word) >= 3:
+                        word_ratio = difflib.SequenceMatcher(None, toks[0], word).ratio()
+                        if word_ratio >= 0.82:
+                            best = max(best, word_ratio * 0.75)
+            elif toks:
+                token_scores = []
+                for token in toks:
+                    token_best = max(
+                        (
+                            difflib.SequenceMatcher(None, token, word).ratio()
+                            for word in words
+                            if len(token) >= 3 and len(word) >= 3
+                        ),
+                        default=0.0,
+                    )
+                    token_scores.append(token_best)
+                if token_scores and min(token_scores) >= 0.82:
+                    best = max(best, min(token_scores) * 0.8)
+    return best
+
+
+def _i18n_fields(card: Card, mode: str) -> List[str]:
+    raw = card.i18n if isinstance(card.i18n, dict) else {}
+    fields: List[str] = []
+    for data in raw.values():
+        if not isinstance(data, dict):
+            continue
+        if mode in ("character", "any"):
+            value = data.get("character_name")
+            if isinstance(value, str) and value:
+                fields.append(value)
+        if mode in ("anime", "any"):
+            value = data.get("anime_name")
+            if isinstance(value, str) and value:
+                fields.append(value)
+    return fields
+
+
 class SearchService:
     @staticmethod
     async def search_global_cards(
@@ -235,36 +295,17 @@ class SearchService:
 
     @staticmethod
     async def _fuzzy_catalog(session: AsyncSession, base_conds: list, query: str, mode: str) -> List[Card]:
-        """SQL hech narsa topmasa: so'zlar bo'yicha YOKI sharti, diakritik/imlo xatosiga chidamli moslik."""
-        qn = normalize(query)
-        toks = tokenize(query)
+        """SQL hech narsa topmasa: barcha so'zlar va imlo xatosiga chidamli moslik."""
         pool = list((await session.execute(select(Card).where(*base_conds).limit(20000))).scalars().all())
         scored: List[Tuple[float, Card]] = []
         for c in pool:
-            name_n = normalize(c.character_name)
-            anime_n = normalize(c.anime_name)
-            alias_n = [normalize(a) for a in (c.aliases or [])]
-            fields = [name_n] + alias_n if mode == "character" else ([anime_n] if mode == "anime" else [name_n, anime_n] + alias_n)
-            best = 0.0
-            for f in fields:
-                if not f:
-                    continue
-                if qn == f:
-                    best = max(best, 1.0)
-                elif qn in f or (toks and all(t in f for t in toks)):
-                    best = max(best, 0.9)
-                elif toks and any(t in f for t in toks if len(t) >= 3):
-                    best = max(best, 0.7)
-                else:
-                    ratio = difflib.SequenceMatcher(None, qn, f).ratio()
-                    if ratio >= 0.6:
-                        best = max(best, ratio * 0.8)
-                    for w in f.split():
-                        for t in toks:
-                            if len(t) >= 3 and len(w) >= 3:
-                                r = difflib.SequenceMatcher(None, t, w).ratio()
-                                if r >= 0.75:
-                                    best = max(best, r * 0.75)
+            fields = (
+                [c.character_name] + list(c.aliases or [])
+                if mode == "character"
+                else ([c.anime_name] if mode == "anime" else [c.character_name, c.anime_name] + list(c.aliases or []))
+            )
+            fields.extend(_i18n_fields(c, mode))
+            best = _fuzzy_match_score(query, fields)
             if best > 0:
                 scored.append((best, c))
         scored.sort(key=lambda x: (-x[0], -int(x[1].base_value or 0), x[1].id))

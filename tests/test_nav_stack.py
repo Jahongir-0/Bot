@@ -66,6 +66,14 @@ def test_search_text_normalize():
     assert tokenize("Eren O‘Brien") == ["eren", "obrien"]
 
 
+def test_search_fuzzy_requires_all_words():
+    from services.search_service import _fuzzy_match_score
+
+    assert _fuzzy_match_score("Narutoo", ["Naruto"]) > 0.5
+    assert _fuzzy_match_score("Naruto Uzumkai", ["Naruto Uzumaki"]) > 0.7
+    assert _fuzzy_match_score("bunaqa pers", ["Naruto Uzumaki"]) == 0.0
+
+
 def test_fine_permissions_for_all_sections():
     from admin.permissions import ALL_SUB_KEYS, perm_ok, required_perm
 
