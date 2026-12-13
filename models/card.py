@@ -44,6 +44,8 @@ class Card(Base, TimestampMixin):
     # V2: Media turi, aliaslar, holat mashinasi, kengaytirilgan metadata va battle arxitekturasi
     media_type: Mapped[str] = mapped_column(String(24), nullable=False, default="Anime", index=True)
     aliases: Mapped[list] = mapped_column(JSON, nullable=False, default=list)
+    # Boshqa tillardagi nomlar: {"en": {"character_name": "...", "anime_name": "..."}, "ru": {...}}
+    i18n: Mapped[Optional[dict]] = mapped_column(JSON, nullable=True)
     card_state: Mapped[str] = mapped_column(String(24), nullable=False, default="AVAILABLE", index=True)
     metadata_json: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
     battle_stats: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)

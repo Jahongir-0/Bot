@@ -35,3 +35,26 @@ async def cmd_perf(message: Message) -> None:
     except Exception:
         pass
     await message.answer("\n".join(lines)[:4000])
+
+
+@router.message(Command("tarjima"))
+async def cmd_missing_translations(message: Message) -> None:
+    """/tarjima en|ru — tarjima qilinmay qolgan iboralar (ko'p uchraganlari birinchi) + to'liq ro'yxat fayli."""
+    if not is_super_admin(message.from_user):
+        return
+    import json
+
+    from aiogram.types import BufferedInputFile
+
+    from utils import translator
+
+    parts = (message.text or "").split()
+    lang = parts[1].lower() if len(parts) > 1 and parts[1].lower() in ("en", "ru") else "en"
+    top = translator.missing_phrases(lang, 30)
+    allm = translator.all_missing(lang)
+    lines = [f"🌐 <b>Tarjima qilinmagan iboralar ({lang})</b> — jami {len(allm)} ta (bot ishga tushgandan beri ko‘rilganlar)"]
+    lines += [f"• <code>{esc(k[:80])}</code> ×{v}" for k, v in top] or ["Hozircha yo‘q ✅"]
+    await message.answer("\n".join(lines)[:4000])
+    if allm:
+        payload = json.dumps({k: "" for k in sorted(allm, key=lambda x: -allm[x])}, ensure_ascii=False, indent=1).encode("utf-8")
+        await message.answer_document(BufferedInputFile(payload, filename=f"missing_{lang}.json"), caption="Ma’nosini to‘ldirib locales/%s.json ga qo‘shing" % lang)

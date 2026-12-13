@@ -80,6 +80,11 @@ class BonusSubCb(CallbackData, prefix="bsb"):
     c: int = 0  # ForcedChannel.id
 
 
+class LangCb(CallbackData, prefix="lng"):
+    owner_id: int
+    lang: str = "uz"
+
+
 class StarsCb(CallbackData, prefix="str"):
     owner_id: int
     action: str

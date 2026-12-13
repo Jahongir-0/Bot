@@ -82,3 +82,20 @@ def test_copy_limits_per_rank():
     expected = {"Basic": 6, "Elita": 5, "Epic": 4, "Legend": 3, "Mythic": 2, "Divine": 1, "Eternal": 1}
     for name, lim in expected.items():
         assert get_rarity_meta(name).default_drop_limit == lim
+
+
+def test_translator_templates_and_words():
+    from utils import translator as T
+
+    T.load_dictionaries(force=True)
+    assert T.translate_text("🏠 <b>BOSH MENU</b>", "en") == "🏠 <b>MAIN MENU</b>"
+    assert T.translate_text("🪙 <b>10</b> coin  ·  ⚡ <b>3</b>-daraja  ·  🎴 <b>5</b> karta", "ru") == "🪙 <b>10</b> монет  ·  ⚡ уровень <b>3</b>  ·  🎴 карт: <b>5</b>"
+    # so'z chegarasi: «Kartalaringiz» ichidagi «Karta» almashtirilmaydi; o'zbekcha tilda matn o'zgarmaydi
+    assert T.translate_text("Kartalaringiz", "en") == "Kartalaringiz"
+    assert T.translate_text("🏠 <b>BOSH MENU</b>", "uz") == "🏠 <b>BOSH MENU</b>"
+
+
+def test_detect_lang():
+    from utils.i18n import detect_lang
+
+    assert detect_lang("ru-RU") == "ru" and detect_lang("en") == "en" and detect_lang("uz") == "uz" and detect_lang(None) == "uz"

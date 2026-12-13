@@ -39,6 +39,14 @@ def create_bot(settings: Settings) -> Bot:
         default=DefaultBotProperties(parse_mode=ParseMode.HTML),
         **bot_kwargs,
     )
+    try:  # til: chiqish matnlari foydalanuvchi tiliga o'giriladi
+        from middlewares.i18n_mw import I18nRequestMiddleware
+        from utils.translator import load_dictionaries
+
+        load_dictionaries()
+        bot.session.middleware(I18nRequestMiddleware())
+    except Exception as exc:  # pragma: no cover
+        logger.warning("Til middleware ulanmadi: %s", exc)
     try:  # vaqtinchalik tarmoq uzilishlarida so'rovni qayta yuborish (eng tashqi middleware)
         from middlewares.net_resilience import RETRY_AVAILABLE, NetworkRetryRequestMiddleware
 
@@ -89,6 +97,9 @@ def create_dispatcher(lock_manager: LockManager) -> Dispatcher:
 
     from middlewares.net_resilience import InaccessibleMessageMiddleware
 
+    from middlewares.i18n_mw import InlineLangMiddleware
+
+    dp.inline_query.outer_middleware(InlineLangMiddleware())
     dp.callback_query.outer_middleware(InaccessibleMessageMiddleware())
     dp.message.outer_middleware(auth_mw)
     try:

@@ -47,11 +47,12 @@ def _card_id_cond(q: str, include_user_card_id: bool):
 
 def _text_fields(mode: str):
     alias_text = cast(Card.aliases, String)
+    i18n_text = cast(Card.i18n, String)  # boshqa tillardagi nomlar ham qidiruvda topiladi
     if mode == "character":
-        return [Card.character_name, alias_text]
+        return [Card.character_name, alias_text, i18n_text]
     if mode == "anime":
-        return [Card.anime_name]
-    return [Card.character_name, Card.anime_name, alias_text, Card.card_code]
+        return [Card.anime_name, i18n_text]
+    return [Card.character_name, Card.anime_name, alias_text, i18n_text, Card.card_code]
 
 
 def _tokens_cond(tokens: List[str], mode: str, match_all: bool = True):

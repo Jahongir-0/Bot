@@ -1337,6 +1337,8 @@ async def cb_v2_edit_field_start(callback: CallbackQuery, callback_data: AdmV2Cb
         "alias": "🏷 Aliaslarni vergul bilan yozing (masalan: <code>Gojo, Satoru</code>):",
         "limit": "🔁 Guruhga nechta tushish sonini (drop limit) yozing (masalan: <code>3</code>):",
         "value": "💎 Yangi coin qiymatini kiriting (musbat son):",
+        "tr_en": "🇬🇧 English tarjimani yozing:\n1-qator: personaj nomi\n2-qator: media/anime nomi\n3-qator va keyin: tavsif (ixtiyoriy)",
+        "tr_ru": "🇷🇺 Русский перевод:\n1-qator: personaj nomi\n2-qator: media/anime nomi\n3-qator va keyin: tavsif (ixtiyoriy)",
     }
     await state.set_state(AdminV2States.waiting_card_edit_val)
     await state.update_data(owner_tg_id=callback.from_user.id, edit_card_id=cid, edit_field=field)
@@ -1432,6 +1434,18 @@ async def fsm_v2_edit_card_val(message: Message, state: FSMContext) -> None:
             card.metadata_json = meta
         elif field == "alias":
             card.aliases = [a.strip() for a in (message.text or "").split(",") if a.strip()]
+        elif field in ("tr_en", "tr_ru"):
+            from services.card_i18n_service import parse_translation_input, refresh_card_names
+
+            parsed = parse_translation_input(message.text or "")
+            if not parsed.get("character_name"):
+                await message.answer("⚠️ Kamida 1-qatorga personaj nomini yozing.")
+                return
+            tr_map = dict(card.i18n or {})
+            tr_map[field[3:]] = parsed
+            card.i18n = tr_map
+            await session.flush()
+            await refresh_card_names(session)
         elif field == "limit":
             raw = (message.text or "").strip()
             if not raw.isdigit() or int(raw) < 1:

@@ -464,6 +464,8 @@ def admin_v2_edit_fields_kb(owner_id: int, card_id: int) -> InlineKeyboardMarkup
         ("alias", "🏷 Aliaslar"),
         ("limit", "🔁 Tashlash soni"),
         ("value", "💎 Qiymat (coin)"),
+        ("tr_en", "🇬🇧 English tarjima"),
+        ("tr_ru", "🇷🇺 Русский перевод"),
     ]
     for i in range(0, len(fields) - 1, 2):
         b.row(

@@ -27,7 +27,7 @@ _SPEC: Dict[str, Tuple[Tuple[int, ...], frozenset, frozenset]] = {
     "nav": ((2,), frozenset({
         "home", "profile", "cards", "ranking", "income", "market", "savdo", "search", "grp_play", "packs",
         "quests", "referral", "settings", "stars", "help", "event", "battle", "give", "give_card",
-        "grp_trade", "grp_vip", "daily",
+        "grp_trade", "grp_vip", "daily", "lang_menu",
     }), frozenset({"set_ntf_tog"})),
     "col": ((2,), frozenset({
         "view", "v2_list", "anime_list", "by_anime", "anime_open", "char_list", "char_open", "card_detail",

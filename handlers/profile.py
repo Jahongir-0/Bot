@@ -114,6 +114,7 @@ async def _render_settings(callback: CallbackQuery, db_user: User) -> None:
     from utils.callback_data import AchCb
     from utils.constants import PROFILE_BACKGROUNDS, PROFILE_FRAMES
     from utils.formatting import esc, header
+    from utils.i18n import LANG_LABELS
 
     async with get_session() as session:
         u = await session.get(User, db_user.id) or db_user
@@ -127,7 +128,7 @@ async def _render_settings(callback: CallbackQuery, db_user: User) -> None:
         f"{header('⚙️ <b>SOZLAMALAR</b>')}\n"
         f"🎨 <b>Profil bezagi:</b> {esc(frame_lbl)} · {esc(bg_lbl)}\n"
         f"🔔 <b>Shaxsiy bildirishnomalar:</b> {'🔕 O‘chirilgan' if notif_muted else '🔔 Yoqilgan'}\n"
-        "🌐 <b>Til:</b> 🇺🇿 O‘zbekcha\n\n"
+        f"🌐 <b>Til:</b> {LANG_LABELS.get(getattr(u, 'language', None) or 'uz', 'O‘zbekcha')}\n\n"
         "👇 Kerakli sozlamani tanlang:"
     )
     b = InlineKeyboardBuilder()
@@ -141,6 +142,12 @@ async def _render_settings(callback: CallbackQuery, db_user: User) -> None:
         InlineKeyboardButton(
             text=("🔔 Bildirishnomalarni yoqish" if notif_muted else "🔕 Bildirishnomalarni o‘chirish"),
             callback_data=NavCb(owner_id=callback.from_user.id, target="set_ntf_tog").pack(),
+        )
+    )
+    b.row(
+        InlineKeyboardButton(
+            text="🌐 Til / Language / Язык",
+            callback_data=NavCb(owner_id=callback.from_user.id, target="lang_menu").pack(),
         )
     )
     b.row(

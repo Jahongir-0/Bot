@@ -17,6 +17,7 @@ from handlers.market import router as market_router
 from handlers.notifications import router as notifications_router
 from handlers.offer import router as offer_router
 from handlers.pack import router as pack_router
+from handlers.language import router as language_router
 from handlers.perf import router as perf_router
 from handlers.premium_emoji_admin import router as premium_emoji_router
 from handlers.profile import router as profile_router
@@ -38,6 +39,7 @@ from handlers.wishlist import router as wishlist_router
 
 
 def register_all_routers(dp: Dispatcher) -> None:
+    dp.include_router(language_router)
     dp.include_router(perf_router)
     dp.include_router(admin_router)
     dp.include_router(admin_quick_add_router)

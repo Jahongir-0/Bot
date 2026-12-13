@@ -475,6 +475,14 @@ async def run_scheduler_loop(bot: Bot, stop_event: asyncio.Event) -> None:
         try:
             await _daily_schedule_pass(bot)
             await _process_due_drops(bot)
+            if tick == 1 or tick % 10 == 1:
+                try:  # boshqa tillardagi karta nomlari (har ~5 daqiqada)
+                    from services.card_i18n_service import refresh_card_names
+
+                    async with get_session() as _is:
+                        await refresh_card_names(_is)
+                except Exception as exc:
+                    logger.debug("Karta tarjimalari yangilanmadi: %s", exc)
             if tick == 3 or tick % 120 == 3:
                 try:  # nusxalar soni (6/5/4/3/2/1/1) — bir marta; olinmagan 7 kunlik droplarni qaytarish — har ~1 soatda
                     from services.card_cycle_service import CardCycleService

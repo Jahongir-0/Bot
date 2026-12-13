@@ -21,6 +21,7 @@ def _col_defs(dialect: str):
     json_empty_arr = "'[]'" if dialect == "postgresql" else "'[]'"
     return {
         "cards": [
+            ("i18n", "JSON"),
             ("drop_limit", "INTEGER NOT NULL DEFAULT 1"),
             ("dropped_count", "INTEGER NOT NULL DEFAULT 0"),
             ("is_event_card", f"BOOLEAN NOT NULL DEFAULT {bool_false}"),
@@ -48,6 +49,7 @@ def _col_defs(dialect: str):
             ("status_reason", "VARCHAR(255)"),
         ],
         "users": [
+            ("language", "VARCHAR(5)"),
             ("referred_by_id", "INTEGER"),
             ("referral_count", "INTEGER NOT NULL DEFAULT 0"),
             ("locked_coins", "BIGINT NOT NULL DEFAULT 0"),

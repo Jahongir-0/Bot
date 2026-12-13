@@ -9,12 +9,15 @@ from sqlalchemy import select
 from database.redis_client import get_lock_manager
 from database.session import get_session
 from models.admin import Ban
+from middlewares.i18n_mw import LANG_CACHE
 from models.base import ensure_utc, utcnow
 from utils.timeutils import fmt_tashkent
 from models.group import Group
 from services.community_service import CommunityService
 from services.settings_service import SettingsService
 from services.user_service import UserService
+from utils.i18n import SUPPORTED_LANGS, detect_lang
+from utils.translator import set_current_lang
 from utils.callback_data import SupCb
 from utils.constants import DEFAULT_RANK_DEFINITIONS, sync_runtime_ranks
 from utils.tg_helpers import is_super_admin, schedule_delete
@@ -125,6 +128,12 @@ class GlobalAuthAndBanMiddleware(BaseMiddleware):
                 username=tg_user.username,
                 first_name=tg_user.first_name or "Collector",
             )
+
+            # Til: yangi foydalanuvchi — Telegram tili bo'yicha; eski (til tanlanmagan) — o'zbekcha
+            if user.language not in SUPPORTED_LANGS:
+                is_new = (utcnow() - ensure_utc(user.created_at)).total_seconds() < 300 if user.created_at else False
+                user.language = detect_lang(getattr(tg_user, "language_code", None)) if is_new else "uz"
+            LANG_CACHE[tg_user.id] = user.language
 
             # Muddati o'tgan temp ban avtomatik yechiladi
             now_dt = utcnow()
@@ -279,6 +288,8 @@ class GlobalAuthAndBanMiddleware(BaseMiddleware):
                 return None
 
             data["db_user"] = user
+            data["lang"] = user.language
+            set_current_lang(user.language)
             data["db_group"] = group
             data["is_bot_admin"] = is_adm_total
             data["admin_perms"] = admin_perms

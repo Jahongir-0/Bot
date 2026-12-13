@@ -1,8 +1,8 @@
 import logging
-import time
+import time as time_module
 import random
 from dataclasses import dataclass
-from datetime import date, datetime, time as datetime_time, timedelta, timezone
+from datetime import date, datetime, time, timedelta, timezone
 from typing import Any, Dict, List, Optional, Tuple
 from zoneinfo import ZoneInfo
 
@@ -106,7 +106,7 @@ class DropService:
             return []
         start_h = max(0, min(23, int(rules.get("window_start_hour", 0))))
         end_h = max(start_h + 1, min(24, int(rules.get("window_end_hour", 24))))
-        midnight = datetime.combine(day, datetime_time(0, 0), tzinfo=tz)
+        midnight = datetime.combine(day, time(0, 0), tzinfo=tz)
         day_start = midnight + timedelta(hours=start_h)
         day_end = midnight + timedelta(hours=end_h)
 
@@ -388,7 +388,7 @@ class DropService:
     @staticmethod
     async def _recent_drop_counts(session: AsyncSession, akey_fn, days: int = 7):
         """Oxirgi N kunda (barcha guruhlarda) har bir anime va personaj necha marta tushgani."""
-        now_m = time.monotonic()
+        now_m = time_module.monotonic()
         cached = DropService._COUNTS_CACHE
         if cached is not None and now_m - cached[0] < 90.0:
             return cached[1], cached[2]
