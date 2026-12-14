@@ -66,7 +66,37 @@ class UserService:
                     await session.flush()
             except IntegrityError:
                 result = await session.execute(select(User).where(User.telegram_id == telegram_id))
-                user = result.scalar_one()
+                existing = result.scalar_one_or_none()
+                if existing is None:
+                    # Boshqa tranzaksiya insertni bekor qilgan bo'lishi mumkin.
+                    # Bir marta qayta urinamiz; aks holda asl IntegrityError saqlanadi.
+                    try:
+                        async with session.begin_nested():
+                            session.add(user)
+                            await session.flush()
+                            if welcome_coins > 0:
+                                session.add(
+                                    CoinTransaction(
+                                        user_id=user.id,
+                                        amount=welcome_coins,
+                                        balance_after=welcome_coins,
+                                        tx_type=TX_NEW,
+                                        description="Yangi foydalanuvchi boshlang‘ich bonusi",
+                                        reference_id=f"{TX_NEW}:{user.id}",
+                                        meta={},
+                                    )
+                                )
+                            await session.flush()
+                    except IntegrityError:
+                        result = await session.execute(
+                            select(User).where(User.telegram_id == telegram_id)
+                        )
+                        existing = result.scalar_one_or_none()
+                        if existing is None:
+                            raise
+                    else:
+                        existing = user
+                user = existing
             return user
 
         new_first = first_name[:128] if first_name else user.first_name
@@ -112,7 +142,23 @@ class UserService:
                 result = await session.execute(
                     select(Group).where(Group.telegram_chat_id == telegram_chat_id)
                 )
-                group = result.scalar_one()
+                existing = result.scalar_one_or_none()
+                if existing is None:
+                    candidate = group
+                    try:
+                        async with session.begin_nested():
+                            session.add(candidate)
+                            await session.flush()
+                    except IntegrityError:
+                        result = await session.execute(
+                            select(Group).where(Group.telegram_chat_id == telegram_chat_id)
+                        )
+                        existing = result.scalar_one_or_none()
+                        if existing is None:
+                            raise
+                    else:
+                        existing = candidate
+                group = existing
                 if title:
                     group.title = clean_title
                 group.username = username
@@ -140,15 +186,14 @@ class UserService:
             )
             gm = gm_res.scalar_one_or_none()
             if gm is None:
+                candidate = GroupMember(
+                    group_id=group.id,
+                    user_id=user_id,
+                    last_seen=utcnow(),
+                )
                 try:
                     async with session.begin_nested():
-                        session.add(
-                            GroupMember(
-                                group_id=group.id,
-                                user_id=user_id,
-                                last_seen=utcnow(),
-                            )
-                        )
+                        session.add(candidate)
                         await session.flush()
                 except IntegrityError:
                     gm_res = await session.execute(
@@ -157,7 +202,25 @@ class UserService:
                             GroupMember.user_id == user_id,
                         )
                     )
-                    gm = gm_res.scalar_one()
+                    existing = gm_res.scalar_one_or_none()
+                    if existing is None:
+                        try:
+                            async with session.begin_nested():
+                                session.add(candidate)
+                                await session.flush()
+                        except IntegrityError:
+                            gm_res = await session.execute(
+                                select(GroupMember).where(
+                                    GroupMember.group_id == group.id,
+                                    GroupMember.user_id == user_id,
+                                )
+                            )
+                            existing = gm_res.scalar_one_or_none()
+                            if existing is None:
+                                raise
+                        else:
+                            existing = candidate
+                    gm = existing
                     gm.last_seen = utcnow()
                     await session.flush()
             else:

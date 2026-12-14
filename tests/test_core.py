@@ -3,6 +3,7 @@ from types import SimpleNamespace
 
 import pytest
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 
 from models.card import Card
 from models.user_card import UserCard
@@ -16,7 +17,56 @@ from services.ranking_service import RankingService
 from services.search_service import SearchService
 from services.transfer_service import TransferService
 from services.user_service import InsufficientCoinsError, UserService
+from services.welcome_bonus_service import WelcomeBonusService
 from utils.tg_helpers import is_admin_user
+
+
+@pytest.mark.asyncio
+async def test_upsert_user_recovers_when_concurrent_insert_rolls_back(monkeypatch):
+    class Result:
+        def scalar_one_or_none(self):
+            return None
+
+    class Nested:
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, exc_type, exc, tb):
+            return False
+
+    class RaceSession:
+        def __init__(self):
+            self.execute_count = 0
+            self.flush_count = 0
+
+        async def execute(self, _stmt):
+            self.execute_count += 1
+            return Result()
+
+        def begin_nested(self):
+            return Nested()
+
+        def add(self, _obj):
+            return None
+
+        async def flush(self):
+            self.flush_count += 1
+            if self.flush_count == 1:
+                raise IntegrityError("insert", {}, Exception("race"))
+
+    async def zero_bonus(_session):
+        return 0
+
+    monkeypatch.setattr(WelcomeBonusService, "get_amount", zero_bonus)
+
+    user = await UserService.upsert_user(
+        RaceSession(),
+        telegram_id=1810320938,
+        username="race_user",
+        first_name="Race",
+    )
+
+    assert user.telegram_id == 1810320938
 
 
 @pytest.mark.asyncio
