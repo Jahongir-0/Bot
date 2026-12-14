@@ -22,7 +22,8 @@ class User(Base, TimestampMixin):
     telegram_id: Mapped[int] = mapped_column(BigInteger, unique=True, nullable=False, index=True)
     username: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
     first_name: Mapped[str] = mapped_column(String(128), nullable=False, default="Collector")
-    language: Mapped[Optional[str]] = mapped_column(String(5), nullable=True)  # uz | en | ru
+    # uz | en | ru. Bazada ustun NOT NULL bo'lishi mumkin: har doim qiymat yoziladi (standart «uz»)
+    language: Mapped[str] = mapped_column(String(5), nullable=False, default="uz", server_default="uz")
     coins: Mapped[int] = mapped_column(BigInteger, nullable=False, default=100)
     locked_coins: Mapped[int] = mapped_column(BigInteger, nullable=False, default=0)
     total_cards: Mapped[int] = mapped_column(Integer, nullable=False, default=0)

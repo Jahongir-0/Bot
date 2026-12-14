@@ -43,8 +43,9 @@ def create_bot(settings: Settings) -> Bot:
         from middlewares.i18n_mw import I18nRequestMiddleware
         from utils.translator import load_dictionaries
 
-        load_dictionaries()
-        bot.session.middleware(I18nRequestMiddleware())
+        if settings.i18n_enabled:
+            load_dictionaries()
+            bot.session.middleware(I18nRequestMiddleware())
     except Exception as exc:  # pragma: no cover
         logger.warning("Til middleware ulanmadi: %s", exc)
     try:  # vaqtinchalik tarmoq uzilishlarida so'rovni qayta yuborish (eng tashqi middleware)

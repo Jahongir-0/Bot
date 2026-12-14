@@ -14,7 +14,6 @@ import logging
 import os
 import re
 from contextvars import ContextVar
-from difflib import SequenceMatcher
 from functools import lru_cache
 from typing import Dict, List, Optional, Tuple
 
@@ -52,43 +51,6 @@ _TPL: Dict[str, Dict[str, Tuple["re.Pattern", str, int]]] = {"en": {}, "ru": {}}
 _TPL_INDEX: Dict[str, Dict[str, List[Tuple[str, str]]]] = {"en": {}, "ru": {}}
 _LOADED = False
 
-_PLACEHOLDER = re.compile(r"\{[A-Za-z_][A-Za-z0-9_]*\}")
-_WORD = re.compile(r"[0-9A-Za-zА-Яа-яЁёʻ’‘`]+(?:['ʻ’‘`][0-9A-Za-zА-Яа-яЁё]+)*")
-
-
-def _normalize_template(text: str) -> str:
-    return _PLACEHOLDER.sub("{}", text)
-
-
-def _fallback_mapping(lang: str) -> Dict[str, str]:
-    """Eski utils.i18n.TEXTS lug'atidan boshlang'ich tarjimalarni oladi."""
-    try:
-        from utils.i18n import TEXTS
-    except Exception as exc:  # pragma: no cover
-        logger.warning("Eski i18n lug'ati yuklanmadi: %s", exc)
-        return {}
-
-    uz = TEXTS.get("uz", {})
-    target = TEXTS.get(lang, {})
-    mapping: Dict[str, str] = {}
-    for key, source in uz.items():
-        translated = target.get(key)
-        if not isinstance(translated, str) or not translated:
-            continue
-        mapping[_normalize_template(source)] = _normalize_template(translated)
-
-        source_words = _WORD.findall(source)
-        target_words = _WORD.findall(translated)
-        matcher = SequenceMatcher(None, source_words, target_words)
-        for op, i1, i2, j1, j2 in matcher.get_opcodes():
-            if op != "replace":
-                continue
-            src = " ".join(source_words[i1:i2]).strip()
-            dst = " ".join(target_words[j1:j2]).strip()
-            if src and dst and src != dst:
-                mapping.setdefault(src, dst)
-    return mapping
-
 
 def _build_index(mapping: Dict[str, str]) -> Dict[str, List[str]]:
     idx: Dict[str, List[str]] = {}
@@ -106,7 +68,7 @@ def load_dictionaries(force: bool = False) -> None:
     if _LOADED and not force:
         return
     for lang in ("en", "ru"):
-        merged = _fallback_mapping(lang)
+        merged: Dict[str, str] = {}
         path = os.path.join(_LOCALES_DIR, f"{lang}.json")
         if os.path.exists(path):
             try:

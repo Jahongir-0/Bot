@@ -49,7 +49,7 @@ def _col_defs(dialect: str):
             ("status_reason", "VARCHAR(255)"),
         ],
         "users": [
-            ("language", "VARCHAR(5)"),
+            ("language", "VARCHAR(5) NOT NULL DEFAULT 'uz'"),
             ("referred_by_id", "INTEGER"),
             ("referral_count", "INTEGER NOT NULL DEFAULT 0"),
             ("locked_coins", "BIGINT NOT NULL DEFAULT 0"),

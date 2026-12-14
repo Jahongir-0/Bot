@@ -12,6 +12,7 @@ from models.group import Group, GroupMember
 from models.transaction import CoinTransaction
 from models.user import User
 from models.user_card import UserCard
+from utils.i18n import detect_lang
 from services.settings_service import SettingsService
 from services.welcome_bonus_service import TX_NEW, WelcomeBonusService
 from utils.constants import Rarity
@@ -31,6 +32,7 @@ class UserService:
         telegram_id: int,
         username: Optional[str],
         first_name: str,
+        language_code: Optional[str] = None,
     ) -> User:
         clean_username = username.lstrip("@").lower() if username else None
         result = await session.execute(select(User).where(User.telegram_id == telegram_id))
@@ -42,6 +44,7 @@ class UserService:
                 telegram_id=telegram_id,
                 username=clean_username,
                 first_name=first_name[:128] if first_name else "Collector",
+                language=detect_lang(language_code),  # yangi foydalanuvchi: Telegram tili bo'yicha (uz/en/ru)
                 coins=welcome_coins,
                 stats={"claims": 0, "trades": 0, "sales": 0, "welcome_notice": welcome_coins},
                 last_activity=now,
@@ -68,8 +71,6 @@ class UserService:
                 result = await session.execute(select(User).where(User.telegram_id == telegram_id))
                 existing = result.scalar_one_or_none()
                 if existing is None:
-                    # Boshqa tranzaksiya insertni bekor qilgan bo'lishi mumkin.
-                    # Bir marta qayta urinamiz; aks holda asl IntegrityError saqlanadi.
                     try:
                         async with session.begin_nested():
                             session.add(user)
