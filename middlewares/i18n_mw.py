@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import logging
+import re
 from typing import Any, Dict, Optional
 
 from aiogram import BaseMiddleware
@@ -80,6 +81,17 @@ async def lang_for_chat(chat_id: Any) -> str:
     return GROUP_LANG.get(cid, "uz")
 
 
+_HTML_TAG = re.compile(r"<[^>]+>")
+_LIMITS = {"text": 4096, "caption": 1024}
+
+
+def _fit(original: str, translated: str, limit: int) -> str:
+    """Tarjima Telegram chegarasidan oshsa asl matn yuboriladi (xabar umuman ketmay qolmasin)."""
+    if len(_HTML_TAG.sub("", translated)) > limit >= len(_HTML_TAG.sub("", original)):
+        return original
+    return translated
+
+
 def _tr_markup(markup: Any, lang: str) -> Any:
     if not isinstance(markup, InlineKeyboardMarkup):
         return markup
@@ -135,7 +147,23 @@ class I18nRequestMiddleware(BaseRequestMiddleware):
                 for f in ("text", "caption", "title", "description", "question"):
                     v = getattr(method, f, None)
                     if isinstance(v, str) and v:
-                        setattr(method, f, translate_text(v, lang))
+                        done_text = translate_text(v, lang)
+                        setattr(method, f, _fit(v, done_text, _LIMITS[f]) if f in _LIMITS else done_text)
+                # Telegram cheklovi: tugma bosilgandagi ogohlantirish 200 belgidan oshmasin
+                if type(method).__name__ == "AnswerCallbackQuery":
+                    alert = getattr(method, "text", None)
+                    if isinstance(alert, str) and len(alert) > 200:
+                        setattr(method, "text", alert[:199] + "…")
+                # editMessageMedia / sendMediaGroup: izoh media obyektining ichida bo'ladi
+                media = getattr(method, "media", None)
+                if media is not None and not isinstance(media, str):
+                    items = media if isinstance(media, list) else [media]
+                    done = [
+                        m.model_copy(update={"caption": _fit(m.caption, translate_text(m.caption, lang), 1024)})
+                        if isinstance(getattr(m, "caption", None), str) else m
+                        for m in items
+                    ]
+                    setattr(method, "media", done if isinstance(media, list) else done[0])
                 rm = getattr(method, "reply_markup", None)
                 if rm is not None:
                     setattr(method, "reply_markup", _tr_markup(rm, lang))

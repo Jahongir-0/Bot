@@ -22,7 +22,7 @@ from utils.tg_helpers import schedule_delete
 logger = logging.getLogger(__name__)
 
 CLEAN_DELAY = None      # bot javoblari O'CHIRILMAYDI (menyu va natijalar guruhda qoladi)
-USER_CMD_DELAY = 1.5    # foydalanuvchi yozgan buyruq xabari shuncha soniyadan keyin o'chadi
+USER_CMD_DELAY = None   # guruhdagi buyruq xabarlari o'chirilmaydi; javob berishdan oldin yo'qolmasligi uchun
 
 CLEAN_COMMANDS = {
     "daily", "me", "profil", "profilim", "cards", "collection", "top", "help", "menu",
@@ -83,7 +83,8 @@ class GroupCleanupMiddleware(BaseMiddleware):
         finally:
             _collector.reset(token)
             try:
-                schedule_delete(event.bot, event.chat.id, [event.message_id], delay=USER_CMD_DELAY)
+                if USER_CMD_DELAY:
+                    schedule_delete(event.bot, event.chat.id, [event.message_id], delay=USER_CMD_DELAY)
                 if CLEAN_DELAY and bucket:
                     schedule_delete(event.bot, event.chat.id, bucket, delay=CLEAN_DELAY)
             except Exception:  # pragma: no cover

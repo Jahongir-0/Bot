@@ -54,7 +54,6 @@ async def cb_ach_list(callback: CallbackQuery, db_user: User) -> None:
     async with get_session() as session:
         all_ach, unlocked = await GameplayService.get_user_achievements(session, db_user.id)
     await edit_or_answer(callback, _ach_text(all_ach, unlocked), reply_markup=ach_kb(callback.from_user.id))
-    await callback.answer()
 
 
 async def _render_style(callback: CallbackQuery, user_id: int) -> None:

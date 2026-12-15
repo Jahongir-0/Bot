@@ -44,6 +44,7 @@ def create_engine_from_url(database_url: Optional[str] = None) -> AsyncEngine:
             cursor.execute("PRAGMA foreign_keys=ON;")
             cursor.execute("PRAGMA journal_mode=WAL;")
             cursor.execute("PRAGMA synchronous=NORMAL;")
+            cursor.execute("PRAGMA busy_timeout=5000;")  # "database is locked" xatosining oldini oladi
             cursor.close()
 
     return eng

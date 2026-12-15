@@ -178,7 +178,6 @@ async def cb_games_menu(callback: CallbackQuery, db_user: User) -> None:
         text,
         reply_markup=_games_kb_from_state(callback.from_user.id, st),
     )
-    await callback.answer()
 
 
 @router.callback_query(GameCb.filter(F.act == "dice"))
@@ -196,7 +195,6 @@ async def cb_game_dice(callback: CallbackQuery, db_user: User) -> None:
         f"🎲 <b>SONNI TANLANG</b>\n\nTosh qaysi songa tushadi deb o‘ylaysiz?\n🏆 To‘g‘ri topsangiz: <b>+{fmt_coins(st['cfg'].get('dice_jackpot_reward', 300))} 🪙</b>",
         reply_markup=dice_pick_kb(callback.from_user.id),
     )
-    await callback.answer()
 
 
 @router.callback_query(GameCb.filter(F.act == "pick"))
@@ -275,7 +273,6 @@ async def cb_game_flip_menu(callback: CallbackQuery, db_user: User) -> None:
         ),
         reply_markup=coinflip_pick_kb(callback.from_user.id),
     )
-    await callback.answer()
 
 
 @router.callback_query(GameCb.filter(F.act == "flip_go"))
@@ -318,7 +315,6 @@ async def cb_game_flip_go(callback: CallbackQuery, callback_data: GameCb, db_use
         ),
         reply_markup=b.as_markup(),
     )
-    await callback.answer()
 
 
 @router.callback_query(GameCb.filter(F.act == "lucky"))
@@ -336,7 +332,6 @@ async def cb_game_lucky_menu(callback: CallbackQuery, db_user: User) -> None:
         f"🃏 <b>OMADLI KARTA</b>\n{LINE_SEP}\n3 ta yopiq kartadan birini tanlang va tasodifiy coin yuting!\n🎟 Qolgan urinishlar: <b>{left}/{st['lucky_limit']}</b>",
         reply_markup=lucky_pick_kb(callback.from_user.id),
     )
-    await callback.answer()
 
 
 @router.callback_query(GameCb.filter(F.act == "lucky_pick"))
@@ -379,7 +374,6 @@ async def cb_game_lucky_pick(callback: CallbackQuery, callback_data: GameCb, db_
         ),
         reply_markup=b.as_markup(),
     )
-    await callback.answer()
 
 
 @router.callback_query(GameCb.filter(F.act == "slots"))
@@ -406,7 +400,6 @@ async def cb_game_slots_menu(callback: CallbackQuery, db_user: User) -> None:
         ),
         reply_markup=slots_bet_kb(callback.from_user.id),
     )
-    await callback.answer()
 
 
 @router.callback_query(GameCb.filter(F.act == "slots_go"))
@@ -495,7 +488,6 @@ async def cb_game_mines_menu(callback: CallbackQuery, db_user: User) -> None:
             ),
             reply_markup=mines_board_kb(callback.from_user.id, gstate["opened"], gstate["bombs"], False, cashout_amt=cash_amt),
         )
-        await callback.answer()
         return
 
     st = await _game_state(uid)
@@ -519,7 +511,6 @@ async def cb_game_mines_menu(callback: CallbackQuery, db_user: User) -> None:
         ),
         reply_markup=mines_bet_kb(callback.from_user.id),
     )
-    await callback.answer()
 
 
 @router.callback_query(GameCb.filter(F.act == "mines_go"))
@@ -550,7 +541,6 @@ async def cb_game_mines_go(callback: CallbackQuery, callback_data: GameCb, db_us
         ),
         reply_markup=mines_board_kb(callback.from_user.id, [], state_obj["bombs"], False, cashout_amt=0),
     )
-    await callback.answer()
 
 
 @router.callback_query(GameCb.filter(F.act == "mines_open"))
@@ -593,7 +583,6 @@ async def cb_game_mines_open(callback: CallbackQuery, callback_data: GameCb, db_
             cashout_amt=(payout if outcome == "safe" else 0),
         ),
     )
-    await callback.answer()
 
 
 @router.callback_query(GameCb.filter(F.act == "mines_cash"))
@@ -627,7 +616,6 @@ async def cb_game_mines_cash(callback: CallbackQuery, db_user: User) -> None:
         f"{msg}\n{LINE_SEP}\n💰 Balans: <b>{fmt_coins(new_coins)} 🪙</b>\n🎟 Qoldi: <b>{left}/{limit_now}</b>",
         reply_markup=mines_board_kb(callback.from_user.id, gstate["opened"], gstate["bombs"], True, cashout_amt=0),
     )
-    await callback.answer()
 
 
 @router.callback_query(GameCb.filter(F.act == "mines_noop"))
@@ -662,7 +650,6 @@ async def cb_game_wheel_menu(callback: CallbackQuery, db_user: User) -> None:
         ),
         reply_markup=wheel_menu_kb(callback.from_user.id, cost),
     )
-    await callback.answer()
 
 
 @router.callback_query(GameCb.filter(F.act == "wheel_go"))
@@ -702,7 +689,6 @@ async def cb_game_wheel_go(callback: CallbackQuery, db_user: User) -> None:
         ),
         reply_markup=b.as_markup(),
     )
-    await callback.answer()
 
 
 # ===========================================================================
@@ -761,7 +747,6 @@ async def cb_game_anim_menu(callback: CallbackQuery, callback_data: GameCb, db_u
         ),
         reply_markup=b.as_markup(),
     )
-    await callback.answer()
 
 
 @router.callback_query(GameCb.filter(F.act == "an_go"))
@@ -856,7 +841,6 @@ async def cb_game_chest_menu(callback: CallbackQuery, db_user: User) -> None:
         ),
         reply_markup=b.as_markup(),
     )
-    await callback.answer()
 
 
 @router.callback_query(GameCb.filter(F.act == "chest_pick"))
@@ -924,7 +908,6 @@ async def cb_game_seq_menu(callback: CallbackQuery, db_user: User) -> None:
             ),
             reply_markup=seq_pad_kb(callback.from_user.id, ExtraGamesService.SEQ_RUNES),
         )
-        await callback.answer()
         return
 
     st = await _game_state(uid)
@@ -950,7 +933,6 @@ async def cb_game_seq_menu(callback: CallbackQuery, db_user: User) -> None:
         ),
         reply_markup=seq_bet_kb(callback.from_user.id),
     )
-    await callback.answer()
 
 
 @router.callback_query(GameCb.filter(F.act == "seq_go"))
@@ -1028,6 +1010,7 @@ async def cb_game_seq_tap(callback: CallbackQuery, callback_data: GameCb, db_use
             gstate["finished"] = True
             _SEQ_ACTIVE.pop(uid, None)
             seq_str = " → ".join(ExtraGamesService.SEQ_RUNES[i] for i in gstate.get("seq", []))
+            await callback.answer("Vaqt tugadi!")
             await edit_or_answer(
                 callback,
                 (
@@ -1040,9 +1023,7 @@ async def cb_game_seq_tap(callback: CallbackQuery, callback_data: GameCb, db_use
                     "🧠 Yana o‘ynash",
                     GameCb(owner_id=callback.from_user.id, act="seq").pack(),
                     1,
-                ),
-            )
-            await callback.answer("Vaqt tugadi!")
+                ), answer=False)
             return
 
         new_coins = 0
@@ -1061,12 +1042,11 @@ async def cb_game_seq_tap(callback: CallbackQuery, callback_data: GameCb, db_use
         await callback.answer(msg[:190], show_alert=True)
         return
     if outcome == "progress":
+        await callback.answer("✅ To‘g‘ri!")
         await edit_or_answer(
             callback,
             msg,
-            reply_markup=seq_pad_kb(callback.from_user.id, ExtraGamesService.SEQ_RUNES),
-        )
-        await callback.answer("✅ To‘g‘ri!")
+            reply_markup=seq_pad_kb(callback.from_user.id, ExtraGamesService.SEQ_RUNES), answer=False)
         return
 
     _SEQ_ACTIVE.pop(uid, None)
@@ -1079,4 +1059,3 @@ async def cb_game_seq_tap(callback: CallbackQuery, callback_data: GameCb, db_use
         left,
     )
     await edit_or_answer(callback, txt, reply_markup=kb)
-    await callback.answer()

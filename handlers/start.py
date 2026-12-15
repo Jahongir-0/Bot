@@ -10,7 +10,7 @@ from aiogram.types import CallbackQuery, ChatMemberUpdated, InlineKeyboardButton
 from aiogram.utils.keyboard import InlineKeyboardBuilder
 
 from database.session import get_session
-from keyboards.main_menu import back_home_kb, main_menu_kb
+from keyboards.main_menu import back_home_kb, help_kb, main_menu_kb
 from models.user import User
 from services.community_service import CommunityService
 from models.base import ensure_utc, utcnow
@@ -29,40 +29,66 @@ from utils.tg_helpers import append_private_ad, edit_or_answer, is_admin_user, s
 logger = logging.getLogger(__name__)
 router = Router(name="start")
 
-WELCOME_TEXT = (
-    "🎴 <b>Anime Card Collection</b> — anime kartalarini yig‘ish o‘yini!\n\n"
-    "📌 <b>Qisqacha:</b> guruhlarda kartalar tashlanadi, siz personaj ismini topib kartani olasiz. "
-    "Kartalaringizni yig‘ing, almashing, soting va reytingda yuqoriga chiqing."
-)
+WELCOME_TEXT = "🎴 Anime kartalarini yig‘ing, almashing va reytingda birinchi bo‘ling!"
 
 HELP_TEXT = (
-    "❓ <b>QO‘LLANMA</b>\n"
-    "━━━━━━━━━━━━━━━\n"
-    "<b>1️⃣ Karta qanday olinadi?</b>\n"
-    "Botni guruhga qo‘shing. Guruhda yashirin ismli karta rasmi tashlanadi. "
-    "Xabarga <b>REPLY</b> qilib personaj ismini yozing — birinchi to‘g‘ri topgan kartani oladi!\n\n"
-    "<b>2️⃣ Bosh menyu bo‘limlari</b>\n"
-    "👤 <b>Profilim</b> — kartalarim, istaklar, yutuqlar, vazifalar, do‘stlar, sozlamalar\n"
-    "🛒 <b>Savdo</b> — market, bot do‘koni, auksion, event, almashish, sovg‘a\n"
-    "🎮 <b>O‘yinlar</b> — mini o‘yinlar, viktorina, paketlar\n"
-    "🎁 <b>Bonus</b> — har kuni bepul coin va karta\n"
-    "🏆 <b>Reyting</b> — eng kuchli kolleksiyalar, boylik va daraja\n\n"
-    "<b>3️⃣ Tezkor buyruqlar</b>\n"
-    "/menu — bosh menyu · /me — profil · /cards — kartalarim\n"
-    "/savdo — savdo markazi · /game — o‘yinlar · /daily — kunlik bonus\n"
-    "/search — qidiruv · /sendcoin @user 500 — coin yuborish · /top — reyting\n"
-    "/income — passiv daromad · /battle — karta jangi\n\n"
-    "💬 Savol yoki taklif bo‘lsa, <b>Aloqa</b> tugmasi orqali adminga yozing."
+    "❓ <b>QO‘LLANMA</b>\n\n"
+    "Boshlash juda oson — 3 qadam:\n\n"
+    "<b>1.</b> 🎁 <b>Bonus</b> oling — har kuni bepul coin va karta\n"
+    "<b>2.</b> 🎴 <b>Karta</b> yig‘ing — guruhda personaj ismini toping\n"
+    "<b>3.</b> 🏆 <b>Reytingda</b> yuqoriga chiqing\n\n"
+    "👇 Batafsil ma’lumot uchun mavzuni tanlang:"
 )
+
+HELP_TOPICS = {
+    "help_cards": (
+        "🎴 <b>KARTA QANDAY OLINADI?</b>\n\n"
+        "<b>1.</b> Botni guruhga qo‘shing\n"
+        "<b>2.</b> Guruhda ismi yashirilgan karta rasmi chiqadi\n"
+        "<b>3.</b> Rasmga <b>javob (reply)</b> qilib personaj ismini yozing\n\n"
+        "⚡ Birinchi to‘g‘ri topgan kartani oladi!"
+    ),
+    "help_trade": (
+        "🛒 <b>SAVDO QANDAY QILINADI?</b>\n\n"
+        "🛒 <b>Market</b> — boshqa o‘yinchilardan sotib oling yoki soting\n"
+        "🏛 <b>Bot do‘koni</b> — kartani botga soting\n"
+        "🔨 <b>Auksion</b> — eng yuqori narx bergan yutadi\n"
+        "🤝 <b>Almashish</b> — kartaga karta almashing\n"
+        "🎁 <b>Sovg‘a</b> — do‘stingizga karta yoki coin yuboring"
+    ),
+    "help_coins": (
+        "🪙 <b>COIN QANDAY TOPILADI?</b>\n\n"
+        "🎁 <b>Bonus</b> — har kuni kiring\n"
+        "💰 <b>Daromad</b> — kartalaringiz coin ishlab beradi\n"
+        "📋 <b>Vazifalar</b> — bajaring va mukofot oling\n"
+        "🎮 <b>O‘yinlar</b> — omadingizni sinang\n"
+        "👥 <b>Do‘stlar</b> — taklif qiling va bonus oling"
+    ),
+    "help_cmd": (
+        "⌨️ <b>TEZKOR BUYRUQLAR</b>\n\n"
+        "/menu — bosh menyu\n"
+        "/me — profil\n"
+        "/cards — kartalarim\n"
+        "/daily — kunlik bonus\n"
+        "/income — passiv daromad\n"
+        "/game — o‘yinlar\n"
+        "/battle — karta jangi\n"
+        "/savdo — savdo markazi\n"
+        "/search — qidiruv\n"
+        "/sendcoin — coin yuborish\n"
+        "/top — reyting\n"
+        "/lang — tilni almashtirish"
+    ),
+}
 
 
 def _home_text(db_user: User, welcome: str = WELCOME_TEXT) -> str:
     return (
-        "🏠 <b>BOSH MENU</b>\n"
-        "━━━━━━━━━━━━━━━\n"
-        f"👤 <b>{esc(db_user.display_name)}</b>\n"
-        f"🪙 <b>{fmt_coins(db_user.coins)}</b> coin  ·  ⚡ <b>{db_user.level}</b>-daraja  ·  🎴 <b>{db_user.total_cards}</b> karta\n"
-        "━━━━━━━━━━━━━━━\n"
+        "🏠 <b>BOSH MENU</b>\n\n"
+        f"👋 <b>{esc(db_user.display_name)}</b>\n"
+        f"<blockquote>🪙 Coin: <b>{fmt_coins(db_user.coins)}</b>\n"
+        f"🎴 Kartalar: <b>{db_user.total_cards}</b>\n"
+        f"⚡ Daraja: <b>{db_user.level}</b></blockquote>\n"
         f"{welcome}\n\n"
         "👇 <b>Bo‘limni tanlang:</b>"
     )
@@ -190,13 +216,8 @@ async def cmd_start(
 
         await show_quiz_intro(message, message.from_user.id, int(args[5:]), db_user.id)
         return
-    welcome_txt = WELCOME_TEXT
-    fresh_user = db_user
+    fresh_user, welcome_txt = await _load_home_context(db_user)
     async with get_session() as session:
-        sync_runtime_ranks(await GameplayService.get_rank_definitions(session))
-        custom_w = await SettingsService.get_value(session, "welcome_text", WELCOME_TEXT)
-        if custom_w:
-            welcome_txt = str(custom_w)
         fresh = await session.get(User, db_user.id)
         if fresh is not None:
             fresh_user = fresh
@@ -273,7 +294,7 @@ async def cmd_cancel(message: Message, state: FSMContext) -> None:
 
 @router.message(Command("help"))
 async def cmd_help(message: Message) -> None:
-    await message.answer(HELP_TEXT, reply_markup=back_home_kb(message.from_user.id))
+    await message.answer(HELP_TEXT, reply_markup=help_kb(message.from_user.id))
 
 
 @router.callback_query(NavCb.filter(F.target == "home"))
@@ -307,7 +328,16 @@ async def cb_old_group_menu(callback: CallbackQuery, db_user: User, is_bot_admin
 
 @router.callback_query(NavCb.filter(F.target == "help"))
 async def cb_help(callback: CallbackQuery) -> None:
-    await edit_or_answer(callback, HELP_TEXT, reply_markup=back_home_kb(callback.from_user.id))
+    await edit_or_answer(callback, HELP_TEXT, reply_markup=help_kb(callback.from_user.id))
+
+
+@router.callback_query(NavCb.filter(F.target.in_(set(HELP_TOPICS))))
+async def cb_help_topic(callback: CallbackQuery, callback_data: NavCb) -> None:
+    await edit_or_answer(
+        callback,
+        HELP_TOPICS[callback_data.target],
+        reply_markup=back_home_kb(callback.from_user.id, back_target="help"),
+    )
 
 
 ADMIN_HOWTO = (

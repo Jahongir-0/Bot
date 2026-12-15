@@ -69,6 +69,9 @@ class GlobalAuthAndBanMiddleware(BaseMiddleware):
         if tg_user is None or tg_user.is_bot:
             return None
 
+        # Erta javoblar ("biroz kuting" va h.k.) ham foydalanuvchi tilida chiqsin
+        set_current_lang(LANG_CACHE.get(tg_user.id))
+
         is_payment = isinstance(event, Message) and event.successful_payment is not None
         # Albom (bir nechta rasm bir yo'la) xabarlari bir vaqtda keladi — spam deb tashlab yubormaymiz
         is_album_part = isinstance(event, Message) and bool(getattr(event, "media_group_id", None))
@@ -134,6 +137,7 @@ class GlobalAuthAndBanMiddleware(BaseMiddleware):
             if user.language not in SUPPORTED_LANGS:
                 user.language = "uz"
             LANG_CACHE[tg_user.id] = user.language
+            set_current_lang(user.language)
 
             # Muddati o'tgan temp ban avtomatik yechiladi
             now_dt = utcnow()

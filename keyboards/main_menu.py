@@ -24,31 +24,41 @@ def _nav(owner_id: int, text: str, target: str) -> InlineKeyboardButton:
 
 
 def main_menu_kb(owner_id: int, is_admin: bool = False) -> InlineKeyboardMarkup:
-    """BOSH MENU (v3): har kunlik odat tugmalari yuqorida.
-    Profilim  | Reyting
-    Bonus     | Daromad
-    Jang      | O'yinlar
-    Savdo     | Qidiruv
-    Vip       | Stars
-    Xabarlar  | Aloqa
-    Qo'llanma
+    """BOSH MENU (v4): eng ko'p ishlatiladigan bo'limlar yuqorida.
+    Kartalarim | Profil
+    Bonus      | Daromad
+    O'yinlar   | Jang
+    Savdo      | Qidiruv
+    Reyting | VIP | Stars
+    Xabarlar   | Aloqa
+    Qo'llanma  | Til
     """
     b = InlineKeyboardBuilder()
-    b.row(_nav(owner_id, "👤 Profilim", "profile"), _nav(owner_id, "🏆 Reyting", "ranking"))
+    b.row(_nav(owner_id, "🎴 Kartalarim", "cards"), _nav(owner_id, "👤 Profilim", "profile"))
     b.row(_nav(owner_id, "🎁 Bonus", "daily"), _nav(owner_id, "💰 Daromad", "income"))
-    b.row(_nav(owner_id, "⚔️ Jang", "battle"), _nav(owner_id, "🎮 O‘yinlar", "grp_play"))
+    b.row(_nav(owner_id, "🎮 O‘yinlar", "grp_play"), _nav(owner_id, "⚔️ Jang", "battle"))
     b.row(_nav(owner_id, "🛒 Savdo", "savdo"), _nav(owner_id, "🔍 Qidiruv", "search"))
     b.row(
-        InlineKeyboardButton(text="💎 Vip", callback_data=VipCb(owner_id=owner_id, act="v").pack()),
+        _nav(owner_id, "🏆 Reyting", "ranking"),
+        InlineKeyboardButton(text="💎 VIP", callback_data=VipCb(owner_id=owner_id, act="v").pack()),
         _nav(owner_id, "⭐ Stars", "stars"),
     )
     b.row(
         InlineKeyboardButton(text="🔔 Xabarlar", callback_data=NotifCb(owner_id=owner_id, act="v").pack()),
         InlineKeyboardButton(text="💬 Aloqa", callback_data=SupCb(owner_id=owner_id, act="v").pack()),
     )
-    b.row(_nav(owner_id, "❓ Qo‘llanma", "help"))
+    b.row(_nav(owner_id, "❓ Qo‘llanma", "help"), _nav(owner_id, "🌐 Til", "lang_menu"))
     if is_admin:
         b.row(InlineKeyboardButton(text="🛡️ Admin Panel", callback_data=AdminCb(owner_id=owner_id, section="home").pack()))
+    return b.as_markup()
+
+
+def help_kb(owner_id: int) -> InlineKeyboardMarkup:
+    """Qo'llanma mavzulari."""
+    b = InlineKeyboardBuilder()
+    b.row(_nav(owner_id, "🎴 Karta olish", "help_cards"), _nav(owner_id, "🛒 Savdo qilish", "help_trade"))
+    b.row(_nav(owner_id, "🪙 Coin topish", "help_coins"), _nav(owner_id, "⌨️ Buyruqlar", "help_cmd"))
+    b.row(_nav(owner_id, "🏠 Bosh Menu", "home"))
     return b.as_markup()
 
 

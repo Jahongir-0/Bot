@@ -62,6 +62,18 @@ def _build_index(mapping: Dict[str, str]) -> Dict[str, List[str]]:
     return idx
 
 
+def _merge_entry(mapping: Dict[str, str], key: str, value: str) -> None:
+    """Tarjima qator-qator bajariladi: ko'p qatorli yozuv qatorlarga ajratib qo'shiladi."""
+    keys, values = key.split("\n"), value.split("\n")
+    if len(keys) != len(values):
+        mapping[key] = value
+        return
+    for k, v in zip(keys, values):
+        k, v = k.strip(), v.strip()
+        if k and v and k.replace("{}", "").strip():
+            mapping.setdefault(k, v)
+
+
 def load_dictionaries(force: bool = False) -> None:
     """locales/*.json fayllarini o'qiydi (+ eski utils/i18n.py dan moslab olingan boshlang'ich tarjimalar)."""
     global _LOADED
@@ -74,7 +86,9 @@ def load_dictionaries(force: bool = False) -> None:
             try:
                 with open(path, "r", encoding="utf-8") as fh:
                     data = json.load(fh)
-                merged.update({str(k): str(v) for k, v in data.items() if k and v})
+                for k, v in data.items():
+                    if k and v:
+                        _merge_entry(merged, str(k), str(v))
             except Exception as exc:
                 logger.warning("%s o'qilmadi: %s", path, exc)
         plain = {k: v for k, v in merged.items() if "{}" not in k}
@@ -94,6 +108,7 @@ def load_dictionaries(force: bool = False) -> None:
                 tidx.setdefault(anchor[:2], []).append((anchor, k))
         _TPL[lang], _TPL_INDEX[lang] = tpl, tidx
     translate_text.cache_clear()
+    _translate_line.cache_clear()
     _LOADED = True
 
 
@@ -103,6 +118,7 @@ def set_card_names(lang: str, names: Dict[str, str]) -> None:
     _CARD_NAMES[lang] = names
     _CARD_INDEX[lang] = _build_index(names)
     translate_text.cache_clear()
+    _translate_line.cache_clear()
 
 
 def _is_boundary(text: str, pos: int) -> bool:
@@ -170,6 +186,7 @@ def _segments(line: str, lang: str) -> str:
 _WRAP = re.compile(r"^(\s*(?:<[^>]+>\s*)*)(.*?)((?:\s*</?[^>]+>)*\s*)$", re.S)
 
 
+@lru_cache(maxsize=16384)
 def _translate_line(line: str, lang: str) -> str:
     if not line.strip():
         return line

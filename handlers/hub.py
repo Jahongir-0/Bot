@@ -13,16 +13,14 @@ from utils.tg_helpers import edit_or_answer
 router = Router(name="hub")
 
 SAVDO_TEXT = (
-    "🛒 <b>SAVDO MARKAZI</b>\n"
-    "━━━━━━━━━━━━━━━\n"
-    "Kartalaringiz bilan nima qilmoqchisiz?\n\n"
-    "🛒 <b>Market</b> — foydalanuvchilar bilan karta sotib oling yoki soting\n"
-    "🏛 <b>Bot Do‘koni</b> — kartani botga soting yoki bot zaxirasidan sotib oling\n"
-    "🔨 <b>Auksion</b> — eng yuqori stavka bergan karta egasi bo‘ladi\n"
+    "🛒 <b>SAVDO MARKAZI</b>\n\n"
+    "🛒 <b>Market</b> — sotib olish va sotish\n"
+    "🏛 <b>Bot do‘koni</b> — botga sotish yoki botdan olish\n"
+    "🔨 <b>Auksion</b> — eng yuqori narx yutadi\n"
     "🎯 <b>Event</b> — cheklangan maxsus kartalar\n"
-    "🤝 <b>Almashish</b> — do‘stingiz bilan karta kartaga almashing\n"
-    "🎁 <b>Sovg‘a berish</b> — do‘stga karta yoki coin yuboring\n\n"
-    "💡 <i>O‘z kartangizni sotish/auksionga qo‘yish: 👤 Profilim → 🎴 Kartalarim.</i>"
+    "🤝 <b>Almashish</b> — kartaga karta\n"
+    "🎁 <b>Sovg‘a</b> — karta yoki coin yuborish\n\n"
+    "💡 <i>Kartangizni sotish uchun: 🎴 Kartalarim bo‘limiga kiring.</i>"
 )
 
 
@@ -34,27 +32,22 @@ def _games_flags(cfg: dict) -> tuple[bool, bool]:
 
 
 def games_hub_text(has_games: bool, has_pack: bool) -> str:
-    lines = [
-        "🎮 <b>O‘YINLAR MARKAZI</b>",
-        "━━━━━━━━━━━━━━━",
-        "O‘ynang, coin va XP yutib oling:\n",
-    ]
+    lines = ["🎮 <b>O‘YINLAR MARKAZI</b>", "", "O‘ynang va coin yutib oling!", ""]
     if has_games:
         lines.append("🎲 <b>Mini o‘yinlar</b> — slot, dart, sandiq va boshqalar")
     lines += [
-        "🧠 <b>Viktorina</b> — savollarga javob bering, mukofot oling",
+        "🧠 <b>Viktorina</b> — savolga javob bering",
         "🎯 <b>Eventlar</b> — cheklangan maxsus kartalar",
-        "📋 <b>Vazifalar</b> — bajaring, mukofot oling",
+        "📋 <b>Vazifalar</b> — bajaring va mukofot oling",
     ]
     if has_pack:
-        lines.append("🎁 <b>Paketlar</b> — coin evaziga tasodifiy karta oching")
+        lines.append("🎁 <b>Paketlar</b> — tasodifiy karta oching")
     return "\n".join(lines)
 
 
 @router.callback_query(NavCb.filter(F.target == "savdo"))
 async def cb_savdo_hub(callback: CallbackQuery) -> None:
     await edit_or_answer(callback, SAVDO_TEXT, reply_markup=savdo_hub_kb(callback.from_user.id))
-    await callback.answer()
 
 
 @router.message(Command("savdo", "shop"))
@@ -72,4 +65,3 @@ async def cb_games_hub(callback: CallbackQuery) -> None:
         games_hub_text(has_games, has_pack),
         reply_markup=games_hub_kb(callback.from_user.id, has_games, has_pack),
     )
-    await callback.answer()

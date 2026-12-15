@@ -130,7 +130,6 @@ async def cb_auction_new(callback: CallbackQuery, callback_data: AucCb, db_user:
         ),
         reply_markup=user_auction_pick_card_kb(callback.from_user.id, rows, page=page, total=total),
     )
-    await callback.answer()
 
 
 @router.callback_query(AucCb.filter(F.act == "uc_new"))
@@ -168,7 +167,6 @@ async def cb_auction_pick_uc(callback: CallbackQuery, callback_data: AucCb, stat
         ),
         reply_markup=cancel_kb,
     )
-    await callback.answer()
 
 
 @router.message(V2UserStates.waiting_user_auc_price, NotCommandFilter())

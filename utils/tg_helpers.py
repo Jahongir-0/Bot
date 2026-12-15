@@ -174,7 +174,9 @@ async def edit_or_answer(
     text: str,
     reply_markup: Optional[InlineKeyboardMarkup] = None,
     disable_web_page_preview: bool = False,
+    answer: bool = True,
 ) -> None:
+    """answer=False — callback allaqachon javoblangan (ortiqcha API so'rovi yuborilmaydi)."""
     lpo = LinkPreviewOptions(is_disabled=True) if disable_web_page_preview else None
     if isinstance(target, Message):
         await target.answer(text, reply_markup=reply_markup, link_preview_options=lpo)
@@ -240,6 +242,8 @@ async def edit_or_answer(
             except TelegramRetryAfter as exc2:
                 note_flood(msg.chat.id, exc2.retry_after)
                 return
+    if not answer:
+        return
     try:
         await target.answer()
     except TelegramBadRequest:
