@@ -44,8 +44,8 @@ def test_daily_drop_count_follows_member_count():
 
 def test_slot_times_are_spread_over_the_whole_day():
     tz = ZoneInfo(get_settings().timezone)
-    day = date.today() + timedelta(days=1)
     now_local = datetime.now(tz)
+    day = now_local.date() + timedelta(days=1)
     for count in (2, 10, 100):
         times = DropService.generate_slot_times(day, tz, DEFAULT_DROP_RULES, count, now_local)
         assert len(times) == count
@@ -93,7 +93,9 @@ async def test_user_duplicate_drop_claim_levels_up_card(db_session):
 async def test_drop_limit_is_enforced(db_session):
     owner = await _user(db_session, 8201)
     grp = await _group(db_session, -100821, owner)
-    card = (await db_session.execute(select(Card).where(Card.drop_limit == 1).limit(1))).scalar_one()
+    card = (await db_session.execute(select(Card).limit(1))).scalar_one()
+    card.drop_limit = 1
+    await db_session.flush()
     first = await DropService.create_active_drop(db_session, grp, card)
     second = await DropService.create_active_drop(db_session, grp, card)
     assert first is not None and second is None
@@ -164,11 +166,11 @@ async def test_find_cards_by_name_for_give(db_session):
 @pytest.mark.asyncio
 async def test_rank_defaults_and_admin_changes(db_session):
     cfg = await SettingsService.get_rarity_config(db_session)
-    assert cfg["Basic"] == {"value": 1000, "drops": 3}
-    assert cfg["Elita"] == {"value": 2500, "drops": 2}
-    assert cfg["Epic"] == {"value": 5000, "drops": 2}
-    assert cfg["Legend"] == {"value": 10000, "drops": 1}
-    assert cfg["Mythic"] == {"value": 25000, "drops": 1}
+    assert cfg["Basic"] == {"value": 1000, "drops": 6}
+    assert cfg["Elita"] == {"value": 2500, "drops": 5}
+    assert cfg["Epic"] == {"value": 5000, "drops": 4}
+    assert cfg["Legend"] == {"value": 10000, "drops": 3}
+    assert cfg["Mythic"] == {"value": 25000, "drops": 2}
 
     await SettingsService.set_rarity_config(db_session, "Epic", value=6000, drops=4)
     cfg = await SettingsService.get_rarity_config(db_session)
