@@ -847,10 +847,6 @@ def stars_shop_kb(owner_id: int, packages: List[Dict]) -> InlineKeyboardMarkup:
         )
     builder.row(
         InlineKeyboardButton(
-            text="⬅️ ORQAGA",
-            callback_data=NavCb(owner_id=owner_id, target="profile").pack(),
-        ),
-        InlineKeyboardButton(
             text="🏠 BOSH MENU",
             callback_data=NavCb(owner_id=owner_id, target="home").pack(),
         ),

@@ -19,7 +19,8 @@ SAVDO_TEXT = (
     "🔨 <b>Auksion</b> — eng yuqori narx yutadi\n"
     "🎯 <b>Event</b> — cheklangan maxsus kartalar\n"
     "🤝 <b>Almashish</b> — kartaga karta\n"
-    "🎁 <b>Sovg‘a</b> — karta yoki coin yuborish\n\n"
+    "🎁 <b>Sovg‘a</b> — karta yoki coin yuborish\n"
+    "📩 <b>Takliflar</b> — kartalaringizga kelgan takliflar\n\n"
     "💡 <i>Kartangizni sotish uchun: 🎴 Kartalarim bo‘limiga kiring.</i>"
 )
 
@@ -37,7 +38,7 @@ def games_hub_text(has_games: bool, has_pack: bool) -> str:
         lines.append("🎲 <b>Mini o‘yinlar</b> — slot, dart, sandiq va boshqalar")
     lines += [
         "🧠 <b>Viktorina</b> — savolga javob bering",
-        "🎯 <b>Eventlar</b> — cheklangan maxsus kartalar",
+        "⚔️ <b>Jang</b> — kartalaringiz bilan duel",
         "📋 <b>Vazifalar</b> — bajaring va mukofot oling",
     ]
     if has_pack:

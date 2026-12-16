@@ -66,7 +66,7 @@ async def _show_menu(target, owner: int, db_user: User) -> None:
     b.row(InlineKeyboardButton(text=("🔴 " if subs else "") + f"⭐ Obuna bonuslari{f' ({len(subs)})' if subs else ''}", callback_data=_qcb(owner, "subs")))
     b.row(InlineKeyboardButton(text=("🔴 " if any(i.completed and not i.claimed for i in main_items) else "") + "🏆 Asosiy yutuqlar", callback_data=_qcb(owner, "main")))
     b.row(
-        InlineKeyboardButton(text="⬅️ PROFIL", callback_data=NavCb(owner_id=owner, target="profile").pack()),
+        InlineKeyboardButton(text="⬅️ O‘YINLAR", callback_data=NavCb(owner_id=owner, target="grp_play").pack()),
         InlineKeyboardButton(text="🏠 BOSH MENU", callback_data=NavCb(owner_id=owner, target="home").pack()),
     )
     await edit_or_answer(target, "\n".join(lines), reply_markup=b.as_markup())

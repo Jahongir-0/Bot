@@ -195,3 +195,11 @@ class SuggestCb(CallbackData, prefix="sug"):
     p: int = 1
     ext: str = ""
 
+
+
+class GAdmCb(CallbackData, prefix="gad"):
+    """Bosh admin guruh paneli: owner_id — admin, t — foydalanuvchi (DB id), a — amal, x — qo'shimcha."""
+    owner_id: int
+    t: int
+    a: str
+    x: str = ""

@@ -239,7 +239,7 @@ async def on_successful_payment(message: Message, db_user: User) -> None:
         f"✅ <b>TO‘LOV MUVAFFAQIYATLI!</b>\n\n"
         f"⭐ Sarflandi: <b>{order.stars_amount} Stars</b>\n"
         f"🪙 Hisobingizga qo‘shildi: <b>+{fmt_coins(order.coins_amount)} coins</b>",
-        reply_markup=back_home_kb(message.from_user.id, "profile"),
+        reply_markup=back_home_kb(message.from_user.id, "home"),
     )
 
 
@@ -367,7 +367,7 @@ async def _handle_vip_payment(message: Message, db_user: User) -> None:
                 f"💎 <b>{esc(tier.get('name', tier_key))} FAOLLASHTIRILDI!</b>\n\n"
                 f"⭐ To‘landi: <b>{sp.total_amount} Stars</b>\n"
                 f"⏳ Muddati: <b>{days} kun</b>",
-                reply_markup=back_home_kb(message.from_user.id, "profile"),
+                reply_markup=back_home_kb(message.from_user.id, "home"),
             )
             return
         await session.rollback()

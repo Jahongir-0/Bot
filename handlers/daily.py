@@ -80,7 +80,7 @@ async def _handle_daily(target, owner_id: int, db_user: User) -> None:
         else:
             await session.rollback()
 
-    kb = back_home_kb(owner_id, "profile")
+    kb = back_home_kb(owner_id, "home")
     if not res.success:
         already = "Allaqachon" in res.message or "allaqachon" in res.message
         text = (
