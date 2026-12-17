@@ -198,31 +198,29 @@ async def op_give_card(bot, admin_id: int, user_id: int, card_id: int, level: in
                 select(UserCard).where(UserCard.user_id == user_id, UserCard.card_id == card_id).order_by(UserCard.id).limit(1)
             )
         ).scalar_one_or_none()
-        dm_text = ""
+        maxed = uc is not None and int(uc.level or 1) >= int(cfg["max_level"])
+        if maxed:
+            name, tg_id, cname = _name(user), user.telegram_id, esc(card.character_name)
+            dm_text = f"👑 Sizda <b>{cname}</b> kartasi bor va uning darajasi maksimal qilingan. Karta qayta berilmadi."
+            maxed_message = f"👑 Bu karta <b>{name}</b>da bor va darajasi maksimal qilingan. Karta qayta berilmadi."
+        else:
+            maxed_message = ""
+            dm_text = ""
         if uc is not None:
             before = int(uc.level or 1)
-            if level > before:
-                uc.level = level
-                await session.flush()
-                await UserService.recompute_card_counts(session, user_id, add_xp=0)
-                await CommunityService.log_audit(
-                    session,
-                    admin_id,
-                    "give_card_level",
-                    "user",
-                    str(user_id),
-                    details={"card": card_id, "from": before, "to": level},
-                )
-                outcome = f"🔁 Kartasi bor edi — daraja <b>{before} → {level}</b>"
-                dm_text = (
-                    f"🎁 Admin kartangiz darajasini o‘zgartirdi: "
-                    f"<b>{esc(card.character_name)}</b> · <b>{before} → {level}</b>"
-                )
+            if maxed:
+                outcome = "👑 Daraja maksimal qilingan."
             else:
-                outcome = f"🔁 Kartasi bor edi — daraja <b>{before}</b>, o‘zgartirilmadi."
+                given = await AdminService.give_card_to_user(session, admin_id, user_id, card_id, level=level)
+                if given is None:
+                    await session.rollback()
+                    return False, "❌ Karta darajasini oshirib bo‘lmadi."
+                await session.refresh(uc)
+                after = int(uc.level or 1)
+                outcome = f"🔁 Kartasi bor edi — daraja <b>{before} → {after}</b>"
                 dm_text = (
-                    f"ℹ️ Sizda <b>{esc(card.character_name)}</b> kartasi allaqachon bor "
-                    f"(daraja {before}); daraja o‘zgartirilmadi."
+                    f"🎁 Admin sizdagi <b>{esc(card.character_name)}</b> "
+                    f"kartasini <b>{before} → {after}</b> darajaga oshirdi."
                 )
         else:
             given = await AdminService.give_card_to_user(session, admin_id, user_id, card_id, level=level)
@@ -231,10 +229,13 @@ async def op_give_card(bot, admin_id: int, user_id: int, card_id: int, level: in
                 return False, "❌ Karta berib bo‘lmadi."
             outcome = f"🆕 Yangi karta, daraja <b>{level}</b>"
             dm_text = f"🎁 Admin sizga karta berdi: <b>{esc(card.character_name)}</b> ({get_rarity_meta(card.rarity).emoji})"
-        await session.commit()
+        if not maxed:
+            await session.commit()
         name, tg_id, cname = _name(user), user.telegram_id, esc(card.character_name)
         emoji = get_rarity_meta(card.rarity).emoji
     await _dm(bot, tg_id, dm_text)
+    if maxed:
+        return False, maxed_message
     return True, f"✅ <b>{name}</b> ga <b>{emoji} {cname}</b> berildi\n{outcome}"
 
 
@@ -484,7 +485,8 @@ async def on_admin_cb(callback: CallbackQuery, callback_data: GAdmCb) -> None:
             text = (
                 f"🎴 <b>{meta.emoji} {esc(card.character_name)}</b>\n"
                 f"📺 {esc(card.anime_name)} · ⭐ {esc(meta.name)}\n\n"
-                "⚡ <b>Qaysi darajada beramiz?</b>\n<i>Kartasi bor bo‘lsa, daraja shunga ko‘tariladi.</i>"
+                "⚡ <b>Qaysi darajada beramiz?</b>\n"
+                "<i>Kartasi bor bo‘lsa, keyingi darajaga ko‘tariladi. Maksimal darajada qayta berilmaydi.</i>"
             )
             kb = _levels_kb(owner, t, card.id, int(cfg["max_level"]), "k")
         elif a == "v":
