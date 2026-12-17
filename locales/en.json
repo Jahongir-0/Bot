@@ -1870,5 +1870,21 @@
  "↩️ Orqaga (oldingi ro‘yxat)": "↩️ Back (previous list)",
  "⭐ RANKNI TANLANG:": "⭐ CHOOSE A RANK:",
  "🎡 AYLANTIRISH ({} 🪙)": "🎡 SPIN ({} 🪙)",
- "🎡 BEPUL AYLANTIRISH": "🎡 FREE SPIN"
+ "🎡 BEPUL AYLANTIRISH": "🎡 FREE SPIN",
+ "📩 <b>Takliflar</b> — kartalaringizga kelgan takliflar": "📩 <b>Offers</b> — offers for your cards",
+ "⚔️ <b>Jang</b> — kartalaringiz bilan duel": "⚔️ <b>Battle</b> — duel with your cards",
+ "⬅️ O‘YINLAR": "⬅️ GAMES",
+ "⚡ <b>{}</b> sizdan sal oldinroq to‘g‘ri yozdi — karta unga berildi.": "⚡ <b>{}</b> typed the correct name a moment before you — the card went to them.",
+ "🍀 Keyingi kartada omad!": "🍀 Better luck next card!",
+ "✅ <b>To‘g‘ri!</b> +{} 🪙 berildi{}": "✅ <b>Correct!</b> +{} 🪙 added{}",
+ "🔥 {} ketma-ket g‘alaba! Bonus: <b>+{}%</b>": "🔥 {} wins in a row! Bonus: <b>+{}%</b>",
+ "🎁 Admin balansingizni o‘zgartirdi: <b>{}{}</b> 🪙": "🎁 An admin changed your balance: <b>{}{}</b> 🪙",
+ "💰 Balans: <b>{}</b> 🪙": "💰 Balance: <b>{}</b> 🪙",
+ "🚫 Siz {} gacha bloklandingiz.": "🚫 You are blocked until {}.",
+ "🚫 Siz umrbod bloklandingiz.": "🚫 You have been blocked permanently.",
+ "Sabab: {}": "Reason: {}",
+ "✅ Blokingiz olib tashlandi. Botdan foydalanishingiz mumkin.": "✅ Your block was lifted. You can use the bot again.",
+ "💎 Admin sizga <b>{}</b> berdi ({} kun).": "💎 An admin gave you <b>{}</b> ({} days).",
+ "⏳ Muddat: {}": "⏳ Valid until: {}",
+ "🎁 Admin sizga karta berdi: <b>{}</b> ({})": "🎁 An admin gave you a card: <b>{}</b> ({})"
 }

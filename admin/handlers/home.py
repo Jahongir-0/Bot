@@ -36,7 +36,22 @@ router.callback_query.filter(IsAdminFilter())
 router.callback_query.middleware(_AdminRbacCallbackMiddleware())
 
 
+_HOME_CACHE: dict = {"t": 0.0, "text": ""}
+_HOME_TTL = 10.0  # soniya: admin paneli tez ochilsin (har bosishda 6 ta so'rov yubormaymiz)
+
+
 async def _build_admin_home_text() -> str:
+    import time
+
+    now = time.monotonic()
+    if _HOME_CACHE["text"] and now - _HOME_CACHE["t"] < _HOME_TTL:
+        return _HOME_CACHE["text"]
+    text = await _build_admin_home_text_uncached()
+    _HOME_CACHE.update(t=now, text=text)
+    return text
+
+
+async def _build_admin_home_text_uncached() -> str:
     async with get_session() as session:
         u_cnt = int((await session.execute(select(func.count(User.id)))).scalar_one() or 0)
         g_cnt = int((await session.execute(select(func.count(Group.id)).where(Group.is_active.is_(True), Group.bot_status == "active"))).scalar_one() or 0)

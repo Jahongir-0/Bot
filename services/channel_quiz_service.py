@@ -3,7 +3,10 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from collections import OrderedDict
+from types import SimpleNamespace
 import re
+import time
 import uuid
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
@@ -25,6 +28,16 @@ MIN_REWARD = 1
 MAX_REWARD = 10_000_000
 DEFAULT_TIMEOUT = 600
 NEXT_DELAY = 10
+
+HINT_AT = 0.5            # vaqtning yarmi o'tganda maslahat beriladi
+STREAK_STEP_PCT = 10     # har ketma-ket g'alaba uchun +10%
+STREAK_MAX_PCT = 50
+
+# Xotiradagi tezkor indeks: noto'g'ri javoblar bazaga umuman tegmaydi (har izoh uchun DB so'rovi yo'q)
+_OPEN: Dict[str, Dict[str, Any]] = {}     # "chat:msg" -> {"answers", "char", "aliases"}
+_CLOSED: "OrderedDict[str, bool]" = OrderedDict()
+_LEGACY: Dict[str, Any] = {"t": 0.0, "keys": set()}
+_LEGACY_TTL = 30.0
 
 _LOCK = asyncio.Lock()
 _TASKS: set[asyncio.Task] = set()
@@ -90,15 +103,45 @@ def format_ranking(scores: Dict[str, Any], total: int) -> str:
     return "\n".join(lines)
 
 
-def _question_text(question: Dict[str, Any], reward: int) -> str:
+def _question_text(question: Dict[str, Any], reward: int, number: int = 0, total: int = 0, timeout: int = DEFAULT_TIMEOUT) -> str:
+    head = f"<b>KANAL VIKTORINASI</b> · {number}/{total}" if number and total else "<b>KANAL VIKTORINASI!</b>"
     return (
         "🧠━━━━━━━━━━━━━━🧠\n"
-        "<b>KANAL VIKTORINASI!</b>\n\n"
+        f"{head}\n\n"
         f"{question.get('text', '')}\n\n"
-        "💬 Javobni <b>izohda</b> yozing — birinchi to‘g‘ri javob "
-        f"bergan <b>{fmt_coins(reward)}</b> 🪙 yutadi!\n"
+        "💬 Javobni <b>izohda</b> yozing — <b>eng birinchi</b> to‘g‘ri yozgan "
+        f"<b>{fmt_coins(reward)}</b> 🪙 yutadi!\n"
+        f"⏱ Vaqt: <b>{max(1, timeout // 60)} daqiqa</b> · 💡 yarmida maslahat beriladi\n"
+        f"🔥 Ketma-ket yutsangiz bonus: +{STREAK_STEP_PCT}% (eng ko‘pi +{STREAK_MAX_PCT}%)\n"
         "🧠━━━━━━━━━━━━━━🧠"
     )
+
+
+def question_matches(question: Dict[str, Any], guess: str) -> bool:
+    """Javob to'g'rimi? Karta-savollarda personaj ismi qulay (so'z tartibi, alias, kichik xato) tekshiriladi."""
+    if question.get("char"):
+        from services.drop_service import DropService
+
+        fake = SimpleNamespace(character_name=question["char"], aliases=list(question.get("aliases") or []))
+        if DropService.matches_character_guess(fake, guess):
+            return True
+    return _matches(guess, question.get("answers", []))
+
+
+def hint_text(question: Dict[str, Any]) -> str:
+    """Vaqtning yarmida beriladigan maslahat."""
+    custom = str(question.get("hint") or "").strip()
+    shown = str(question.get("display") or (question.get("answers") or [""])[0]).strip()
+    letters = len(re.sub(r"\s+", "", shown))
+    first = shown[:1].upper()
+    base = f"{letters} ta harf, birinchisi «{first}»" if shown else ""
+    return "💡 <b>Maslahat:</b> " + " · ".join(x for x in (custom, base) if x)
+
+
+def streak_bonus(base_reward: int, streak: int) -> tuple[int, int]:
+    """(yakuniy mukofot, bonus foizi). Ketma-ket g'alaba bonusi."""
+    pct = min(STREAK_MAX_PCT, STREAK_STEP_PCT * max(0, streak - 1))
+    return base_reward + base_reward * pct // 100, pct
 
 
 def _parse_time(value: Any) -> Optional[datetime]:
@@ -139,6 +182,91 @@ class ChannelQuizService:
         task.add_done_callback(_TASKS.discard)
 
     @staticmethod
+    def _keys_of(question: Dict[str, Any]) -> List[str]:
+        return [f"{p['chat']}:{p['msg']}" for p in question.get("posts", [])]
+
+    @staticmethod
+    def _index_open(question: Dict[str, Any]) -> None:
+        for key in ChannelQuizService._keys_of(question):
+            _OPEN[key] = {"answers": question.get("answers", []), "char": question.get("char"),
+                          "aliases": question.get("aliases") or []}
+            _CLOSED.pop(key, None)
+
+    @staticmethod
+    def _index_close(question: Dict[str, Any]) -> None:
+        for key in ChannelQuizService._keys_of(question):
+            _OPEN.pop(key, None)
+            _CLOSED[key] = True
+            while len(_CLOSED) > 2000:
+                _CLOSED.popitem(last=False)
+
+    @staticmethod
+    def quick_state(key: str) -> Optional[str]:
+        """'open' | 'closed' | None — faqat xotiradan (bazasiz, bir zumda)."""
+        if key in _OPEN:
+            return "open"
+        if key in _CLOSED:
+            return "closed"
+        return None
+
+    @staticmethod
+    def quick_match(key: str, guess: str) -> bool:
+        q = _OPEN.get(key)
+        return bool(q) and question_matches(q, guess)
+
+    @staticmethod
+    async def is_legacy_key(key: str) -> bool:
+        """Eski (bitta savollik) viktorina postimi? 30 soniya keshlanadi — har izohda bazaga bormaymiz."""
+        now = time.monotonic()
+        if now - float(_LEGACY["t"]) > _LEGACY_TTL:
+            try:
+                async with get_session() as session:
+                    cfg = await HubService.get_config(session)
+                _LEGACY["keys"] = {k for k, v in (cfg.get("quizzes") or {}).items() if v.get("status") == "open"}
+            except Exception as exc:  # pragma: no cover
+                logger.debug("legacy viktorina keshi: %s", exc)
+            _LEGACY["t"] = now
+        return key in _LEGACY["keys"]
+
+    @staticmethod
+    async def build_card_questions(count: int) -> List[Dict[str, Any]]:
+        """Katalogdan tasodifiy personajlarni tanlab «Bu qaysi personaj?» savollarini yaratadi (rasm bilan)."""
+        from sqlalchemy import func, select
+
+        from models.card import Card
+        from utils.tg_helpers import card_image_ref
+
+        async with get_session() as session:
+            cards = (
+                await session.execute(
+                    select(Card).where(Card.is_deleted.is_(False), Card.image.is_not(None))
+                    .order_by(func.random()).limit(max(count * 6, 30))
+                )
+            ).scalars().all()
+        out: List[Dict[str, Any]] = []
+        seen: set[str] = set()
+        for c in cards:
+            name = (c.character_name or "").strip()
+            ref = card_image_ref(c)
+            key = normalize(name)
+            if len(key) < 3 or not ref or key in seen:
+                continue
+            seen.add(key)
+            aliases = [str(a) for a in (c.aliases or []) if str(a).strip()][:6]
+            out.append({
+                "text": "🖼 <b>Rasmdagi personaj kim?</b>\n<i>Ismini (yoki familiyasini) yozing.</i>",
+                "photo": ref,
+                "answers": parse_answers([name] + aliases),
+                "char": name,
+                "aliases": aliases,
+                "display": name,
+                "hint": f"📺 Anime: <b>{esc(c.anime_name or '—')}</b>",
+            })
+            if len(out) >= count:
+                break
+        return out
+
+    @staticmethod
     async def get_running() -> Optional[Dict[str, Any]]:
         async with _LOCK:
             async with get_session() as session:
@@ -164,6 +292,10 @@ class ChannelQuizService:
                     "text": text,
                     "photo": item.get("photo"),
                     "answers": answers,
+                    "char": item.get("char"),
+                    "aliases": list(item.get("aliases") or []),
+                    "hint": item.get("hint"),
+                    "display": item.get("display"),
                     "shown": False,
                     "status": "pending",
                     "winner": None,
@@ -191,6 +323,10 @@ class ChannelQuizService:
                 sessions = await ChannelQuizService._load(session)
                 if any(value.get("status") == "running" for value in sessions.values()):
                     return None
+                # Eski tugagan sessiyalarni tozalaymiz (hamma sessiya bitta sozlamada saqlanadi — o'sib ketmasin)
+                old = [k for k, v in sessions.items() if v.get("status") != "running"]
+                for k in old[:-3]:
+                    sessions.pop(k, None)
                 sessions[session_id] = new_session
                 await ChannelQuizService._save(session, sessions)
                 await session.commit()
@@ -207,6 +343,9 @@ class ChannelQuizService:
                 if running is None:
                     return False
                 running["status"] = "stopped"
+                for q in running.get("questions", []):
+                    if q.get("status") == "open":
+                        ChannelQuizService._index_close(q)
                 await ChannelQuizService._save(session, sessions)
                 await session.commit()
                 ChannelQuizService._event(str(running["id"])).set()
@@ -219,6 +358,11 @@ class ChannelQuizService:
                 sessions = await ChannelQuizService._load(session)
         for session_id, value in sessions.items():
             if value.get("status") == "running":
+                for q in value.get("questions", []):
+                    if q.get("status") == "open":
+                        ChannelQuizService._index_open(q)
+                    elif q.get("status") == "closed":
+                        ChannelQuizService._index_close(q)
                 ChannelQuizService._schedule(str(session_id))
 
     @staticmethod
@@ -239,14 +383,17 @@ class ChannelQuizService:
                 session_id, quiz_session, question = found
                 if quiz_session.get("status") != "running" or question.get("status") != "open":
                     return {"handled": True, "correct": False}
-                if not _matches(guess, question.get("answers", [])):
+                if not question_matches(question, guess):
                     return {"handled": True, "correct": False}
 
                 question["status"] = "closed"
                 question["winner"] = int(db_user.telegram_id)
-                reward = int(quiz_session["reward"])
-                scores = quiz_session.setdefault("scores", {})
                 tg_id = str(db_user.telegram_id)
+                # Ketma-ket g'alaba bonusi (🔥)
+                streak = int(quiz_session.get("streak", 0)) + 1 if quiz_session.get("last_winner") == tg_id else 1
+                quiz_session["last_winner"], quiz_session["streak"] = tg_id, streak
+                reward, bonus_pct = streak_bonus(int(quiz_session["reward"]), streak)
+                scores = quiz_session.setdefault("scores", {})
                 score = scores.setdefault(tg_id, {"name": db_user.display_name, "correct": 0, "coins": 0})
                 score["name"] = db_user.display_name
                 score["correct"] = int(score.get("correct", 0)) + 1
@@ -263,12 +410,15 @@ class ChannelQuizService:
                 await ChannelQuizService._save(session, sessions)
                 await session.commit()
 
+        ChannelQuizService._index_close(question)
         ChannelQuizService._event(session_id).set()
         return {
             "handled": True,
             "correct": True,
             "reward": reward,
-            "answer": question["answers"][0],
+            "streak": streak,
+            "bonus_pct": bonus_pct,
+            "answer": question.get("display") or question["answers"][0],
             "post_text": question["post_text"],
             "photo": question.get("photo"),
             "posts": list(question.get("posts", [])),
@@ -299,7 +449,10 @@ class ChannelQuizService:
                     return
 
                 if status == "pending":
-                    post_text = _question_text(question, int(quiz_session["reward"]))
+                    post_text = _question_text(
+                        question, int(quiz_session["reward"]), idx + 1, len(quiz_session.get("questions", [])),
+                        int(quiz_session.get("timeout", DEFAULT_TIMEOUT)),
+                    )
                     markup = InlineKeyboardMarkup(
                         inline_keyboard=[await HubService.button_row("🎴 Botda o‘ynash", "ch_quiz")]
                     )
@@ -334,6 +487,7 @@ class ChannelQuizService:
                                 quiz_session.setdefault("posts", {})[f"{chat}:{msg}"] = idx
                             await ChannelQuizService._save(session, sessions)
                             await session.commit()
+                    ChannelQuizService._index_open(question)
                     opened_at = _parse_time(question["opened_at"])
                     remaining = max(0.0, timeout - (datetime.now(timezone.utc) - opened_at).total_seconds())
                 elif status == "open":
@@ -350,10 +504,21 @@ class ChannelQuizService:
                     await asyncio.sleep(NEXT_DELAY)
                     continue
 
+                # Vaqtning yarmida maslahat, so'ng qolgan vaqtni kutamiz
+                first_wait = min(remaining, max(1.0, timeout * HINT_AT))
                 try:
-                    await asyncio.wait_for(event.wait(), timeout=remaining)
+                    await asyncio.wait_for(event.wait(), timeout=first_wait)
                 except asyncio.TimeoutError:
-                    await ChannelQuizService._close_timeout(session_id, idx)
+                    if remaining > first_wait + 1:
+                        await ChannelQuizService._send_hint(session_id, idx)
+                        try:
+                            await asyncio.wait_for(event.wait(), timeout=remaining - first_wait)
+                        except asyncio.TimeoutError:
+                            await ChannelQuizService._close_timeout(session_id, idx)
+                        else:
+                            await ChannelQuizService._close_winner(session_id, idx)
+                    else:
+                        await ChannelQuizService._close_timeout(session_id, idx)
                 else:
                     await ChannelQuizService._close_winner(session_id, idx)
 
@@ -364,6 +529,19 @@ class ChannelQuizService:
             await ChannelQuizService._fail(session_id, f"Kanal viktorinasi xatosi: {exc}")
         finally:
             _SCHEDULED.discard(session_id)
+
+    @staticmethod
+    async def _send_hint(session_id: str, idx: int) -> None:
+        async with _LOCK:
+            async with get_session() as session:
+                sessions = await ChannelQuizService._load(session)
+                quiz_session = sessions.get(session_id)
+                if quiz_session is None or quiz_session.get("status") != "running":
+                    return
+                question = quiz_session["questions"][idx]
+                if question.get("status") != "open":
+                    return
+        await ChannelQuizService._edit_posts(question, f"{question['post_text']}\n\n{hint_text(question)}")
 
     @staticmethod
     async def _advance(session_id: str) -> None:
@@ -392,7 +570,8 @@ class ChannelQuizService:
                 question["winner"] = None
                 await ChannelQuizService._save(session, sessions)
                 await session.commit()
-        answer = question["answers"][0]
+        ChannelQuizService._index_close(question)
+        answer = question.get("display") or question["answers"][0]
         await ChannelQuizService._edit_posts(
             question,
             f"{question['post_text']}\n\n⏱ <b>Vaqt tugadi.</b> To‘g‘ri javob: <b>{esc(answer)}</b>",
@@ -415,7 +594,7 @@ class ChannelQuizService:
             question,
             f"{question['post_text']}\n\n✅ <b>Yakunlandi!</b> "
             f"G‘olib: <b>{esc(score.get('name', '—'))}</b> · "
-            f"javob: <b>{esc(question['answers'][0])}</b>",
+            f"javob: <b>{esc(question.get('display') or question['answers'][0])}</b>",
         )
 
     @staticmethod
