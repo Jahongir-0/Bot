@@ -90,6 +90,13 @@ def admin_v2_home_kb(owner_id: int, allowed_sections: Set[str]) -> InlineKeyboar
             )
     for i in range(0, len(cat_btns), 2):
         builder.row(*cat_btns[i : i + 2])
+    team_text = "👥 Jamoa (adminlar)" if perm_ok(allowed_sections, "admins") else "👤 Mening profilim"
+    builder.row(
+        InlineKeyboardButton(
+            text=team_text,
+            callback_data=AdmV2Cb(owner_id=owner_id, sec="staff", act="v" if perm_ok(allowed_sections, "admins") else "me").pack(),
+        )
+    )
     builder.row(
         InlineKeyboardButton(text="🏠 Bosh menu", callback_data=NavCb(owner_id=owner_id, target="home").pack())
     )
@@ -499,6 +506,7 @@ def admin_rbac_menu_kb(owner_id: int, roles: List[AdminRole], is_super: bool) ->
         b.row(
             InlineKeyboardButton(text="➕ Admin qo‘shish", callback_data=AdmV2Cb(owner_id=owner_id, sec="admins", act="add_pick", p=1).pack()),
         )
+    b.row(InlineKeyboardButton(text="👥 Jamoa: daraja, kasb va tarix", callback_data=AdmV2Cb(owner_id=owner_id, sec="staff", act="v").pack()))
     for r in roles:
         if not r.is_active:
             continue
@@ -569,6 +577,7 @@ def admin_rbac_perms_kb(
                     )
                 )
             b.row(*row_btns)
+        b.row(InlineKeyboardButton(text="🎯 Kasb bo‘yicha tezkor tanlash", callback_data=AdmV2Cb(owner_id=owner_id, sec="admins", act="pre", tid=target_tg_id).pack()))
         b.row(InlineKeyboardButton(text="🔧 FUNKSIYA HUQUQLARI (batafsil)", callback_data=AdmV2Cb(owner_id=owner_id, sec="admins", act="pfun", tid=target_tg_id, ext="").pack()))
     b.row(
         InlineKeyboardButton(
