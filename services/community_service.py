@@ -64,7 +64,14 @@ class CommunityService:
             return hit[1], set(hit[2])
 
         role = await CommunityService.get_admin_role(session, tg_id)
-        if role is None:
+        suspended = False
+        if role is not None:
+            from models.admin import AdminProfile
+
+            suspended = bool(
+                (await session.execute(select(AdminProfile.is_suspended).where(AdminProfile.telegram_id == tg_id))).scalar_one_or_none()
+            )
+        if role is None or suspended:  # to'xtatilgan admin oddiy foydalanuvchi sanaladi
             result: Tuple[bool, Set[str]] = (False, set())
         elif role.is_super_admin:
             result = (True, all_secs)
@@ -923,6 +930,9 @@ class CommunityService:
             )
         )
         await session.flush()
+        from services.admin_staff_service import AdminStaffService  # XP + xavf nazorati
+
+        await AdminStaffService.record_action(session, admin_tg_id, action_type, target_type, target_id, details)
 
     @staticmethod
     async def get_recent_logs(session: AsyncSession, limit: int = 25) -> List[AdminAction]:

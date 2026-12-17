@@ -40,7 +40,10 @@ ACTION_LABELS = {
 
 
 def _label(action: str) -> str:
-    return ACTION_LABELS.get(action, f"▫️ {action}")
+    from services.admin_staff_logic import ACTIONS
+
+    info = ACTIONS.get(action)
+    return info[0] if info else ACTION_LABELS.get(action, f"▫️ {action}")
 
 
 def _cb(owner: int, act: str, **kw) -> str:

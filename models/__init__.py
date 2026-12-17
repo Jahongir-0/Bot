@@ -1,6 +1,6 @@
 """ORM model registry."""
 
-from models.admin import AdminAction, Ban, Setting
+from models.admin import AdminAction, AdminProfile, Ban, Setting
 from models.base import Base
 from models.card import Card
 from models.event import Event
@@ -43,6 +43,7 @@ from models.v2_features import (
 )
 
 __all__ = [
+    "AdminProfile",
     "Achievement",
     "ActiveDrop",
     "AdCampaign",

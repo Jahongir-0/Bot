@@ -155,18 +155,14 @@ def create_dispatcher(lock_manager: LockManager) -> Dispatcher:
                     pass
             cnt = register_network_error()
             if cnt and event.update.bot is not None:
-                from config.settings import get_settings as _gs
+                from services.admin_staff_service import AdminNotifier
 
-                for admin_id in _gs().admin_ids:
-                    try:
-                        await event.update.bot.send_message(
-                            admin_id,
-                            f"📡 <b>Telegram bilan aloqa uzilishlari</b>\nSo‘nggi 15 daqiqada {cnt} ta tarmoq xatosi bo‘ldi "
-                            "(api.telegram.org bilan ulanish uzildi). Bot avtomatik qayta urindi. "
-                            "Agar tez-tez takrorlansa, hosting tarmog‘ini tekshiring.",
-                        )
-                    except Exception:
-                        pass
+                await AdminNotifier.send(
+                    event.update.bot, "network",
+                    f"📡 <b>Telegram bilan aloqa uzilishlari</b>\nSo‘nggi 15 daqiqada {cnt} ta tarmoq xatosi bo‘ldi "
+                    "(api.telegram.org bilan ulanish uzildi). Bot avtomatik qayta urindi. "
+                    "Agar tez-tez takrorlansa, hosting tarmog‘ini tekshiring.",
+                )
             return True
         if isinstance(exc, AttributeError) and "InaccessibleMessage" in str(exc):
             logger.warning("Eski xabar tugmasi bosildi: %s", exc)

@@ -122,6 +122,9 @@ class AdminService:
             )
         )
         await session.flush()
+        from services.admin_staff_service import AdminStaffService  # XP + xavf nazorati
+
+        await AdminStaffService.record_action(session, admin_telegram_id, action_type, target_type, target_id, details)
 
     @staticmethod
     async def get_global_stats(session: AsyncSession) -> Dict[str, int]:
