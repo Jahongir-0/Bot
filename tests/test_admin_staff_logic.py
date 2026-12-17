@@ -55,7 +55,7 @@ def test_notify_defaults_are_quiet():
     # xavfsizlik bosh adminda o'chirilmaydi
     assert L.notify_enabled("security", {"security": False}, True)
     assert not L.notify_enabled("security", {}, False)
-    # admin xohlasa yoqa oladi
+    # bosh admin admin uchun xabar toifasini yoqishi mumkin
     assert L.notify_enabled("drop_schedule", {"drop_schedule": True}, False)
 
 

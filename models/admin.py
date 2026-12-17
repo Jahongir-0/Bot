@@ -59,6 +59,7 @@ class AdminProfile(Base, TimestampMixin):
     level: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
     stats: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
     notify: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
+    ranking_visible: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True, server_default="true")
     alerts: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)   # qoida -> oxirgi ogohlantirish vaqti
     risk_events: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     is_suspended: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)

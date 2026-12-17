@@ -539,6 +539,10 @@ async def cb_hub_quiz(callback: CallbackQuery, callback_data: AdmV2Cb, state: FS
             reply_markup=b.as_markup(),
         )
         return
+    comments_ready, reason = await HubService.quiz_comments_ready(callback.bot, cfg["channels"])
+    if not comments_ready:
+        await callback.answer(f"💬 {reason}"[:190], show_alert=True)
+        return
     if callback_data.act == "quiz":
         o = callback.from_user.id
         b = InlineKeyboardBuilder()

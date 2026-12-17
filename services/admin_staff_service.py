@@ -54,7 +54,7 @@ def _spawn(coro) -> None:
 # ───────────────────────── XABAR YUBORISH (markaziy) ─────────────────────────
 
 class AdminNotifier:
-    """Adminlarga xabar yuboruvchi yagona nuqta. Har bir admin har bir toifani o'zi yoqadi/o'chiradi.
+    """Adminlarga xabar yuboruvchi yagona nuqta. Xabar sozlamalarini faqat bosh admin boshqaradi.
 
     Standart: faqat zarur toifalar (xavfsizlik, xatolik, murojaat...) yoqiq; ma'lumot beruvchi
     xabarlar (drop jadvali, guruh qo'shildi...) hamma uchun O'CHIQ.
@@ -190,7 +190,7 @@ class AdminStaffService:
         p = (await session.execute(select(AdminProfile).where(AdminProfile.telegram_id == tg_id))).scalar_one_or_none()
         if p is not None or not create:
             return p, False
-        p = AdminProfile(telegram_id=tg_id, xp=0, level=1, stats={}, notify={}, alerts={})
+        p = AdminProfile(telegram_id=tg_id, xp=0, level=1, stats={}, notify={}, ranking_visible=True, alerts={})
         xp, stats = 0, {}
         rows = (
             await session.execute(
@@ -423,6 +423,7 @@ class AdminStaffService:
                 "role_name": r.role_name if r else "Bosh admin",
                 "xp": int(p.xp) if p else 0, "level": int(p.level) if p else 1,
                 "stats": dict(p.stats or {}) if p else {}, "suspended": bool(p.is_suspended) if p else False,
+                "ranking_visible": bool(p.ranking_visible) if p else True,
                 "last": p.last_action_at if p else None, "risk": int(p.risk_events) if p else 0,
             })
         out.sort(key=lambda d: (not d["owner"], -d["xp"], d["name"].lower()))

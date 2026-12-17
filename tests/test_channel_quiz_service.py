@@ -1,5 +1,10 @@
+import pytest
+
+from services.hub_service import HubService
 from services.channel_quiz_service import (
     _matches,
+    _publish_question,
+    _question_text,
     format_ranking,
     normalize,
     parse_answers,
@@ -32,3 +37,23 @@ def test_format_ranking_orders_and_uses_total():
     assert "🥇 <b>Ali</b>" in text
     assert "2/3" in text
     assert "🥈 <b>Vali</b>" in text
+
+
+def test_question_text_directs_answers_to_comments():
+    assert "Javobni <b>izohda</b> yozing" in _question_text({"text": "Savol"}, 50)
+
+
+@pytest.mark.asyncio
+async def test_quiz_question_posts_without_inline_markup(monkeypatch):
+    calls = []
+
+    async def fake_post_to_channels(text, photo=None):
+        calls.append((text, photo))
+        return [(-100123, 456)]
+
+    monkeypatch.setattr(HubService, "post_to_channels", staticmethod(fake_post_to_channels))
+
+    posts = await _publish_question("Savol", {"photo": "photo-id"})
+
+    assert calls == [("Savol", "photo-id")]
+    assert posts == [(-100123, 456)]

@@ -1,7 +1,7 @@
 """ADMINLAR JAMOASI: ro'yxat, profil (kasb, daraja, XP, statistika), batafsil tarix, xabar sozlamalari,
-kasb tayinlash va to'xtatish/tiklash.
+reyting ko'rinishi, kasb tayinlash va to'xtatish/tiklash.
 
-- Har bir admin o'z profilini («Mening profilim») ko'ra oladi va o'z xabar sozlamalarini o'zi boshqaradi.
+- Har bir admin umumiy reytingni ko'ra oladi; ko'rinish va xabar sozlamalarini faqat bosh admin boshqaradi.
 - Boshqa adminlarni ko'rish/boshqarish — faqat bosh admin (ADMIN_IDS).
 """
 from __future__ import annotations
@@ -15,9 +15,8 @@ from aiogram.fsm.context import FSMContext
 from aiogram.types import CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup
 from aiogram.utils.keyboard import InlineKeyboardBuilder
 
-from admin.filters import IsAdminFilter, has_admin_perm
+from admin.filters import IsAdminFilter
 from database.session import get_session
-from models.admin import AdminProfile
 from models.user import User
 from models.v2_features import AdminRole
 from services import admin_staff_logic as L
@@ -58,18 +57,37 @@ async def _profile_view(session, tg_id: int, viewer: int, viewer_is_super: bool)
     user = (await session.execute(select(User).where(User.telegram_id == tg_id))).scalar_one_or_none()
     role = (await session.execute(select(AdminRole).where(AdminRole.telegram_id == tg_id))).scalar_one_or_none()
     owner = is_owner_id(tg_id)
+    viewer_is_owner = is_owner_id(viewer)
     name = esc(user.display_name) if user else str(tg_id)
     uname = f" · @{esc(user.username)}" if user and user.username else ""
     me = viewer == tg_id
 
     if owner:
+        prof, _ = await AdminStaffService.get_profile(session, tg_id)
         text = (
             "👑 <b>BOSH ADMIN</b>\n━━━━━━━━━━━━━━━\n"
             f"👤 <b>{name}</b>{uname} · <code>{tg_id}</code>\n"
-            "🏷 Lavozim: <b>Bot egasi</b>\n🛡 Cheklovsiz huquq · hech qachon to‘xtatilmaydi\n"
+            "🏷 Lavozim: <b>Bot egasi</b>\n🛡 Cheklovsiz huquq · hech qachon to‘xtatilmaydi"
+            + (
+                f"\n🏆 Reytingda: <b>{'ko‘rinadi' if prof.ranking_visible else 'yashirin'}</b>\n"
+                if viewer_is_owner else "\n"
+            )
         )
         b = InlineKeyboardBuilder()
-        b.row(_btn("📜 Faoliyat tarixi", viewer, "hist", tg_id), _btn("🔔 Xabarlar", viewer, "ntf", tg_id))
+        b.row(
+            _btn("📜 Faoliyat tarixi", viewer, "hist", tg_id),
+            _btn("🏆 Adminlar reytingi", viewer, "v"),
+        )
+        if viewer_is_owner:
+            b.row(
+                _btn("🔔 Xabarlar", viewer, "ntf", tg_id),
+                _btn(
+                    "🙈 Reytingdan yashirish" if prof.ranking_visible else "👁 Reytingda ko‘rsatish",
+                    viewer,
+                    "rankvis",
+                    tg_id,
+                ),
+            )
         b.row(_btn("⬅️ Jamoa", viewer, "v") if viewer_is_super else InlineKeyboardButton(
             text="⬅️ Admin Panel", callback_data=AdminCb(owner_id=viewer, section="home").pack()))
         return text, b.as_markup()
@@ -106,13 +124,20 @@ async def _profile_view(session, tg_id: int, viewer: int, viewer_is_super: bool)
         f"🕒 Oxirgi faollik: <b>{_fmt_dt(prof.last_action_at)}</b>\n"
         f"📅 Qo‘shilgan: <b>{_fmt_dt(role.created_at if role else None)}</b>{adder}\n"
         f"🔐 Ruxsat: <b>{n_sec}</b> bo‘lim · <b>{n_fun}</b> funksiya\n"
-        f"🔔 Xabar toifalari: <b>{enabled}/{len(L.NOTIFY_CATEGORIES)}</b> yoqiq\n"
-        f"🚨 Xavf hodisalari: <b>{int(prof.risk_events or 0)}</b>\n"
+        + (
+            f"🔔 Xabar toifalari: <b>{enabled}/{len(L.NOTIFY_CATEGORIES)}</b> yoqiq\n"
+            f"🏆 Reytingda: <b>{'ko‘rinadi' if prof.ranking_visible else 'yashirin'}</b>\n"
+            if viewer_is_owner else ""
+        )
+        + f"🚨 Xavf hodisalari: <b>{int(prof.risk_events or 0)}</b>\n"
         f"🛡 Holat: {status}"
     )
     b = InlineKeyboardBuilder()
-    if me and not viewer_is_super:
-        b.row(_btn("📜 Tarixim", viewer, "hist", tg_id), _btn("🔔 Xabarlarim", viewer, "ntf", tg_id))
+    if not viewer_is_owner:
+        b.row(
+            _btn("📜 Tarixim" if me else "📜 Faoliyat tarixi", viewer, "hist", tg_id),
+            _btn("🏆 Reyting", viewer, "v"),
+        )
         b.row(InlineKeyboardButton(text="⬅️ Admin Panel", callback_data=AdminCb(owner_id=viewer, section="home").pack()))
     else:
         b.row(_btn("📜 To‘liq tarix", viewer, "hist", tg_id), _btn("🚨 Xavfli harakatlar", viewer, "hist", tg_id, "danger"))
@@ -121,7 +146,10 @@ async def _profile_view(session, tg_id: int, viewer: int, viewer_is_super: bool)
                                    callback_data=AdmV2Cb(owner_id=viewer, sec="admins", act="edit_p", tid=tg_id).pack()))
         b.row(_btn("🔔 Xabarlar", viewer, "ntf", tg_id),
               _btn("▶️ Tiklash" if prof.is_suspended else "⏸ To‘xtatish", viewer, "susask", tg_id))
-        b.row(_btn("🗑 Adminlikdan olish", viewer, "delask", tg_id))
+        b.row(
+            _btn("🙈 Reytingdan yashirish" if prof.ranking_visible else "👁 Reytingda ko‘rsatish", viewer, "rankvis", tg_id),
+            _btn("🗑 Adminlikdan olish", viewer, "delask", tg_id),
+        )
         b.row(_btn("⬅️ Jamoa", viewer, "v"))
     return text, b.as_markup()
 
@@ -129,30 +157,47 @@ async def _profile_view(session, tg_id: int, viewer: int, viewer_is_super: bool)
 async def _roster_view(owner: int):
     async with get_session() as session:
         rows = await AdminStaffService.roster(session)
-    lines = ["👥 <b>ADMINLAR JAMOASI</b>", "━━━━━━━━━━━━━━━", f"Jami: <b>{len(rows)}</b> ta admin\n"]
+    viewer_is_owner = is_owner_id(owner)
+    ranked = sorted(
+        (row for row in rows if row["ranking_visible"]),
+        key=lambda row: (-row["xp"], row["name"].lower(), row["tg"]),
+    )
+    rank_by_tg = {row["tg"]: index + 1 for index, row in enumerate(ranked)}
+    hidden = [row for row in rows if not row["ranking_visible"]]
+    display_rows = ranked + hidden if viewer_is_owner else ranked
+    heading = "🏆 <b>ADMINLAR REYTINGI</b>"
+    count = (
+        f"Jami admin: <b>{len(rows)}</b> · Reytingda: <b>{len(ranked)}</b>\n"
+        if viewer_is_owner else f"Reytingda: <b>{len(ranked)}</b> ta admin\n"
+    )
+    lines = [heading, "━━━━━━━━━━━━━━━", count]
     b = InlineKeyboardBuilder()
-    medal_i = 0
-    for r in rows:
-        if r["owner"]:
-            lines.append(f"👑 <b>{esc(r['name'])}</b> — Bot egasi")
-            b.row(_btn(f"👑 {r['name'][:30]}", owner, "det", r["tg"]))
+    for r in display_rows:
+        title = "👑 Bot egasi" if r["owner"] else L.title_for(r["profession"], r["level"])
+        flags = (" ⏸" if r["suspended"] else "") + (" 🚨" if r["risk"] else "") if viewer_is_owner else ""
+        if not r["ranking_visible"]:
+            lines.append(
+                f"🙈 <b>{esc(r['name'])}</b>{flags} — Reytingda yashirin · {title} · "
+                f"Lvl <b>{r['level']}</b> · ⭐ {r['xp']:,} XP"
+            )
+            if viewer_is_owner:
+                b.row(_btn(f"🙈 {r['name'][:26]} · yashirin", owner, "det", r["tg"]))
             continue
-        title = L.title_for(r["profession"], r["level"])
-        medal = MEDALS[medal_i] if medal_i < 3 and r["xp"] > 0 else "▫️"
-        medal_i += 1
-        flags = (" ⏸" if r["suspended"] else "") + (" 🚨" if r["risk"] else "")
+        rank = rank_by_tg[r["tg"]]
+        medal = MEDALS[rank - 1] if rank <= len(MEDALS) else f"{rank}."
         cards = r["stats"].get("cards_added", 0)
         lines.append(
             f"{medal} <b>{esc(r['name'])}</b>{flags}\n   {title} · Lvl <b>{r['level']}</b> · ⭐ {r['xp']:,} XP"
             + (f" · 🎴 {cards:,} karta" if cards else "")
         )
-        b.row(_btn(f"{title.split(' ', 1)[0]} {r['name'][:22]} · Lvl {r['level']}", owner, "det", r["tg"]))
-    b.row(
-        InlineKeyboardButton(text="➕ Admin qo‘shish", callback_data=AdmV2Cb(owner_id=owner, sec="admins", act="add_pick", p=1).pack()),
-        InlineKeyboardButton(text="📋 Umumiy jurnal", callback_data=AdmV2Cb(owner_id=owner, sec="logs", act="v").pack()),
-    )
-    b.row(_btn("🔔 Mening xabarlarim", owner, "ntf", owner),
-          InlineKeyboardButton(text="⬅️ Admin Panel", callback_data=AdminCb(owner_id=owner, section="home").pack()))
+        if viewer_is_owner:
+            b.row(_btn(f"{rank}. {r['name'][:32]} · Lvl {r['level']}", owner, "det", r["tg"]))
+    if viewer_is_owner:
+        b.row(
+            InlineKeyboardButton(text="➕ Admin qo‘shish", callback_data=AdmV2Cb(owner_id=owner, sec="admins", act="add_pick", p=1).pack()),
+            InlineKeyboardButton(text="📋 Umumiy jurnal", callback_data=AdmV2Cb(owner_id=owner, sec="logs", act="v").pack()),
+        )
+    b.row(InlineKeyboardButton(text="⬅️ Admin Panel", callback_data=AdminCb(owner_id=owner, section="home").pack()))
     lines.append("\n💡 <i>XP: karta qo‘shish, murojaatga javob, ban va boshqa ishlar uchun beriladi.</i>")
     return "\n".join(lines)[:4000], b.as_markup()
 
@@ -192,7 +237,7 @@ async def _notify_view(owner: int, tg_id: int):
         prefs = dict(prof.notify or {})
     sup = is_owner_id(tg_id) or bool(role and role.is_super_admin)
     lines = [f"🔔 <b>XABAR SOZLAMALARI</b> — {esc(name)}", "━━━━━━━━━━━━━━━",
-             "Qaysi xabarlar kelishini o‘zingiz tanlang. Standart holatda faqat zarurlari yoqiq.\n"]
+             "Bu admin qaysi xabarlarni olishini faqat bosh admin belgilaydi.\n"]
     b = InlineKeyboardBuilder()
     for key, cat in L.NOTIFY_CATEGORIES.items():
         on = L.notify_enabled(key, prefs, sup)
@@ -228,7 +273,10 @@ async def cb_staff(callback: CallbackQuery, callback_data: AdmV2Cb, state: FSMCo
     act, tid, ext, page = callback_data.act, callback_data.tid or me, callback_data.ext, max(1, callback_data.p)
 
     # Boshqa adminlarga tegishli amallar faqat bosh admin uchun; o'zi uchun hamma ruxsat etilgan
-    own_ok = {"me", "hist", "ntf", "ntg"}
+    own_ok = {"me", "hist"}
+    if act in ("ntf", "ntg", "rankvis") and not is_owner_id(me):
+        await callback.answer("⛔ Bu sozlamalarni faqat bosh admin o‘zgartira oladi.", show_alert=True)
+        return
     if tid != me and not sup:
         await callback.answer("⛔ Boshqa adminning ma’lumotini faqat bosh admin ko‘ra oladi.", show_alert=True)
         return
@@ -237,12 +285,9 @@ async def cb_staff(callback: CallbackQuery, callback_data: AdmV2Cb, state: FSMCo
         return
 
     if act == "v":
-        if not sup and not has_admin_perm(callback.from_user, admin_perms, "admins"):
-            act = "me"
-        else:
-            text, kb = await _roster_view(me)
-            await edit_or_answer(callback, text, reply_markup=kb)
-            return
+        text, kb = await _roster_view(me)
+        await edit_or_answer(callback, text, reply_markup=kb)
+        return
 
     if act in ("me", "det"):
         async with get_session() as session:
@@ -267,6 +312,27 @@ async def cb_staff(callback: CallbackQuery, callback_data: AdmV2Cb, state: FSMCo
             return
         text, kb = await _notify_view(me, tid)
         await edit_or_answer(callback, text, reply_markup=kb)
+        return
+
+    if act == "rankvis":
+        async with get_session() as session:
+            prof, _ = await AdminStaffService.get_profile(session, tid)
+            prof.ranking_visible = not bool(prof.ranking_visible)
+            visible = bool(prof.ranking_visible)
+            await CommunityService.log_audit(
+                session,
+                me,
+                "admin_ranking_visibility",
+                "admin",
+                str(tid),
+                details={"visible": visible},
+            )
+            await session.commit()
+        await callback.answer("🏆 Reytingda ko‘rinadi" if visible else "🙈 Reytingda yashirin")
+        async with get_session() as session:
+            text, kb = await _profile_view(session, tid, me, sup)
+            await session.commit()
+        await edit_or_answer(callback, text, reply_markup=kb, answer=False)
         return
 
     if act == "prof":

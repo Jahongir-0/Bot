@@ -11,8 +11,6 @@ import uuid
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 
-from aiogram.types import InlineKeyboardMarkup
-
 from database.session import get_session
 from models.user import User
 from services.hub_service import HubService
@@ -115,6 +113,10 @@ def _question_text(question: Dict[str, Any], reward: int, number: int = 0, total
         f"🔥 Ketma-ket yutsangiz bonus: +{STREAK_STEP_PCT}% (eng ko‘pi +{STREAK_MAX_PCT}%)\n"
         "🧠━━━━━━━━━━━━━━🧠"
     )
+
+
+async def _publish_question(text: str, question: Dict[str, Any]) -> List[tuple[int, int]]:
+    return await HubService.post_to_channels(text, question.get("photo"))
 
 
 def question_matches(question: Dict[str, Any], guess: str) -> bool:
@@ -453,16 +455,9 @@ class ChannelQuizService:
                         question, int(quiz_session["reward"]), idx + 1, len(quiz_session.get("questions", [])),
                         int(quiz_session.get("timeout", DEFAULT_TIMEOUT)),
                     )
-                    markup = InlineKeyboardMarkup(
-                        inline_keyboard=[await HubService.button_row("🎴 Botda o‘ynash", "ch_quiz")]
-                    )
                     event = ChannelQuizService._event(session_id)
                     event.clear()
-                    posts = await HubService.post_to_channels(
-                        post_text,
-                        question.get("photo"),
-                        markup,
-                    )
+                    posts = await _publish_question(post_text, question)
                     if not posts:
                         await ChannelQuizService._fail(session_id, "Kanalga viktorina posti yuborilmadi.")
                         return

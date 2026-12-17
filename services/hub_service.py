@@ -13,6 +13,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional, Tuple
 
 from aiogram import Bot
+from aiogram.exceptions import TelegramAPIError
 from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -105,6 +106,45 @@ class HubService:
     @staticmethod
     def chat_ids(cfg: Dict[str, Any], kind: str) -> List[int]:
         return [int(c["id"]) for c in cfg.get(kind, []) if c.get("id")]
+
+    @staticmethod
+    async def quiz_comments_ready(bot: Bot, channels: List[Dict[str, Any]]) -> Tuple[bool, str]:
+        """Viktorina izohlari uchun kanal muhokama guruhi va bot huquqlarini tekshiradi."""
+        try:
+            bot_id = (await bot.get_me()).id
+        except TelegramAPIError as exc:
+            logger.warning("Viktorina izohlari uchun botni tekshirib bo'lmadi: %s", exc)
+            return False, "Bot huquqini tekshirib bo‘lmadi. Keyinroq qayta urinib ko‘ring."
+
+        for channel in channels:
+            channel_id = channel.get("id")
+            label = str(channel.get("title") or channel_id or "kanal")
+            try:
+                channel_chat = await bot.get_chat(int(channel_id))
+            except (TelegramAPIError, TypeError, ValueError) as exc:
+                logger.warning("Viktorina kanali tekshirilmadi (%s): %s", label, exc)
+                return False, f"{label}: kanalni tekshirib bo‘lmadi."
+
+            discussion_id = channel_chat.linked_chat_id
+            if discussion_id is None:
+                return False, f"{label}: kanalga muhokama guruhini ulang va izohlarni oching."
+
+            try:
+                discussion = await bot.get_chat(discussion_id)
+                member = await bot.get_chat_member(discussion_id, bot_id)
+            except TelegramAPIError as exc:
+                logger.warning("Viktorina izoh guruhi tekshirilmadi (%s): %s", label, exc)
+                return False, f"{label}: botni izoh guruhiga administrator qilib qo‘shing."
+
+            if discussion.type not in ("group", "supergroup"):
+                return False, f"{label}: bog‘langan muhokama guruhi yaroqsiz."
+            if member.status not in ("administrator", "creator"):
+                return False, f"{label}: botni izoh guruhiga administrator qilib qo‘shing."
+            permissions = discussion.permissions
+            if permissions and permissions.can_send_messages is False:
+                return False, f"{label}: izoh guruhida xabar yozishga ruxsat bering."
+
+        return True, ""
 
     # ------------------------------------------------------------------ kanal/guruh qo'shish
     @staticmethod

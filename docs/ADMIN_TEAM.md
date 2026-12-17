@@ -3,6 +3,8 @@
 ## Jamoa bo'limi
 Admin panel → **👥 Jamoa** (bosh admin) yoki **👤 Mening profilim** (oddiy admin).
 - Ro'yxat: unvon, daraja, XP, qo'shgan kartalar soni.
+- Har bir admin profilidan **🏆 Reyting** tugmasi orqali ko'rinadigan adminlarning o'rni va darajasini ko'rish mumkin.
+- Reytingda ko'rinishni faqat bosh admin boshqaradi. Yashirilgan adminlar boshqalarning reytingida chiqmaydi, bosh admin esa ularni alohida ko'radi.
 - Profil: kasb, daraja/XP, faoliyat statistikasi, ruxsatlar soni, xavf hodisalari, holat.
 - Tarix: har bir amal tushunarli yozuv bilan (filtr: hammasi / kartalar / userlar / guruhlar / xavfli).
 - Kasb tayinlash → ruxsatlar avtomatik o'rnatiladi, keyin funksiyalarni bittalab yoqib-o'chirish mumkin.
@@ -20,5 +22,10 @@ avtomatik **to'xtatiladi** (ruxsatlari o'chadi). Bosh admin (ADMIN_IDS) hech qac
 Chegaralarni RULES ichida o'zgartirish mumkin.
 
 ## Xabarlar
-Barcha adminlarga yuboriladigan xabarlar `AdminNotifier` orqali o'tadi. Har bir admin toifalarni o'zi yoqadi/o'chiradi
-(Jamoa → profil → Xabarlar). Standart holatda drop jadvali, guruh qo'shildi, mavsum, jonli lenta va tarmoq xabarlari **o'chiq**.
+Barcha adminlarga yuboriladigan xabarlar `AdminNotifier` orqali o'tadi. Har bir admin uchun xabar toifalarini faqat bosh admin
+(Jamoa → profil → Xabarlar) yoqadi/o'chiradi; adminlar o'z sozlamalarini o'zgartira olmaydi. Standart holatda drop jadvali,
+guruh qo'shildi, mavsum, jonli lenta va tarmoq xabarlari **o'chiq**.
+
+## Kanal viktorinasi
+Javoblar kanal postining izohlarida qabul qilinadi. Viktorina boshlashdan oldin kanalga muhokama guruhi ulab,
+izohlarni oching va botni shu guruhga administrator qilib qo'shing. Viktorina postida botga o'tish tugmasi bo'lmaydi.
