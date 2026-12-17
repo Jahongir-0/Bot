@@ -198,29 +198,43 @@ async def op_give_card(bot, admin_id: int, user_id: int, card_id: int, level: in
                 select(UserCard).where(UserCard.user_id == user_id, UserCard.card_id == card_id).order_by(UserCard.id).limit(1)
             )
         ).scalar_one_or_none()
-        if uc is not None and level > int(uc.level or 1):
+        dm_text = ""
+        if uc is not None:
             before = int(uc.level or 1)
-            uc.level = level
-            await session.flush()
-            await UserService.recompute_card_counts(session, user_id, add_xp=0)
-            await CommunityService.log_audit(session, admin_id, "give_card_level", "user", str(user_id), details={"card": card_id, "from": before, "to": level})
-            outcome = f"🔁 Kartasi bor edi — daraja <b>{before} → {level}</b>"
+            if level > before:
+                uc.level = level
+                await session.flush()
+                await UserService.recompute_card_counts(session, user_id, add_xp=0)
+                await CommunityService.log_audit(
+                    session,
+                    admin_id,
+                    "give_card_level",
+                    "user",
+                    str(user_id),
+                    details={"card": card_id, "from": before, "to": level},
+                )
+                outcome = f"🔁 Kartasi bor edi — daraja <b>{before} → {level}</b>"
+                dm_text = (
+                    f"🎁 Admin kartangiz darajasini o‘zgartirdi: "
+                    f"<b>{esc(card.character_name)}</b> · <b>{before} → {level}</b>"
+                )
+            else:
+                outcome = f"🔁 Kartasi bor edi — daraja <b>{before}</b>, o‘zgartirilmadi."
+                dm_text = (
+                    f"ℹ️ Sizda <b>{esc(card.character_name)}</b> kartasi allaqachon bor "
+                    f"(daraja {before}); daraja o‘zgartirilmadi."
+                )
         else:
-            had = uc is not None
-            before = int(uc.level or 1) if uc is not None else 0
             given = await AdminService.give_card_to_user(session, admin_id, user_id, card_id, level=level)
             if given is None:
                 await session.rollback()
                 return False, "❌ Karta berib bo‘lmadi."
-            if had:
-                after = (await session.execute(select(UserCard.level).where(UserCard.user_id == user_id, UserCard.card_id == card_id).order_by(UserCard.id).limit(1))).scalar_one_or_none()
-                outcome = f"🔁 Kartasi bor edi — daraja <b>{before} → {after}</b>"
-            else:
-                outcome = f"🆕 Yangi karta, daraja <b>{level}</b>"
+            outcome = f"🆕 Yangi karta, daraja <b>{level}</b>"
+            dm_text = f"🎁 Admin sizga karta berdi: <b>{esc(card.character_name)}</b> ({get_rarity_meta(card.rarity).emoji})"
         await session.commit()
         name, tg_id, cname = _name(user), user.telegram_id, esc(card.character_name)
         emoji = get_rarity_meta(card.rarity).emoji
-    await _dm(bot, tg_id, f"🎁 Admin sizga karta berdi: <b>{cname}</b> ({emoji})")
+    await _dm(bot, tg_id, dm_text)
     return True, f"✅ <b>{name}</b> ga <b>{emoji} {cname}</b> berildi\n{outcome}"
 
 
