@@ -717,8 +717,13 @@ class AdminService:
         from services.card_level_service import CardLevelService
 
         conds = [Card.is_deleted.is_(True)] if tab == "deleted" else [Card.is_deleted.is_(False)]
+        if tab.startswith("evcat."):
+            tail = tab.split(".", 1)[1]
+            conds.append(Card.event_category_id == int(tail)) if tail.isdigit() else conds.append(Card.event_category_id.is_not(None))
+            return conds
         if tab.startswith("rank."):
             conds.append(func.lower(Card.rarity) == tab.split(".", 1)[1].strip().lower())
+            conds.append(Card.event_category_id.is_(None))  # event kartalari rank ro'yxatida emas, o'z bo'limida chiqadi
             return conds
         if tab not in ("all", "prize", "deleted", "owned"):
             conds.append(Card.card_state != "PRIZE")  # sovrin kartalari boshqa ro'yxatlarda chiqmaydi
@@ -805,6 +810,15 @@ class AdminService:
         return cards, total
 
     @staticmethod
+    async def get_special_cards_paginated(session: AsyncSession, page: int = 1, page_size: int = 10) -> Tuple[List[Card], int]:
+        """Maxsus sovrin / Eternal kartalar (egasiz) — bosh admin ularni auksion yoki eventga qo'sha oladi."""
+        has_owner = select(UserCard.card_id).where(UserCard.card_id == Card.id).exists()
+        conds = [Card.is_deleted.is_(False), ~has_owner, (Card.card_state == "PRIZE") | (func.lower(Card.rarity) == "eternal")]
+        total = int((await session.execute(select(func.count(Card.id)).where(*conds))).scalar_one() or 0)
+        rows = (await session.execute(select(Card).where(*conds).order_by(Card.id.desc()).offset((max(1, page) - 1) * page_size).limit(page_size))).scalars().all()
+        return list(rows), total
+
+    @staticmethod
     async def card_tab_counts(session: AsyncSession) -> Dict[str, int]:
         """Filtr tugmalaridagi sonlar (admin ko'rishi uchun)."""
         out: Dict[str, int] = {}
@@ -816,10 +830,23 @@ class AdminService:
                 (await session.execute(select(func.count(Card.id)).where(Card.is_deleted.is_(False), Card.card_state != "PRIZE", Card.media_type.in_(types)))).scalar_one() or 0
             )
         rows = (
-            await session.execute(select(func.lower(Card.rarity), func.count(Card.id)).where(Card.is_deleted.is_(False)).group_by(func.lower(Card.rarity)))
+            await session.execute(
+                select(func.lower(Card.rarity), func.count(Card.id))
+                .where(Card.is_deleted.is_(False), Card.event_category_id.is_(None))
+                .group_by(func.lower(Card.rarity))
+            )
         ).all()
         for r, n in rows:
             out[f"rank.{r}"] = int(n)
+        ev_rows = (
+            await session.execute(
+                select(Card.event_category_id, func.count(Card.id))
+                .where(Card.is_deleted.is_(False), Card.event_category_id.is_not(None))
+                .group_by(Card.event_category_id)
+            )
+        ).all()
+        for cid, n in ev_rows:
+            out[f"evcat.{cid}"] = int(n)
         return out
 
     @staticmethod

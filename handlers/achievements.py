@@ -98,11 +98,21 @@ async def cb_equip_item(callback: CallbackQuery, callback_data: AchCb, db_user: 
     await _render_style(callback, db_user.id)
 
 
-@router.callback_query(AchCb.filter(F.act == "season"))
-async def cb_season_view(callback: CallbackQuery) -> None:
+@router.callback_query(AchCb.filter(F.act.in_({"season", "season_info"})))
+async def cb_season_view(callback: CallbackQuery, callback_data: AchCb, db_user: User) -> None:
+    from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
+
+    from services.season_points import info_text
+
+    owner = callback.from_user.id
+    if callback_data.act == "season_info":
+        kb = InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="⬅️ Mavsum reytingi", callback_data=AchCb(owner_id=owner, act="season").pack())]])
+        await edit_or_answer(callback, info_text(), reply_markup=kb)
+        return
     async with get_session() as session:
         s = await GameplayService.get_active_season(session)
         top = await GameplayService.get_season_leaderboard(session, s.id, limit=10) if s else []
+        mine = await GameplayService.season_rank_of(session, s.id, db_user.id) if s else (None, 0)
     if s is None:
         await callback.answer("Hozircha faol mavsum yo‘q.", show_alert=True)
         return
@@ -111,8 +121,20 @@ async def cb_season_view(callback: CallbackQuery) -> None:
         f"⏳ Tugash: <b>{fmt_tashkent(s.ends_at)}</b> (Toshkent vaqti)\n",
         "<b>TOP 10 O‘YINCHILAR:</b>",
     ]
+    medals = ("🥇", "🥈", "🥉")
     for idx, (sp, u) in enumerate(top, start=1):
-        lines.append(f"{idx}. {esc(u.display_name)} — ⭐ <b>{sp.points}</b> ball ({sp.cards_claimed} karta)")
+        lines.append(f"{medals[idx - 1] if idx <= 3 else f'{idx}.'} {esc(u.display_name)} — ⭐ <b>{sp.points}</b> ball ({sp.cards_claimed} karta)")
     if not top:
-        lines.append("📭 Hali ball yig‘ilmagan.")
-    await edit_or_answer(callback, "\n".join(lines), reply_markup=back_home_kb(callback.from_user.id, "profile"))
+        lines.append("📭 Hali reytingda hech kim yo‘q.")
+    rank, pts = mine
+    if rank:
+        lines.append(f"\n📍 Sizning o‘rningiz: <b>#{rank}</b> · ⭐ {pts} ball")
+    elif int(db_user.total_cards or 0) < 1:
+        lines.append("\n📍 Reytingga kirish uchun kamida <b>1 ta karta</b> kerak — guruhda karta toping yoki 🎁 bonus oling!")
+    else:
+        lines.append(f"\n📍 Sizda hozircha <b>{pts}</b> ball. Faol bo‘ling — «📖 Ballar qanday yig‘iladi?» ni ko‘ring.")
+    kb = InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text="📖 Ballar qanday yig‘iladi?", callback_data=AchCb(owner_id=owner, act="season_info").pack())],
+        [InlineKeyboardButton(text="⬅️ Yutuqlar", callback_data=AchCb(owner_id=owner, act="v").pack())],
+    ])
+    await edit_or_answer(callback, "\n".join(lines), reply_markup=kb)

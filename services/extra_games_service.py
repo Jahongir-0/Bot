@@ -46,7 +46,7 @@ class ExtraGamesService:
             user.game_wins = int(user.game_wins or 0) + 1
             user.xp = int(user.xp or 0) + xp
             user.level = max(1, 1 + (user.xp // 250))
-            await GameplayService.add_season_points(session, uid, points=12, xp=xp)
+            await GameplayService.add_season_points(session, uid, points=12, xp=xp, source="game")
         await session.flush()
 
     @staticmethod
@@ -253,7 +253,7 @@ class ExtraGamesService:
             user.game_wins = int(user.game_wins or 0) + 1
             user.xp = int(user.xp or 0) + xp
             user.level = max(1, 1 + (user.xp // 250))
-            await GameplayService.add_season_points(session, uid, points=15, xp=xp)
+            await GameplayService.add_season_points(session, uid, points=15, xp=xp, source="game")
         await session.flush()
 
         net = payout - bet

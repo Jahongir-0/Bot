@@ -34,7 +34,7 @@ from utils.admin_cmd_parser import AdminCmd, parse_admin_text
 from utils.callback_data import GAdmCb
 from utils.constants import get_rarity_aliases, get_rarity_meta, list_rarities
 from utils.formatting import esc, fmt_coins
-from utils.tg_helpers import is_super_admin, schedule_delete
+from utils.tg_helpers import is_super_admin
 from utils.timeutils import fmt_tashkent
 
 logger = logging.getLogger(__name__)
@@ -103,10 +103,23 @@ async def _dm(bot, tg_id: int, text: str) -> None:
         logger.debug("Admin xabari DM yuborilmadi (%s): %s", tg_id, exc)
 
 
-async def _edit(callback: CallbackQuery, text: str, kb: Optional[InlineKeyboardMarkup] = None) -> None:
+async def _edit(callback: CallbackQuery, text: str, kb: Optional[InlineKeyboardMarkup] = None, final: bool = False) -> None:
+    """Xabarni yangilaydi. Rasmli xabarda: yakuniy natija — izoh tahrirlanadi (rasm qoladi), boshqa holatda
+    rasmli xabar o'chirilib matnli panel yuboriladi."""
     if callback.message is None:
         return
     try:
+        if callback.message.photo:
+            if final:
+                await callback.message.edit_caption(caption=text[:1020], reply_markup=kb)
+            else:
+                chat_id = callback.message.chat.id
+                await callback.message.answer(text, reply_markup=kb, disable_web_page_preview=True)
+                try:
+                    await callback.message.delete()
+                except Exception:  # pragma: no cover
+                    pass
+            return
         await callback.message.edit_text(text, reply_markup=kb, disable_web_page_preview=True)
     except TelegramBadRequest as exc:
         if "not modified" not in str(exc).lower():
@@ -291,7 +304,7 @@ def _levels_kb(owner: int, t: int, card_id: int, max_level: int, back: str) -> I
             row = []
     if row:
         rows.append(row)
-    rows.append([_btn("⬅️ Orqaga", owner, t, back[0], back[1:])])
+    rows.append([_btn("⬅️ Orqaga", owner, t, back[0], back[1:]), _btn("❌ Bekor qilish", owner, t, "x")])
     return InlineKeyboardMarkup(inline_keyboard=rows)
 
 
@@ -421,9 +434,7 @@ async def on_admin_cmd(message: Message, admin_cmd: AdminCmd) -> None:
         await _reply(message, panel[0], reply_markup=panel[1])
         return
     sent = await _reply(message, text)
-    # Guruh toza qolsin: buyruq va natija biroz vaqtdan keyin o'chadi
-    ids = [message.message_id] + ([sent.message_id] if sent else [])
-    schedule_delete(bot, chat_id, ids, delay=25 if ok else 12)
+    # Natija xabari o'chmaydi: bosh admin nima bo'lganini keyin ham ko'ra oladi
 
 
 # ───────────────────────── tugmalar ─────────────────────────
@@ -459,7 +470,7 @@ async def on_admin_cb(callback: CallbackQuery, callback_data: GAdmCb) -> None:
                 tier, days = x.rsplit(".", 1)
                 ok, toast = await op_vip(bot, owner, t, tier, int(days))
             if a in ("gv", "vg"):
-                await _edit(callback, toast, InlineKeyboardMarkup(inline_keyboard=[[_btn("⬅️ Panel", owner, t, "i")]]))
+                await _edit(callback, toast, InlineKeyboardMarkup(inline_keyboard=[[_btn("⬅️ Panel", owner, t, "i")]]), final=True)
                 await callback.answer("✅ Bajarildi" if ok else "❌ Xato", show_alert=not ok)
                 return
             text, kb = await render_panel(owner, t)
@@ -482,13 +493,35 @@ async def on_admin_cb(callback: CallbackQuery, callback_data: GAdmCb) -> None:
                 await callback.answer("❌ Karta topilmadi.", show_alert=True)
                 return
             meta = get_rarity_meta(card.rarity)
+            md = card.metadata_json if isinstance(card.metadata_json, dict) else {}
+            if card.event_category_id:
+                rank_line = f"🎯 <b>Event</b> · {esc(md.get('event_emoji', '🎯'))} {esc(md.get('event_name', ''))}"
+            else:
+                rank_line = f"{meta.emoji} <b>{esc(meta.name)}</b>"
+            async with get_session() as session:
+                target = await session.get(User, t)
             text = (
-                f"🎴 <b>{meta.emoji} {esc(card.character_name)}</b>\n"
-                f"📺 {esc(card.anime_name)} · ⭐ {esc(meta.name)}\n\n"
-                "⚡ <b>Qaysi darajada beramiz?</b>\n"
-                "<i>Kartasi bor bo‘lsa, keyingi darajaga ko‘tariladi. Maksimal darajada qayta berilmaydi.</i>"
+                f"🎴 <b>{esc(card.character_name)}</b>\n"
+                f"📺 {esc(card.media_type or 'Anime')}: <b>{esc(card.anime_name)}</b>\n"
+                f"⭐ Rank: {rank_line}\n"
+                f"💎 Qiymati: <b>{fmt_coins(card.base_value)}</b> 🪙\n"
+                f"🆔 <code>{esc(card.card_code)}</code> · 📦 {esc(str(card.card_state))}\n"
+                f"━━━━━━━━━━━━━━━\n"
+                f"👤 Oluvchi: <b>{esc(target.display_name) if target else t}</b>\n"
+                "⚡ <b>Qaysi darajada beramiz?</b> (tugmani bossangiz karta beriladi)\n"
+                "<i>Kartasi bor bo‘lsa daraja ko‘tariladi; maksimal darajada qayta berilmaydi.</i>"
             )
             kb = _levels_kb(owner, t, card.id, int(cfg["max_level"]), "k")
+            from utils.tg_helpers import card_image_ref
+
+            ref = card_image_ref(card)
+            if ref and callback.message is not None:
+                try:
+                    await callback.message.answer_photo(ref, caption=text[:1020], reply_markup=kb)
+                    await callback.answer()
+                    return
+                except Exception as exc:
+                    logger.debug("gadmin: karta rasmi yuborilmadi: %s", exc)
         elif a == "v":
             text, kb = await vip_menu(owner, t)
         elif a == "vt":

@@ -203,3 +203,11 @@ class GAdmCb(CallbackData, prefix="gad"):
     t: int
     a: str
     x: str = ""
+
+
+class PuzCb(CallbackData, prefix="puz"):
+    """Karta bo'laklari (puzzle): act — amal, pid — puzzle ID, x — bo'lak indeksi."""
+    owner_id: int
+    act: str
+    pid: int = 0
+    x: int = 0

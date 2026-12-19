@@ -1,5 +1,5 @@
 import math
-from typing import List, Tuple
+from typing import List, Optional, Tuple
 
 from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
 from aiogram.utils.keyboard import InlineKeyboardBuilder
@@ -50,7 +50,7 @@ def admin_evt_menu_kb(owner_id: int, events: List[Tuple[LimitedEvent, Card]]) ->
     builder = InlineKeyboardBuilder()
     builder.row(
         InlineKeyboardButton(
-            text="➕ YANGI LIMITLI KARTA EVENTI",
+            text="🚀 EVENT BOSHLASH",
             callback_data=AdminCb(owner_id=owner_id, section="evt", action="pick", page=1).pack(),
         )
     )
@@ -62,6 +62,18 @@ def admin_evt_menu_kb(owner_id: int, events: List[Tuple[LimitedEvent, Card]]) ->
                 callback_data=AdminCb(owner_id=owner_id, section="evt", action="detail", target_id=ev.id).pack(),
             )
         )
+    builder.row(
+        InlineKeyboardButton(
+            text="🧩 Puzzle (karta bo‘laklari)",
+            callback_data=AdmV2Cb(owner_id=owner_id, sec="puzzle", act="v").pack(),
+        )
+    )
+    builder.row(
+        InlineKeyboardButton(
+            text="🏷 Event turlari (nom va qiymat)",
+            callback_data=AdmV2Cb(owner_id=owner_id, sec="evtype", act="v").pack(),
+        )
+    )
     builder.row(
         InlineKeyboardButton(
             text="⚡ Bonus event (coin/drop ko‘paytirgich)",
@@ -79,32 +91,44 @@ def admin_evt_menu_kb(owner_id: int, events: List[Tuple[LimitedEvent, Card]]) ->
 
 
 def admin_evt_candidates_kb(
-    owner_id: int, cards: List[Card], page: int, total: int, page_size: int = 6
+    owner_id: int, cards: List[Card], page: int, total: int, page_size: int = 6,
+    mode: str = "", cats: Optional[list] = None, show_special: bool = False,
 ) -> InlineKeyboardMarkup:
+    """Event uchun karta tanlash. Rejimlar: oddiy kartalar / event turlari kartalari / maxsus (bosh admin)."""
     builder = InlineKeyboardBuilder()
+
+    def pick_cb(m: str, pg: int = 1) -> str:
+        return AdminCb(owner_id=owner_id, section="evt", action="pick", page=pg, extra=m).pack()
+
+    mark = lambda active: "✅ " if active else ""  # noqa: E731
+    builder.row(
+        InlineKeyboardButton(text=f"{mark(mode == '')}🎴 Oddiy kartalar", callback_data=pick_cb("")),
+        InlineKeyboardButton(text=f"{mark(mode == 'ev')}🎯 Event kartalari", callback_data=pick_cb("ev")),
+    )
+    cat_row = [
+        InlineKeyboardButton(text=f"{mark(mode == f'cat{c.id}')}{c.emoji} {c.name}"[:30], callback_data=pick_cb(f"cat{c.id}"))
+        for c in (cats or [])
+    ]
+    for i in range(0, len(cat_row), 2):
+        builder.row(*cat_row[i : i + 2])
+    if show_special:
+        builder.row(InlineKeyboardButton(text=f"{mark(mode == 'sp')}🌌 Maxsus / Eternal (bosh admin)", callback_data=pick_cb("sp")))
     for c in cards:
         meta = get_rarity_meta(c.rarity)
+        emoji = "🎯" if getattr(c, "event_category_id", None) else meta.emoji
         builder.row(
             InlineKeyboardButton(
-                text=f"{meta.emoji} {c.character_name[:20]} · {c.anime_name[:16]} · {c.card_code}"[:60],
+                text=f"{emoji} {c.character_name[:20]} · {c.anime_name[:16]} · {c.card_code}"[:60],
                 callback_data=AdminCb(owner_id=owner_id, section="evt", action="card", target_id=c.id).pack(),
             )
         )
     pages = max(1, math.ceil(total / page_size))
     nav = []
     if page > 1:
-        nav.append(
-            InlineKeyboardButton(
-                text="⬅️", callback_data=AdminCb(owner_id=owner_id, section="evt", action="pick", page=page - 1).pack()
-            )
-        )
+        nav.append(InlineKeyboardButton(text="⬅️", callback_data=pick_cb(mode, page - 1)))
     nav.append(InlineKeyboardButton(text=f"{page}/{pages}", callback_data="noop"))
     if page < pages:
-        nav.append(
-            InlineKeyboardButton(
-                text="➡️", callback_data=AdminCb(owner_id=owner_id, section="evt", action="pick", page=page + 1).pack()
-            )
-        )
+        nav.append(InlineKeyboardButton(text="➡️", callback_data=pick_cb(mode, page + 1)))
     builder.row(*nav)
     _back_row(builder, owner_id, AdminCb(owner_id=owner_id, section="evt", action="menu").pack())
     return builder.as_markup()

@@ -39,6 +39,7 @@ def games_hub_text(has_games: bool, has_pack: bool) -> str:
     lines += [
         "🧠 <b>Viktorina</b> — savolga javob bering",
         "⚔️ <b>Jang</b> — kartalaringiz bilan duel",
+        "🧩 <b>Puzzle</b> — karta bo‘laklarini yig‘ing",
         "📋 <b>Vazifalar</b> — bajaring va mukofot oling",
     ]
     if has_pack:

@@ -53,6 +53,9 @@ async def main() -> None:
         unbanned = await AdminService.ensure_admins_unbanned(session)
         if unbanned:
             logger.info("Avtomatik bandan ochilgan adminlar soni: %s", unbanned)
+        from services.event_type_service import EventTypeService
+
+        await EventTypeService.ensure_defaults(session)   # «New Year» event turi tayyor turadi
         await session.commit()
 
     lock_manager = await init_lock_manager(settings.redis_url)
@@ -68,6 +71,10 @@ async def main() -> None:
 
     stop_event = asyncio.Event()
     scheduler_task = asyncio.create_task(run_scheduler_loop(bot, stop_event))
+    from services import card_channel_service
+
+    channel_task = asyncio.create_task(card_channel_service.run_worker(bot, stop_event))
+    await card_channel_service.resume_backfills(bot)
 
     try:
         logger.info("Anime Card Collection bot is starting polling...")
@@ -76,6 +83,7 @@ async def main() -> None:
         logger.info("Shutting down bot...")
         stop_event.set()
         await scheduler_task
+        await channel_task
         await lock_manager.close()
         await bot.session.close()
         await close_db()

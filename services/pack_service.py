@@ -261,7 +261,7 @@ class PackService:
                 )
 
             await UserService.recompute_card_counts(session, user_id, add_xp=25)
-            await GameplayService.add_season_points(session, user_id, points=15, xp=25, card_claimed=True)
+            await GameplayService.add_season_points(session, user_id, points=15, xp=25, card_claimed=True, source="pack")
             await AuctionWishlistService.record_history(
                 session,
                 card.id,

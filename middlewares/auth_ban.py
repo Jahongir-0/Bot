@@ -303,6 +303,9 @@ class GlobalAuthAndBanMiddleware(BaseMiddleware):
             set_current_lang(user.language)
             data["db_group"] = group
             data["is_bot_admin"] = is_adm_total
+            from utils.actor import set_current_admin
+
+            set_current_admin(tg_user.id if is_adm_total else None)  # yaratilgan kartaga «kim qo'shgani» yoziladi
             data["admin_perms"] = admin_perms
 
         return await handler(event, data)

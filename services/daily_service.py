@@ -95,7 +95,7 @@ class DailyService:
                 reference_id=f"daily:{user.id}:{today.isoformat()}",
             )
             random_card = await GameplayService.pick_daily_random_card(session, user)
-            await GameplayService.add_season_points(session, user.id, points=5, xp=15)
+            await GameplayService.add_season_points(session, user.id, points=5, xp=15, source="daily")
             # N kun ketma-ket kirganlarga maxsus karta (admin yoqib/o'chiradi)
             from services.prize_service import PrizeService
 

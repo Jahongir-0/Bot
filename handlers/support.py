@@ -46,7 +46,9 @@ async def _notify_admins_support_msg(
     media_file_id: Optional[str],
     is_new: bool,
 ) -> None:
-    admin_ids = await CommunityService.list_admin_tg_ids(session, section="support")
+    from services.admin_staff_service import AdminNotifier
+
+    admin_ids = await AdminNotifier.recipients("support", section="support")
     prefix = "📩 <b>YANGI MUROJAAT</b>" if is_new else "💬 <b>MUROJAATGA YANGI JAVOB</b>"
     note = (
         f"{prefix} <b>#{ticket_id}</b>\n"

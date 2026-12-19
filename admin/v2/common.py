@@ -11,6 +11,12 @@ from admin.filters import has_admin_perm
 from utils.callback_data import AdmV2Cb, AdminCb
 
 class AdminV2States(StatesGroup):
+    puzzle_search = State()
+    cardch_add = State()
+    evtype_name = State()
+    evtype_value = State()
+    evtype_rename = State()
+    evtype_revalue = State()
     waiting_page_jump = State()
     waiting_auc_search = State()
     # Cards

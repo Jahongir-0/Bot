@@ -304,17 +304,28 @@ async def cb_v2_auction(callback: CallbackQuery, callback_data: AdmV2Cb, state: 
         await _show_auctions_home(callback, owner_id)
         return
 
-    if act == "pick_card":
+    if act in ("pick_card", "pick_special"):
+        from utils.tg_helpers import is_super_admin as _sup
+
+        special = act == "pick_special" and _sup(callback.from_user)
         page = max(1, callback_data.p)
         async with get_session() as session:
-            cards, total = await AdminService.get_undropped_cards_paginated(session, page=page, page_size=PAGE_SIZE)
+            if special:
+                cards, total = await AdminService.get_special_cards_paginated(session, page=page, page_size=PAGE_SIZE)
+            else:
+                cards, total = await AdminService.get_undropped_cards_paginated(session, page=page, page_size=PAGE_SIZE)
         back_cb = AdmV2Cb(owner_id=owner_id, sec="auction", act="v").pack()
-        txt = f"🔨 <b>AUKSION UCHUN KARTA TANLANG</b>\nHali tashlanmagan kartalar ({total} ta):" if cards else "📭 Auksion uchun bo‘sh kartalar yo‘q."
-        await edit_or_answer(
-            callback,
-            txt,
-            reply_markup=admin_undropped_cards_kb(owner_id, cards, "auction", "new_card", page, total, back_cb, page_size=PAGE_SIZE),
-        )
+        if special:
+            txt = f"🔨 <b>AUKSION UCHUN MAXSUS KARTA</b> 🌌\nSovrin / Eternal kartalar ({total} ta):" if cards else "📭 Maxsus kartalar yo‘q."
+        else:
+            txt = f"🔨 <b>AUKSION UCHUN KARTA TANLANG</b>\nHali tashlanmagan kartalar ({total} ta):" if cards else "📭 Auksion uchun bo‘sh kartalar yo‘q."
+        kb = admin_undropped_cards_kb(owner_id, cards, "auction", "new_card", page, total, back_cb, page_size=PAGE_SIZE)
+        if _sup(callback.from_user):
+            kb.inline_keyboard.insert(0, [InlineKeyboardButton(
+                text="🎴 Oddiy kartalar" if special else "🌌 Maxsus / Eternal kartalar (bosh admin)",
+                callback_data=AdmV2Cb(owner_id=owner_id, sec="auction", act="pick_card" if special else "pick_special").pack(),
+            )])
+        await edit_or_answer(callback, txt, reply_markup=kb)
         return
 
     if act == "new_card":

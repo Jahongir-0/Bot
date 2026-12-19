@@ -651,7 +651,7 @@ class DropService:
             await AuctionWishlistService.record_history(
                 session, card.id, "claimed", uc.id, to_user_id=winner.id, group_id=drop.group_id
             )
-            await GameplayService.add_season_points(session, winner.id, points=10, xp=20, card_claimed=True)
+            await GameplayService.add_season_points(session, winner.id, points=10, xp=20, card_claimed=True, source="drop")
             await GameplayService.sync_user_achievements(session, winner)
             await SecurityBackupService.check_claim_speed(session, winner, drop.created_at, drop.group_id)
             await session.flush()

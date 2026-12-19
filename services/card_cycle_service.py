@@ -83,6 +83,13 @@ class CardCycleService:
         meta = get_rarity_meta(card.rarity)
         limit = int((rcfg.get(card.rarity) or {}).get("drops", meta.default_drop_limit) or meta.default_drop_limit)
         card.dropped_count = 0
+        if getattr(card, "event_category_id", None) is not None:
+            # Event turiga mansub karta hech qachon oddiy guruh dropiga aylanmaydi
+            card.is_event_card = True
+            card.drop_weight = 0
+            card.is_available = True
+            card.card_state = "AVAILABLE"
+            return
         card.is_event_card = False
         card.limited_copies = None
         card.drop_limit = max(1, limit)

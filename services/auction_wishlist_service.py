@@ -988,8 +988,8 @@ class AuctionWishlistService:
         )
         await UserService.recompute_card_counts(session, init_id, add_xp=25)
         await UserService.recompute_card_counts(session, part_id, add_xp=25)
-        await GameplayService.add_season_points(session, init_id, points=20, xp=25, trade_done=True)
-        await GameplayService.add_season_points(session, part_id, points=20, xp=25, trade_done=True)
+        await GameplayService.add_season_points(session, init_id, points=20, xp=25, trade_done=True, source="trade")
+        await GameplayService.add_season_points(session, part_id, points=20, xp=25, trade_done=True, source="trade")
         await session.flush()
         msg = "🤝 Almashuv muvaffaqiyatli yakunlandi!"
         if dup_notes:

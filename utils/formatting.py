@@ -87,6 +87,12 @@ _STATE_LABELS = {
 }
 
 
+def _event_label(card) -> str:
+    """Event kartasi uchun «🎄 New Year» ko'rinishi (rank o'rniga)."""
+    md = card.metadata_json if isinstance(getattr(card, "metadata_json", None), dict) else {}
+    return f"{md.get('event_emoji', '🎯')} {md.get('event_name', 'EVENT')}"
+
+
 def format_card_block(
     card: Card,
     show_status: bool = False,
@@ -102,7 +108,7 @@ def format_card_block(
     lines = [
         f"🎴 <b>{esc(card.character_name)}</b>",
         f"📺 {esc(mtype)}: <b>{esc(card.anime_name)}</b>",
-        f"⭐ Rank: {meta.emoji} <b>{esc(meta.name)}</b>",
+        (f"🎯 Event: {esc(_event_label(card))}" if getattr(card, "event_category_id", None) else f"⭐ Rank: {meta.emoji} <b>{esc(meta.name)}</b>"),
         f"💎 Qiymati: <b>{fmt_coins(card.base_value)}</b> 🪙",
         f"🆔 Serial: <code>{serial_str}</code> · <code>{esc(card.card_code)}</code>",
         f"📦 Holati: {cstate}",
@@ -182,7 +188,8 @@ def format_v25_card_caption(
         name_line,
         f"📺 {esc(card.anime_name)} · <i>{esc(mtype)}</i>",
         "",
-        f"{meta.emoji} <b>{esc(rank_upper)}</b>　•　{price_part}",
+        (f"🎯 <b>EVENT · {esc(_event_label(card))}</b>　•　{price_part}" if getattr(card, "event_category_id", None)
+         else f"{meta.emoji} <b>{esc(rank_upper)}</b>　•　{price_part}"),
         "",
         "<blockquote>" + "\n".join(stats) + "</blockquote>",
         "",

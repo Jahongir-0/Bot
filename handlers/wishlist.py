@@ -116,7 +116,9 @@ async def _finalize_suggestion(bot, db_user: User, owner_tg_id: int, media_type:
             character_name=char,
             note=note,
         )
-        admin_ids = await CommunityService.list_admin_tg_ids(session, section="cards")
+        from services.admin_staff_service import AdminNotifier
+
+        admin_ids = await AdminNotifier.recipients("suggestions", section="cards")
         await session.commit()
 
     note_txt = f"\n📝 Izoh: {esc(sug.note)}" if sug.note else ""

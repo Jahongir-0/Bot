@@ -564,7 +564,7 @@ class GameplayService:
                 reference_id=f"quiz:{quiz.id}:q:{qq.id}:u:{user.id}",
             )
             msg += f" · +{quiz.reward_coins:,} 🪙"
-        await GameplayService.add_season_points(session, user.id, points=15, xp=quiz.reward_xp, quiz_win=True)
+        await GameplayService.add_season_points(session, user.id, points=15, xp=quiz.reward_xp, quiz_win=True, source="quiz")
         await session.flush()
         return True, True, msg
 
@@ -681,7 +681,7 @@ class GameplayService:
             user.game_wins = int(user.game_wins or 0) + 1
             user.xp = int(user.xp or 0) + reward_xp
             user.level = max(1, 1 + (user.xp // 250))
-            await GameplayService.add_season_points(session, uid, points=10, xp=reward_xp)
+            await GameplayService.add_season_points(session, uid, points=10, xp=reward_xp, source="game")
         await session.flush()
 
         if guessed_number is not None:
@@ -800,7 +800,7 @@ class GameplayService:
             user.game_wins = int(user.game_wins or 0) + 1
             user.xp = int(user.xp or 0) + reward_xp
             user.level = max(1, 1 + (user.xp // 250))
-            await GameplayService.add_season_points(session, uid, points=10, xp=reward_xp)
+            await GameplayService.add_season_points(session, uid, points=10, xp=reward_xp, source="game")
         await session.flush()
 
         side_lbl = "🦅 Gerb" if result_side == "heads" else "🔢 Raqam"
@@ -902,7 +902,7 @@ class GameplayService:
             user.game_wins = int(user.game_wins or 0) + 1
         user.xp = int(user.xp or 0) + reward_xp
         user.level = max(1, 1 + (user.xp // 250))
-        await GameplayService.add_season_points(session, uid, points=8, xp=reward_xp)
+        await GameplayService.add_season_points(session, uid, points=8, xp=reward_xp, source="game")
         await session.flush()
 
         cards_reveal = "  ".join(
@@ -1026,7 +1026,7 @@ class GameplayService:
             user.game_wins = int(user.game_wins or 0) + 1
             user.xp = int(user.xp or 0) + reward_xp
             user.level = max(1, 1 + (user.xp // 250))
-            await GameplayService.add_season_points(session, uid, points=12, xp=reward_xp)
+            await GameplayService.add_season_points(session, uid, points=12, xp=reward_xp, source="game")
         await session.flush()
 
         net = payout - bet_amt
@@ -1188,7 +1188,7 @@ class GameplayService:
             user.game_wins = int(user.game_wins or 0) + 1
             user.xp = int(user.xp or 0) + reward_xp
             user.level = max(1, 1 + (user.xp // 250))
-            await GameplayService.add_season_points(session, uid, points=12, xp=reward_xp)
+            await GameplayService.add_season_points(session, uid, points=12, xp=reward_xp, source="game")
         await session.flush()
 
         net = payout - bet_amt
@@ -1284,7 +1284,7 @@ class GameplayService:
                 user.game_wins = int(user.game_wins or 0) + 1
         user.xp = int(user.xp or 0) + total_xp
         user.level = max(1, 1 + (user.xp // 250))
-        await GameplayService.add_season_points(session, uid, points=10 if reward_coins > 0 else 3, xp=total_xp)
+        await GameplayService.add_season_points(session, uid, points=10 if reward_coins > 0 else 3, xp=total_xp, source="game")
         await session.flush()
 
         ticket_note = f"\n🎟 Chipta: -{ticket:,} 🪙" if ticket > 0 else ""
@@ -1392,10 +1392,21 @@ class GameplayService:
         card_claimed: bool = False,
         trade_done: bool = False,
         quiz_win: bool = False,
+        source: str = "other",
     ) -> None:
+        """Mavsum balli qo'shadi. Ball miqdori `services/season_points.py` jadvalidan olinadi (shaffof),
+        kunlik limit qo'llanadi, VIP obunachilarga +10%."""
+        from services import season_points as SP
+
         season = await GameplayService.get_active_season(session)
         if season is None:
             return
+        if points > 0:
+            points = SP.apply_daily_cap(user_id, source, SP.canonical_points(source, points), utcnow().date())
+            if points > 0:
+                u = await session.get(User, user_id)
+                if u is not None and getattr(u, "vip_tier", None) and getattr(u, "vip_until", None) and ensure_utc(u.vip_until) > utcnow():
+                    points = SP.vip_points(points)
         sp = (
             await session.execute(
                 select(SeasonProgress).where(SeasonProgress.season_id == season.id, SeasonProgress.user_id == user_id)
@@ -1424,17 +1435,55 @@ class GameplayService:
         await session.flush()
 
     @staticmethod
+    async def add_stars_points(session: AsyncSession, user_id: int, stars: int) -> None:
+        """Stars bilan xarid qilganlarga ozgina ko'proq mavsum balli (kunlik limitsiz — bu haqiqiy xarid)."""
+        from services import season_points as SP
+
+        pts = SP.stars_points(int(stars))
+        if pts <= 0:
+            return
+        season = await GameplayService.get_active_season(session)
+        if season is None:
+            return
+        sp = (await session.execute(select(SeasonProgress).where(SeasonProgress.season_id == season.id, SeasonProgress.user_id == user_id))).scalar_one_or_none()
+        if sp is None:
+            session.add(SeasonProgress(season_id=season.id, user_id=user_id, points=pts, xp=0, cards_claimed=0, trades_done=0, quiz_wins=0))
+        else:
+            sp.points += pts
+        await session.flush()
+
+    @staticmethod
     async def get_season_leaderboard(session: AsyncSession, season_id: int, limit: int = 10) -> List[Tuple[SeasonProgress, User]]:
+        """Reyting: faqat bloklanmagan va kamida 1 ta kartasi bor o'yinchilar (adolat uchun)."""
         rows = (
             await session.execute(
                 select(SeasonProgress, User)
                 .join(User, User.id == SeasonProgress.user_id)
-                .where(SeasonProgress.season_id == season_id, User.is_banned.is_(False))
-                .order_by(SeasonProgress.points.desc(), SeasonProgress.xp.desc())
+                .where(
+                    SeasonProgress.season_id == season_id,
+                    User.is_banned.is_(False),
+                    User.total_cards >= 1,
+                    SeasonProgress.points > 0,
+                )
+                .order_by(SeasonProgress.points.desc(), SeasonProgress.cards_claimed.desc(), SeasonProgress.xp.desc(), SeasonProgress.id.asc())
                 .limit(limit)
             )
         ).all()
         return [(r[0], r[1]) for r in rows]
+
+    @staticmethod
+    async def season_rank_of(session: AsyncSession, season_id: int, user_id: int):
+        """(o'rin yoki None, ball). Kartasi yo'q o'yinchiga o'rin berilmaydi."""
+        me = (await session.execute(select(SeasonProgress).where(SeasonProgress.season_id == season_id, SeasonProgress.user_id == user_id))).scalar_one_or_none()
+        u = await session.get(User, user_id)
+        if me is None or u is None or int(u.total_cards or 0) < 1 or u.is_banned:
+            return None, int(me.points) if me else 0
+        better = int((await session.execute(
+            select(func.count(SeasonProgress.id)).join(User, User.id == SeasonProgress.user_id).where(
+                SeasonProgress.season_id == season_id, User.is_banned.is_(False), User.total_cards >= 1,
+                (SeasonProgress.points > me.points) | ((SeasonProgress.points == me.points) & (SeasonProgress.cards_claimed > me.cards_claimed)),
+            ))).scalar_one() or 0)
+        return better + 1, int(me.points)
 
     @staticmethod
     async def finalize_expired_seasons(session: AsyncSession) -> int:
@@ -1567,7 +1616,7 @@ class GameplayService:
             )
             msg += f" · +{quiz.reward_coins:,} 🪙"
         msg += ")"
-        await GameplayService.add_season_points(session, user.id, points=15, xp=quiz.reward_xp, quiz_win=True)
+        await GameplayService.add_season_points(session, user.id, points=15, xp=quiz.reward_xp, quiz_win=True, source="quiz")
         await session.flush()
         return True, True, msg
 

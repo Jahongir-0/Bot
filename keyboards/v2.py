@@ -90,6 +90,10 @@ def admin_v2_home_kb(owner_id: int, allowed_sections: Set[str]) -> InlineKeyboar
             )
     for i in range(0, len(cat_btns), 2):
         builder.row(*cat_btns[i : i + 2])
+    from utils.tg_helpers import is_super_admin_id as _is_sup_id
+
+    if _is_sup_id(owner_id):
+        builder.row(InlineKeyboardButton(text="📣 Karta kanali", callback_data=AdmV2Cb(owner_id=owner_id, sec="cardch", act="v").pack()))
     team_text = "👥 Jamoa (adminlar)" if perm_ok(allowed_sections, "admins") else "👤 Mening profilim"
     builder.row(
         InlineKeyboardButton(
@@ -168,6 +172,14 @@ _MEDIA_BUTTONS = [
 ]
 
 
+# Karta ro'yxati filtri uchun event turlari (id, nom, emoji) — ro'yxat ochilishidan oldin yangilanadi
+EVENT_TYPES_CACHE: List[Tuple[int, str, str]] = []
+
+
+def set_event_types(items) -> None:
+    EVENT_TYPES_CACHE[:] = [(int(i), str(n), str(e)) for i, n, e in items]
+
+
 def _view_tabs_rows(
     builder: InlineKeyboardBuilder,
     owner_id: int,
@@ -189,13 +201,23 @@ def _view_tabs_rows(
         n = counts.get(key)
         return ("✅ " if active else "") + text + (f" ({n})" if n is not None else "")
 
-    mode, _, prev = active_tab.partition(".") if active_tab[:3] in ("pm.", "pr.") else ("", "", active_tab)
+    mode, _, prev = active_tab.partition(".") if active_tab[:3] in ("pm.", "pr.", "pe.") else ("", "", active_tab)
     media_keys = {k for k, _l in _MEDIA_BUTTONS}
 
     if mode == "pm":
         builder.row(InlineKeyboardButton(text="🎞 MEDIA TURINI TANLANG:", callback_data=cb(prev)))
         for i in range(0, len(_MEDIA_BUTTONS), 2):
             builder.row(*[InlineKeyboardButton(text=lbl(k, t, False), callback_data=cb(k)) for k, t in _MEDIA_BUTTONS[i:i + 2]])
+        builder.row(InlineKeyboardButton(text="↩️ Orqaga (oldingi ro‘yxat)", callback_data=cb(prev)))
+        return
+    if mode == "pe":
+        builder.row(InlineKeyboardButton(text="🎯 EVENT TURINI TANLANG:", callback_data=cb(prev)))
+        builder.row(InlineKeyboardButton(text=lbl("event", "🎁 Barcha event kartalari", False), callback_data=cb("event")))
+        for i in range(0, len(EVENT_TYPES_CACHE), 2):
+            builder.row(*[
+                InlineKeyboardButton(text=lbl(f"evcat.{cid}", f"{emo} {name}"[:28], False), callback_data=cb(f"evcat.{cid}"))
+                for cid, name, emo in EVENT_TYPES_CACHE[i:i + 2]
+            ])
         builder.row(InlineKeyboardButton(text="↩️ Orqaga (oldingi ro‘yxat)", callback_data=cb(prev)))
         return
     if mode == "pr":
@@ -212,6 +234,7 @@ def _view_tabs_rows(
     t = active_tab
     is_media = t in media_keys
     is_rank = t.startswith("rank.")
+    is_evcat = t.startswith("evcat.")
     builder.row(
         InlineKeyboardButton(text=lbl("all", "📋 Barchasi", t == "all"), callback_data=cb("all")),
         InlineKeyboardButton(text=lbl("sent_group", "📤 Tushganlar", t == "sent_group"), callback_data=cb("sent_group")),
@@ -224,6 +247,7 @@ def _view_tabs_rows(
     builder.row(
         InlineKeyboardButton(text=lbl("in_auction", "🔨 Auksionda", t == "in_auction"), callback_data=cb("in_auction")),
         InlineKeyboardButton(text=lbl("event", "🎁 Eventda", t == "event"), callback_data=cb("event")),
+        InlineKeyboardButton(text=("✅ " if is_evcat else "") + "🎯 Event turi", callback_data=cb(f"pe.{t}")),
     )
     builder.row(
         InlineKeyboardButton(text=("✅ " if is_media else "") + "🎞 Media", callback_data=cb(f"pm.{t}")),
@@ -270,7 +294,7 @@ def admin_v2_view_cards_kb(
 ) -> InlineKeyboardMarkup:
     b = InlineKeyboardBuilder()
     _view_tabs_rows(b, owner_id, tab, counts)
-    base_tab = tab.split(".", 1)[1] if tab[:3] in ("pm.", "pr.") else tab
+    base_tab = tab.split(".", 1)[1] if tab[:3] in ("pm.", "pr.", "pe.") else tab
     extras = extras or {}
     for c in cards:
         meta = get_rarity_meta(c.rarity)
@@ -417,6 +441,11 @@ def admin_v2_card_detail_kb(
                 callback_data=AdmV2Cb(owner_id=owner_id, sec="cards", act="elem", tid=card.id, ext=tab, p=page).pack(),
             )
         )
+    if is_super and not card.is_deleted:
+        b.row(InlineKeyboardButton(
+            text="🔁 Holatni o‘zgartirish (bosh admin)",
+            callback_data=AdmV2Cb(owner_id=owner_id, sec="cards", act="state", tid=card.id, ext=tab, p=page).pack(),
+        ))
     if card.dropped_count == 0 and not card.is_event_card and not card.is_deleted:
         preset_lvl = max(1, int(getattr(card, "preset_level", 1) or 1))
         if can("cards.level"):

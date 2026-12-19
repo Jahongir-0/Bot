@@ -59,6 +59,10 @@ def is_super_admin(tg_user: Optional[TgUser]) -> bool:
     return False
 
 
+def is_super_admin_id(tg_id: Optional[int]) -> bool:
+    return tg_id is not None and tg_id in get_settings().admin_ids
+
+
 def is_admin_user(tg_user: Optional[TgUser]) -> bool:
     return is_super_admin(tg_user)
 

@@ -96,6 +96,7 @@ def games_hub_kb(owner_id: int, has_games: bool = True, has_pack: bool = True) -
         buttons.append(InlineKeyboardButton(text="🎲 Mini o‘yinlar", callback_data=GameCb(owner_id=owner_id, act="v").pack()))
     buttons.append(InlineKeyboardButton(text="🧠 Viktorina", callback_data=QuizCb(owner_id=owner_id, act="v").pack()))
     buttons.append(_nav(owner_id, "⚔️ Jang", "battle"))
+    buttons.append(_nav(owner_id, "🧩 Puzzle", "puzzle"))
     buttons.append(_nav(owner_id, "📋 Vazifalar", "quests"))
     if has_pack:
         buttons.append(_nav(owner_id, "🎁 Paketlar", "packs"))

@@ -353,12 +353,23 @@ async def _proceed_to_rarity_pick(target, state: FSMContext, owner_id: int) -> N
                 callback_data=AdminCb(owner_id=owner_id, section="cards", action="add_rarity", extra=str(idx)).pack(),
             )
         )
+    from services.event_type_service import EventTypeService
+
+    async with get_session() as _s:
+        _has_events = bool(await EventTypeService.list_all(_s, only_active=True))
+    if _has_events:
+        builder.row(
+            InlineKeyboardButton(
+                text="🎯 EVENT (event kartasi)",
+                callback_data=AdminCb(owner_id=owner_id, section="cards", action="add_evt").pack(),
+            )
+        )
     builder.row(
         InlineKeyboardButton(text="❌ BEKOR", callback_data=AdmV2Cb(owner_id=owner_id, sec="cards", act="v").pack())
     )
     text = (
         f"✅ {esc(char_name)} · {esc(anime)} ({esc(data.get('media_type', 'Anime'))})\n{hint}\n"
-        "5/6: <b>Rankni</b> tanlang:"
+        "5/6: <b>Rankni</b> tanlang (yoki 🎯 EVENT):"
     )
     if isinstance(target, CallbackQuery):
         await edit_or_answer(target, text, reply_markup=builder.as_markup())
@@ -380,6 +391,53 @@ async def fsm_add_card_meta(message: Message, state: FSMContext) -> None:
     await _proceed_to_rarity_pick(message, state, message.from_user.id)
 
 
+@router.callback_query(AdminCb.filter((F.section == "cards") & (F.action.in_({"add_evt", "add_evpick"}))))
+async def cb_admin_add_card_event(callback: CallbackQuery, callback_data: AdminCb, state: FSMContext) -> None:
+    """Karta qo'shishda rank o'rniga EVENT turini tanlash."""
+    from services.event_type_service import EventTypeService
+
+    data = await state.get_data()
+    if "character_name" not in data or "anime_name" not in data:
+        await callback.answer("Jarayon eskirgan. Qaytadan boshlang.", show_alert=True)
+        return
+    owner_id = callback.from_user.id
+    async with get_session() as session:
+        cats = await EventTypeService.list_all(session, only_active=True)
+        ranks = await GameplayService.get_rank_definitions(session)
+    if callback_data.action == "add_evt":
+        b = InlineKeyboardBuilder()
+        for c in cats:
+            b.row(InlineKeyboardButton(
+                text=f"{c.emoji} {c.name} · 💎 {c.value:,}"[:60],
+                callback_data=AdminCb(owner_id=owner_id, section="cards", action="add_evpick", extra=str(c.id)).pack(),
+            ))
+        b.row(InlineKeyboardButton(text="⬅️ Ranklarga qaytish", callback_data=AdminCb(owner_id=owner_id, section="cards", action="add_back").pack()))
+        await edit_or_answer(callback, "🎯 <b>EVENT TURINI TANLANG</b>\n\nKarta shu event kartasi bo‘ladi (guruhga tushmaydi, event orqali beriladi):",
+                             reply_markup=b.as_markup())
+        return
+    cat = next((c for c in cats if str(c.id) == callback_data.extra), None)
+    if cat is None or not ranks:
+        await callback.answer("Event turi topilmadi.", show_alert=True)
+        return
+    base_rank = ranks[0]
+    await state.update_data(
+        rarity=str(base_rank["name"]), rank_base_value=int(cat.value), rank_drop_limit=1,
+        rank_emoji=cat.emoji, event_category_id=int(cat.id), event_name=cat.name,
+    )
+    await state.set_state(AdminStates.add_card_image)
+    await edit_or_answer(
+        callback,
+        f"✅ Tur: {cat.emoji} <b>EVENT · {esc(cat.name)}</b> · 💎 Qiymat: <b>{cat.value:,}</b>\n\n"
+        "6/6: <b>Karta rasmini</b> yuboring:\n• Telegram’da <b>foto</b> sifatida, yoki\n• to‘g‘ri havola: <code>https://...jpg</code> / png / webp",
+    )
+
+
+@router.callback_query(AdminCb.filter((F.section == "cards") & (F.action == "add_back")))
+async def cb_admin_add_card_back(callback: CallbackQuery, state: FSMContext) -> None:
+    await state.update_data(event_category_id=None, event_name=None)
+    await _proceed_to_rarity_pick(callback, state, callback.from_user.id)
+
+
 @router.callback_query(AdminCb.filter((F.section == "cards") & (F.action == "add_rarity")))
 async def cb_admin_add_card_rarity(callback: CallbackQuery, callback_data: AdminCb, state: FSMContext) -> None:
     data = await state.get_data()
@@ -399,6 +457,8 @@ async def cb_admin_add_card_rarity(callback: CallbackQuery, callback_data: Admin
 
     rarity = str(rank_obj["name"])
     await state.update_data(
+        event_category_id=None,
+        event_name=None,
         rarity=rarity,
         rank_base_value=int(rank_obj.get("base_value", 1000)),
         rank_drop_limit=int(rank_obj.get("drop_limit", 1)),
@@ -446,6 +506,13 @@ async def fsm_add_card_image(message: Message, state: FSMContext) -> None:
         )
         if file_id:
             card.image_file_id = file_id
+        if data.get("event_category_id"):
+            # EVENT kartasi: oddiy rankdagi emas, guruhga tushmaydi, qiymati event turidan olinadi
+            card.event_category_id = int(data["event_category_id"])
+            card.metadata_json = {**(card.metadata_json or {}), "event_name": data.get("event_name"), "event_emoji": data.get("rank_emoji", "🎯")}
+            card.is_event_card = True
+            card.drop_weight = 0
+            card.base_value = int(data.get("rank_base_value", base_val))
         await AuctionWishlistService.record_history(
             session, card.id, "created", details={"admin_tg_id": message.from_user.id}
         )
@@ -455,7 +522,9 @@ async def fsm_add_card_image(message: Message, state: FSMContext) -> None:
             "create_card",
             "card",
             str(card.id),
-            {"code": card.card_code, "character": card.character_name, "rarity": card.rarity, "media_type": card.media_type},
+            {"code": card.card_code, "character": card.character_name,
+             "rarity": (f"Event: {data['event_name']}" if data.get("event_category_id") else card.rarity),
+             "media_type": card.media_type, "card_id": card.id},
         )
         await session.commit()
 

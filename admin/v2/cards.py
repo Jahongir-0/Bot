@@ -494,8 +494,12 @@ async def _render_cards_tab(callback: CallbackQuery, tab: str, page: int) -> Non
     owner = callback.from_user.id
     page = max(1, page)
     # pm.<oldingi> / pr.<oldingi>: media yoki rank tanlash paneli; ro'yxat esa oldingi filtr bo'yicha qoladi
-    base_tab = tab.split(".", 1)[1] if tab[:3] in ("pm.", "pr.") else tab
+    base_tab = tab.split(".", 1)[1] if tab[:3] in ("pm.", "pr.", "pe.") else tab
     async with get_session() as session:
+        from keyboards.v2 import set_event_types
+        from services.event_type_service import EventTypeService
+
+        set_event_types([(c.id, c.name, c.emoji) for c in await EventTypeService.list_all(session)])
         cards, total = await AdminService.get_v2_cards_by_tab(session, tab=base_tab, page=page, page_size=PAGE_SIZE)
         if not cards and total > 0 and page > 1:
             page = max(1, -(-total // PAGE_SIZE))  # oxirgi sahifa
@@ -515,7 +519,10 @@ async def _render_cards_tab(callback: CallbackQuery, tab: str, page: int) -> Non
         extras[c.id] = " ".join(bits)
     admin_nav.remember(owner, "view_tabs", ext=base_tab, p=page)
     mode = admin_nav.get_mode(owner)
-    if base_tab.startswith("rank."):
+    if base_tab.startswith("evcat."):
+        ev_name = next((f"{e} {n}" for i, n, e in __import__("keyboards.v2", fromlist=["EVENT_TYPES_CACHE"]).EVENT_TYPES_CACHE if f"evcat.{i}" == base_tab), "EVENT")
+        title = f"EVENT KARTALARI · {ev_name}"
+    elif base_tab.startswith("rank."):
         title = f"{base_tab.split('.', 1)[1].upper()} RANKDAGI KARTALAR"
     else:
         title = _TAB_TITLES.get(base_tab, base_tab.upper())
@@ -837,6 +844,82 @@ async def cb_v2_card_detail(callback: CallbackQuery, callback_data: AdmV2Cb, adm
         except Exception:
             logger.exception("card_det: rasm yuborilmadi (card %s)", card.id)
     await edit_or_answer(callback, text, reply_markup=kb)
+
+
+_STATE_CHOICES = (
+    ("AVAILABLE", "🟢 Mavjud (guruhlarga tushadi)"),
+    ("PRIZE", "🌌 Maxsus sovrin"),
+    ("UNRELEASED", "⚪ Hali chiqmagan"),
+    ("ADMIN_USED", "⛔ Admin ishlatgan"),
+    ("HIDDEN", "🔒 Yopiq (tushmaydi)"),
+    ("PUBLIC", "🔓 Event/auksionga ruxsat (almashtirish)"),
+)
+
+
+@router.callback_query(AdmV2Cb.filter((F.sec == "cards") & (F.act.in_({"state", "state_set"}))))
+async def cb_v2_card_state(callback: CallbackQuery, callback_data: AdmV2Cb, admin_perms: set | None = None) -> None:
+    """Karta HOLATINI o'zgartirish — faqat bosh admin. Eternal/sovrin kartani ham event va auksionga qo'shish mumkin."""
+    if not is_super_admin(callback.from_user):
+        await callback.answer("⛔ Karta holatini faqat bosh admin o'zgartira oladi.", show_alert=True)
+        return
+    owner = callback.from_user.id
+    async with get_session() as session:
+        card = await session.get(Card, callback_data.tid)
+        if card is None:
+            await callback.answer("Karta topilmadi.", show_alert=True)
+            return
+        md = dict(card.metadata_json or {})
+        if callback_data.act == "state":
+            public = bool(md.get("allow_public"))
+            lines = [
+                f"🔁 <b>KARTA HOLATI</b> — {esc(card.character_name)}",
+                f"📦 Hozirgi holat: <b>{esc(str(card.card_state))}</b> · "
+                f"{'🟢 mavjud' if card.is_available else '🔴 yopiq'} · tushish og‘irligi {card.drop_weight}",
+                f"🔓 Event/auksionga ruxsat: <b>{'bor' if public else 'yo‘q'}</b>",
+                "\n<i>Eternal yoki sovrin kartani event/auksionga qo‘shish uchun «🔓 Ruxsat» ni yoqing.</i>",
+            ]
+            b = InlineKeyboardBuilder()
+            for code, label in _STATE_CHOICES:
+                text = label if code != "PUBLIC" else f"🔓 Ruxsat: {'O‘CHIRISH' if public else 'YOQISH'}"
+                b.row(InlineKeyboardButton(text=text, callback_data=AdmV2Cb(owner_id=owner, sec="cards", act="state_set", tid=card.id, ext=code, p=callback_data.p).pack()))
+            b.row(InlineKeyboardButton(text="⬅️ Karta", callback_data=AdmV2Cb(owner_id=owner, sec="cards", act="card_det", tid=card.id, ext="all", p=callback_data.p).pack()))
+            await edit_or_answer(callback, "\n".join(lines), reply_markup=b.as_markup())
+            return
+        code = callback_data.ext
+        from services.card_cycle_service import CardCycleService
+
+        before = card.card_state
+        if code == "AVAILABLE":
+            md.pop("manual_prize", None)
+            card.metadata_json = md
+            await CardCycleService.reactivate(session, card)
+            if str(card.rarity or "").lower() == "eternal":
+                card.drop_weight = 0  # Eternal hech qachon guruhga tushmaydi
+        elif code == "PRIZE":
+            md["manual_prize"] = True
+            card.metadata_json = md
+            card.card_state, card.is_available, card.drop_weight = "PRIZE", False, 0
+        elif code == "UNRELEASED":
+            card.card_state, card.is_available = "UNRELEASED", False
+        elif code == "ADMIN_USED":
+            card.card_state, card.is_available = "ADMIN_USED", False
+        elif code == "HIDDEN":
+            card.is_available = False
+        elif code == "PUBLIC":
+            if md.get("allow_public"):
+                md.pop("allow_public", None)
+            else:
+                md["allow_public"] = True
+            card.metadata_json = md
+        else:
+            await callback.answer("Noto‘g‘ri holat.", show_alert=True)
+            return
+        await CommunityService.log_audit(session, owner, "set_card_state", "card", str(card.id),
+                                         old_value={"state": before}, new_value={"state": card.card_state, "action": code},
+                                         details={"character": card.character_name, "card_id": card.id})
+        await session.commit()
+    await callback.answer("✅ Holat o‘zgartirildi.")
+    await cb_v2_card_state(callback, AdmV2Cb(owner_id=owner, sec="cards", act="state", tid=callback_data.tid, p=callback_data.p), admin_perms)
 
 
 async def _open_card_admin(message: Message, card_id: int, admin_perms: set | None, delete_cmd: bool = True) -> None:

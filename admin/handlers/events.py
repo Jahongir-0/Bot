@@ -253,6 +253,7 @@ async def _ask_evt_duration(target, state: FSMContext, owner_id: int) -> None:
 async def cb_admin_evt(callback: CallbackQuery, callback_data: AdminCb, state: FSMContext) -> None:
     action = callback_data.action
     admin_id = callback.from_user.id
+    from utils.tg_helpers import is_super_admin as _is_sup2
 
     if action == "menu":
         await state.clear()
@@ -298,20 +299,30 @@ async def cb_admin_evt(callback: CallbackQuery, callback_data: AdminCb, state: F
 
     if action == "pick":
         await state.clear()
+        from services.event_type_service import EventTypeService
+        from utils.tg_helpers import is_super_admin as _is_sup
+
+        sup = _is_sup(callback.from_user)
+        mode = callback_data.extra if callback_data.extra in ("", "ev", "sp") or callback_data.extra.startswith("cat") else ""
         async with get_session() as session:
-            cards, total = await EventService.list_candidates(session, page=callback_data.page, page_size=10)
+            cards, total = await EventService.list_candidates(session, page=callback_data.page, page_size=10, mode=mode, allow_special=sup)
+            cats = await EventTypeService.list_all(session, only_active=True)
+        titles = {"": "🎴 Oddiy kartalar", "ev": "🎯 Event kartalari", "sp": "🌌 Maxsus / Eternal kartalar"}
+        title = titles.get(mode) or next((f"{c.emoji} {c.name}" for c in cats if f"cat{c.id}" == mode), "Event kartalari")
         text = (
-            f"🎁 <b>YANGI EVENT</b> (Mos kartalar: <b>{total}</b> ta)\nEventga qo‘yiladigan kartani tanlang:"
+            f"🚀 <b>EVENT BOSHLASH</b> · {esc(title)}\nMos kartalar: <b>{total}</b> ta\nEventga qo‘yiladigan kartani tanlang:"
             if total > 0
-            else "🎁 <b>YANGI EVENT</b>\n\n📭 Hali guruhga tashlanmagan bo‘sh karta yo‘q."
+            else f"🚀 <b>EVENT BOSHLASH</b> · {esc(title)}\n\n📭 Bu bo‘limda mos karta yo‘q."
         )
-        await edit_or_answer(callback, text, reply_markup=admin_evt_candidates_kb(admin_id, cards, callback_data.page, total, 10))
+        await edit_or_answer(callback, text, reply_markup=admin_evt_candidates_kb(
+            admin_id, cards, callback_data.page, total, 10, mode=mode, cats=cats, show_special=sup))
         return
 
     if action == "card":
+        from utils.tg_helpers import is_super_admin as _is_sup
+
         async with get_session() as session:
-            cards_ok = await EventService.list_candidates(session, page=1, page_size=1000)
-            card = next((c for c in cards_ok[0] if c.id == callback_data.target_id), None)
+            card = await EventService.get_candidate(session, callback_data.target_id, allow_special=_is_sup(callback.from_user))
         if card is None:
             await callback.answer("Bu karta endi mos emas.", show_alert=True)
             return
@@ -392,6 +403,7 @@ async def cb_admin_evt(callback: CallbackQuery, callback_data: AdminCb, state: F
                 price_coins=data.get("price_coins"),
                 price_stars=data.get("price_stars"),
                 hours=hours,
+                allow_special=_is_sup2(callback.from_user),
             )
             if res.success:
                 await AdminService.log_action(session, admin_id, "create_limited_event", "event", str(res.event.id))

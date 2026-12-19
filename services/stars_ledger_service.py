@@ -33,6 +33,10 @@ class StarsLedgerService:
                     return
             session.add(StarsSpend(user_id=user_id, stars=int(stars), kind=kind, charge_id=charge_id))
             await session.flush()
+            # Stars ishlatganlarga mavsum reytingida ozgina ko'proq ball
+            from services.gameplay_service import GameplayService
+
+            await GameplayService.add_stars_points(session, user_id, int(stars))
         except Exception as exc:  # hisob xatosi to'lovni buzmasin
             logger.warning("Stars hisobi yozilmadi: %s", exc)
 

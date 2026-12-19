@@ -17,7 +17,10 @@ from aiogram.utils.keyboard import InlineKeyboardBuilder
 
 from admin.filters import IsAdminFilter
 from database.session import get_session
+from models.card import Card
 from models.user import User
+from sqlalchemy import func
+from utils.constants import get_rarity_meta
 from models.v2_features import AdminRole
 from services import admin_staff_logic as L
 from services.admin_staff_service import AdminNotifier, AdminStaffService, is_owner_id
@@ -94,6 +97,7 @@ async def _profile_view(session, tg_id: int, viewer: int, viewer_is_super: bool)
 
     prof, _fresh = await AdminStaffService.get_profile(session, tg_id)
     sup_role = bool(role and role.is_super_admin)
+    my_cards = int((await session.execute(select(func.count(Card.id)).where(Card.added_by == tg_id, Card.is_deleted.is_(False)))).scalar_one() or 0)
     lv, into, need = L.progress(prof.xp)
     title = L.title_for(prof.profession, lv)
     nxt_idx = next((i for i, t in enumerate(L.LEVEL_TIERS) if t > lv), None)
@@ -120,7 +124,8 @@ async def _profile_view(session, tg_id: int, viewer: int, viewer_is_super: bool)
         + (f"\n📌 Lavozim: {esc(role.role_name)}{' · 👑 Super' if sup_role else ''}" if role else "")
         + f"\n\n⭐ Daraja <b>{lv}</b> · <b>{int(prof.xp):,}</b> XP\n"
         f"{L.xp_bar(into, need)} {into:,}/{need:,}{nxt_txt}\n\n"
-        "📊 <b>Faoliyati</b>\n" + ("\n".join(stat_lines) if stat_lines else "• Hali faoliyat yo‘q") + "\n\n"
+        "📊 <b>Faoliyati</b>\n" + ("\n".join(stat_lines) if stat_lines else "• Hali faoliyat yo‘q") + "\n"
+        f"🎴 Hozir botda uning kartalari: <b>{my_cards:,}</b> ta\n\n"
         f"🕒 Oxirgi faollik: <b>{_fmt_dt(prof.last_action_at)}</b>\n"
         f"📅 Qo‘shilgan: <b>{_fmt_dt(role.created_at if role else None)}</b>{adder}\n"
         f"🔐 Ruxsat: <b>{n_sec}</b> bo‘lim · <b>{n_fun}</b> funksiya\n"
@@ -134,12 +139,14 @@ async def _profile_view(session, tg_id: int, viewer: int, viewer_is_super: bool)
     )
     b = InlineKeyboardBuilder()
     if not viewer_is_owner:
+        b.row(_btn(f"🎴 Qo‘shgan kartalarim ({my_cards})" if me else f"🎴 Qo‘shgan kartalari ({my_cards})", viewer, "mycards", tg_id))
         b.row(
             _btn("📜 Tarixim" if me else "📜 Faoliyat tarixi", viewer, "hist", tg_id),
             _btn("🏆 Reyting", viewer, "v"),
         )
         b.row(InlineKeyboardButton(text="⬅️ Admin Panel", callback_data=AdminCb(owner_id=viewer, section="home").pack()))
     else:
+        b.row(_btn(f"🎴 Qo‘shgan kartalari ({my_cards})", viewer, "mycards", tg_id))
         b.row(_btn("📜 To‘liq tarix", viewer, "hist", tg_id), _btn("🚨 Xavfli harakatlar", viewer, "hist", tg_id, "danger"))
         b.row(_btn("🏷 Kasbni o‘zgartirish", viewer, "prof", tg_id),
               InlineKeyboardButton(text="🔐 Ruxsatlar (funksiyalar)",
@@ -209,8 +216,17 @@ async def _history_view(owner: int, tg_id: int, flt: str, page: int):
     label = L.HISTORY_FILTERS.get(flt, L.HISTORY_FILTERS["all"])[0]
     pages = max(1, math.ceil(total / PER_PAGE))
     lines = [f"📜 <b>{esc(name)} — TARIX</b> · {esc(label)}", f"Jami: <b>{total}</b> · sahifa {page}/{pages}", "━━━━━━━━━━━━━━━"]
+    # Kartalar nomi bir so'rovda olinadi (tarixda «Gojo» ko'rinsin, faqat raqam emas)
+    names: dict = {}
+    ids = [int(r.target_id) for r in rows if r.target_type == "card" and str(r.target_id or "").isdigit()]
+    if ids:
+        async with get_session() as session:
+            for cid, cname, ccode in (await session.execute(select(Card.id, Card.character_name, Card.card_code).where(Card.id.in_(ids)))).all():
+                names[int(cid)] = (cname, ccode)
     for r in rows:
-        det = r.details if isinstance(r.details, dict) else {}
+        det = dict(r.details) if isinstance(r.details, dict) else {}
+        if r.target_type == "card" and str(r.target_id or "").isdigit() and int(r.target_id) in names and not det.get("character"):
+            det["character"], det["code"] = names[int(r.target_id)]
         lines.append(f"<code>{fmt_tashkent(r.created_at, '%d.%m %H:%M')}</code> {esc(L.describe_action(r.action_type, r.target_type, r.target_id, det))}")
     if not rows:
         lines.append("📭 Bu bo‘limda harakat yo‘q.")
@@ -263,6 +279,40 @@ def _confirm_kb(owner: int, tg_id: int, yes_act: str, yes_text: str) -> InlineKe
     return InlineKeyboardMarkup(inline_keyboard=[[_btn(yes_text, owner, yes_act, tg_id), _btn("❌ Bekor", owner, "det", tg_id)]])
 
 
+async def _mycards_view(owner: int, tg_id: int, page: int, flt: str):
+    """Admin qo'shgan kartalar: ochish → tahrirlash / o'chirish / holat."""
+    deleted = flt == "deleted"
+    async with get_session() as session:
+        name = await AdminStaffService.display_name(session, tg_id)
+        base = [Card.added_by == tg_id, Card.is_deleted.is_(deleted)]
+        total = int((await session.execute(select(func.count(Card.id)).where(*base))).scalar_one() or 0)
+        pages = max(1, math.ceil(total / PER_PAGE))
+        page = max(1, min(page, pages))
+        cards = (await session.execute(select(Card).where(*base).order_by(Card.id.desc()).offset((page - 1) * PER_PAGE).limit(PER_PAGE))).scalars().all()
+        n_del = int((await session.execute(select(func.count(Card.id)).where(Card.added_by == tg_id, Card.is_deleted.is_(True)))).scalar_one() or 0)
+    title = "O‘CHIRILGAN" if deleted else "QO‘SHGAN"
+    lines = [f"🎴 <b>{esc(name)} — {title} KARTALARI</b>", f"Jami: <b>{total}</b> · sahifa {page}/{pages}", "━━━━━━━━━━━━━━━",
+             "Kartani bossangiz tahrirlash, o‘chirish va holat oynasi ochiladi.\n"]
+    b = InlineKeyboardBuilder()
+    for c in cards:
+        emoji = "🎯" if c.event_category_id else get_rarity_meta(c.rarity).emoji
+        lines.append(f"{emoji} <b>{esc(c.character_name)}</b> · {esc(c.anime_name)} · <code>{esc(c.card_code)}</code> · {fmt_tashkent(c.created_at, '%d.%m.%Y')}")
+        b.row(InlineKeyboardButton(text=f"{emoji} {c.character_name[:22]} · {c.card_code}"[:60],
+                                   callback_data=AdmV2Cb(owner_id=owner, sec="cards", act="card_det", tid=c.id).pack()))
+    if not cards:
+        lines.append("📭 Bu bo‘limda karta yo‘q.")
+    nav = []
+    if page > 1:
+        nav.append(_btn("⬅️", owner, "mycards", tg_id, flt, page - 1))
+    nav.append(_btn(f"{page}/{pages}", owner, "mycards", tg_id, flt, page))
+    if page < pages:
+        nav.append(_btn("➡️", owner, "mycards", tg_id, flt, page + 1))
+    b.row(*nav)
+    b.row(_btn("🟢 Faol kartalar" if deleted else f"🗑 O‘chirilgan ({n_del})", owner, "mycards", tg_id, "" if deleted else "deleted"))
+    b.row(_btn("⬅️ Profilga", owner, "det" if owner != tg_id else "me", tg_id))
+    return "\n".join(lines)[:4000], b.as_markup()
+
+
 # ───────────────────────── handler ─────────────────────────
 
 @router.callback_query(AdmV2Cb.filter(F.sec == SEC))
@@ -273,7 +323,7 @@ async def cb_staff(callback: CallbackQuery, callback_data: AdmV2Cb, state: FSMCo
     act, tid, ext, page = callback_data.act, callback_data.tid or me, callback_data.ext, max(1, callback_data.p)
 
     # Boshqa adminlarga tegishli amallar faqat bosh admin uchun; o'zi uchun hamma ruxsat etilgan
-    own_ok = {"me", "hist"}
+    own_ok = {"me", "hist", "mycards"}
     if act in ("ntf", "ntg", "rankvis") and not is_owner_id(me):
         await callback.answer("⛔ Bu sozlamalarni faqat bosh admin o‘zgartira oladi.", show_alert=True)
         return
@@ -293,6 +343,11 @@ async def cb_staff(callback: CallbackQuery, callback_data: AdmV2Cb, state: FSMCo
         async with get_session() as session:
             text, kb = await _profile_view(session, tid if act == "det" else me, me, sup)
             await session.commit()
+        await edit_or_answer(callback, text, reply_markup=kb)
+        return
+
+    if act == "mycards":
+        text, kb = await _mycards_view(me, tid, page, ext)
         await edit_or_answer(callback, text, reply_markup=kb)
         return
 

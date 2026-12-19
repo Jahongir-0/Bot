@@ -128,6 +128,14 @@ ACTIONS: Dict[str, Tuple[str, int, str]] = {
     "edit_card": ("✏️ Kartani tahrirladi", 3, "cards_edited"),
     "set_card_preset_level": ("⭐ Karta darajasini o‘zgartirdi", 3, "cards_edited"),
     "set_card_element": ("🧬 Karta turini o‘zgartirdi", 3, "cards_edited"),
+    "set_card_state": ("🔁 Karta holatini o‘zgartirdi", 2, "cards_edited"),
+    "event_type_create": ("🏷 Event turi yaratdi", 6, "events"),
+    "event_type_delete": ("🏷 Event turini o‘chirdi", 1, "events"),
+    "puzzle_create": ("🧩 Puzzle yaratdi", 10, "events"),
+    "puzzle_delete": ("🧩 Puzzleni o‘chirdi", 1, "events"),
+    "card_channel_add": ("📣 Karta kanalini qo‘shdi", 2, "settings"),
+    "card_channel_remove": ("📣 Karta kanalini olib tashladi", 1, "settings"),
+    "card_channel_backfill": ("📤 Kartalarni kanalga yubordi", 2, "settings"),
     "restore_card": ("♻️ Kartani tikladi", 4, "cards_edited"),
     "soft_delete_card": ("🗑 Kartani o‘chirdi", 1, "cards_deleted"),
     "give_card": ("🎁 Foydalanuvchiga karta berdi", 3, "cards_given"),
@@ -238,8 +246,9 @@ def describe_action(action_type: str, target_type: str = "", target_id: Optional
         delta = d.get("delta")
         if isinstance(delta, int):
             extra = f": {'+' if delta > 0 else '−'}{abs(delta):,} 🪙" + (f" → balans {d['balance_after']:,}" if isinstance(d.get("balance_after"), int) else "")
-    elif action_type == "soft_delete_card":
-        extra = f": karta #{target_id}" + (f", {d['affected_copies']} nusxa ta’sirlandi" if d.get("affected_copies") else "")
+    elif action_type in ("soft_delete_card", "edit_card", "restore_card", "set_card_preset_level", "set_card_element", "set_card_state"):
+        who = f"«{d['character']}»" + (f" ({d['code']})" if d.get("code") else "") if d.get("character") else f"karta #{target_id}"
+        extra = f": {who}" + (f", {d['affected_copies']} nusxa ta’sirlandi" if d.get("affected_copies") else "")
     elif action_type in ("ban_user", "ban_group"):
         extra = f": {d['reason']}" if d.get("reason") else ""
         if d.get("hours"):

@@ -155,7 +155,7 @@ class BotStoreService:
                 )
             )
             await UserService.recompute_card_counts(session, buyer_id, add_xp=15)
-            await GameplayService.add_season_points(session, buyer_id, points=10, xp=15)
+            await GameplayService.add_season_points(session, buyer_id, points=10, xp=15, source="store")
             await session.flush()
 
             return BotStoreBuyResult(
