@@ -152,6 +152,9 @@ class AuctionWishlistService:
             card_level=max(1, int(getattr(card, "preset_level", 1) or 1)),
         )
         session.add(auc)
+        if seller_user_id is None:  # rasmiy (admin) auksion: berilgan qiymat botga sotishda ham shu narx bo'lib qoladi
+            card.metadata_json = {**(card.metadata_json or {}), "sale_value": int(start_price)}
+            card.base_value = int(start_price)
         await session.flush()
         await AuctionWishlistService.notify_wishlist_watchers(
             session, card.id, "auction", f"🔨 {card.character_name} auksionga qo‘yildi! Boshlang‘ich narx: {start_price:,} 🪙"

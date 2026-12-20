@@ -196,8 +196,22 @@ class CardLevelService:
 
     @staticmethod
     def rank_value_for_card(card: Card, rcfg: Dict[str, Dict[str, int]]) -> int:
-        """Kartaning ranki bo'yicha joriy coin qiymatini qaytaradi."""
+        """Kartaning joriy coin qiymati.
+
+        Tartib: 1) event/auksion boshlanganda berilgan qiymat (`sale_value`), 2) Event kartasi — o'z qiymati,
+        3) oddiy karta — rankning qiymati.
+        """
+        md = card.metadata_json if isinstance(getattr(card, "metadata_json", None), dict) else {}
+        try:
+            sale = int(md.get("sale_value") or 0)
+        except (TypeError, ValueError):
+            sale = 0
+        if sale > 0:
+            return sale
         rarity_low = (card.rarity or "").strip().lower()
+        if rarity_low == "event" or getattr(card, "event_category_id", None) is not None:
+            if int(card.base_value or 0) > 0:
+                return int(card.base_value)
         for k, entry in (rcfg or {}).items():
             if str(k).strip().lower() == rarity_low and isinstance(entry, dict):
                 val = int(entry.get("value", 0) or 0)

@@ -25,6 +25,7 @@ def _known_rank_words() -> set:
     """Haqiqiy rank nomlari (kichik harf) — «epic», «legend» kabi so'z rank ekanini aniqlash uchun."""
     words = {str(r.get("name") or "").strip().lower() for r in get_runtime_ranks()}
     words |= {str(k).lower() for k in LEGACY_RANK_ORDER_ALIASES}
+    words.add("event")
     words.discard("")
     return words
 

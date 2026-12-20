@@ -223,8 +223,17 @@ def get_rank_name_by_order(order: int, default: str = "") -> str:
     return str(ranks[0]["name"]) if ranks else Rarity.COMMON.value
 
 
+EVENT_RARITY = "Event"
+EVENT_META = RarityMeta(
+    name="Event", emoji="🎯", default_reward=0, default_base_value=1000,
+    default_drop_weight=0, rank_weight=7, order=50, default_drop_limit=0,
+)
+
+
 def get_rarity_meta(rarity: str) -> RarityMeta:
     key = (rarity or "").strip().lower()
+    if key == "event":  # Event kartasi: oddiy rank emas, o'z nomi bilan ko'rinadi (Basic bo'lib qolmaydi)
+        return EVENT_META
     ranks = get_runtime_ranks()
     for idx, item in enumerate(ranks, start=1):
         if str(item.get("name", "")).strip().lower() == key:

@@ -497,9 +497,10 @@ async def cb_admin_add_card_event(callback: CallbackQuery, callback_data: AdminC
     if cat is None or not ranks:
         await callback.answer("Event turi topilmadi.", show_alert=True)
         return
-    base_rank = ranks[0]
+    from utils.constants import EVENT_RARITY
+
     await state.update_data(
-        rarity=str(base_rank["name"]), rank_base_value=int(cat.value), rank_drop_limit=1,
+        rarity=EVENT_RARITY, rank_base_value=int(cat.value), rank_drop_limit=1,
         rank_emoji=cat.emoji, event_category_id=int(cat.id), event_name=cat.name,
     )
     await state.set_state(AdminStates.add_card_image)
@@ -587,6 +588,8 @@ async def fsm_add_card_image(message: Message, state: FSMContext) -> None:
         if data.get("event_category_id"):
             # EVENT kartasi: oddiy rankdagi emas, guruhga tushmaydi, qiymati event turidan olinadi
             card.event_category_id = int(data["event_category_id"])
+            card.rarity = "Event"  # rank o'rniga «Event karta» (Basic bo'lib qolmaydi)
+            card.metadata_json = {**(card.metadata_json or {}), "sale_value": int(data.get("rank_base_value", base_val))}
             card.metadata_json = {**(card.metadata_json or {}), "event_name": data.get("event_name"), "event_emoji": data.get("rank_emoji", "🎯")}
             card.is_event_card = True
             card.drop_weight = 0

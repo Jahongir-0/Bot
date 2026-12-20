@@ -131,6 +131,8 @@ class RankingService:
         raw = await SettingsService.get_value(session, "rank_definitions", DEFAULT_RANK_DEFINITIONS)
         items = list(raw) if isinstance(raw, list) and raw else get_runtime_ranks()
         items.sort(key=lambda x: int(x.get("order", 99)))
+        if not any(str(x.get("name", "")).lower() == "event" for x in items):  # Event kartalari ham hisobga olinadi
+            items = items + [{"name": "Event", "rank_weight": 7, "order": 50}]
         return items
 
     @staticmethod

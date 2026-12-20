@@ -68,6 +68,12 @@ def create_bot(settings: Settings) -> Bot:
             bot.session.middleware(I18nRequestMiddleware())
     except Exception as exc:  # pragma: no cover
         logger.warning("Til middleware ulanmadi: %s", exc)
+    try:  # guruhda @username yozilganda odamlarga bildirishnoma (ping) bormasin
+        from middlewares.mention_guard import GroupMentionGuardMiddleware
+
+        bot.session.middleware(GroupMentionGuardMiddleware())
+    except Exception as exc:  # pragma: no cover
+        logger.warning("Mention guard ulanmadi: %s", exc)
     try:  # vaqtinchalik tarmoq uzilishlarida so'rovni qayta yuborish (eng tashqi middleware)
         from middlewares.net_resilience import RETRY_AVAILABLE, NetworkRetryRequestMiddleware
 

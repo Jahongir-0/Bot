@@ -64,6 +64,9 @@ async def main() -> None:
             from services.fair_rating import run_admin_xp_repair
 
             await run_admin_xp_repair(session)
+            from services.fair_rating import run_event_card_repair
+
+            await run_event_card_repair(session)
         except Exception:
             logger.exception("Reyting statistikasini tiklashda xato (bot ishlashda davom etadi)")
         await session.commit()

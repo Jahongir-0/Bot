@@ -72,7 +72,9 @@ def collection_subquery(ranks: Optional[List[Dict[str, Any]]] = None):
         .group_by(UserCard.user_id, Card.rarity)
         .subquery()
     )
-    rank_list = ranks or get_runtime_ranks() or list(DEFAULT_RANK_DEFINITIONS)
+    rank_list = list(ranks or get_runtime_ranks() or DEFAULT_RANK_DEFINITIONS)
+    if not any(str(r.get("name", "")).lower() == "event" for r in rank_list):
+        rank_list.append({"name": "Event", "rank_weight": 7})
     whens = []
     for r in rank_list:
         name = str(r.get("name") or "").strip()
@@ -261,6 +263,41 @@ async def run_one_time_repairs(session: AsyncSession) -> None:
     n = await resync_trade_counts(session)
     await SettingsService.set_value(session, key, True)
     logger.info("Adolatli reyting: statistika tiklandi (savdo qilgan o‘yinchilar: %s)", n)
+
+
+async def run_event_card_repair(session: AsyncSession) -> None:
+    """Bir marta: Event turidagi kartalar «Basic» bo'lib qolgan edi — endi rank = Event, qiymati saqlanadi.
+    Eventga/rasmiy auksionga qo'yilgan kartalarning berilgan qiymati botga sotish narxi bo'lib qoladi."""
+    from models.v2_features import Auction, LimitedEvent
+    from services.settings_service import SettingsService
+
+    key = "event_card_repair_v1"
+    if await SettingsService.get_value(session, key, False):
+        return
+    cards = (await session.execute(select(Card).where(Card.event_category_id.is_not(None)))).scalars().all()
+    for c in cards:
+        c.rarity = "Event"
+        md = dict(c.metadata_json or {})
+        if not md.get("sale_value") and int(c.base_value or 0) > 0:
+            md["sale_value"] = int(c.base_value)
+        c.metadata_json = md
+    n_ev = 0
+    for ev in (await session.execute(select(LimitedEvent).order_by(LimitedEvent.id.asc()))).scalars().all():
+        if ev.price_coins:
+            c = await session.get(Card, ev.card_id)
+            if c is not None:
+                c.metadata_json = {**(c.metadata_json or {}), "sale_value": int(ev.price_coins)}
+                c.base_value = int(ev.price_coins)
+                n_ev += 1
+    for au in (
+        await session.execute(select(Auction).where(Auction.seller_user_id.is_(None)).order_by(Auction.id.asc()))
+    ).scalars().all():
+        c = await session.get(Card, au.card_id)
+        if c is not None:
+            c.metadata_json = {**(c.metadata_json or {}), "sale_value": int(au.start_price)}
+            c.base_value = int(au.start_price)
+    await SettingsService.set_value(session, key, True)
+    logger.info("Event kartalari tuzatildi: %s ta tur kartasi, %s ta event qiymati", len(cards), n_ev)
 
 
 async def run_admin_xp_repair(session: AsyncSession) -> None:

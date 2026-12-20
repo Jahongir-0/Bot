@@ -149,6 +149,9 @@ class EventService:
         card.limited_copies = int(total_copies)
         card.drop_limit = 0
         card.drop_weight = 0
+        if price_coins:  # event boshlanganda berilgan qiymat: botga sotishda ham shu narx
+            card.metadata_json = {**(card.metadata_json or {}), "sale_value": int(price_coins)}
+            card.base_value = int(price_coins)
         event = LimitedEvent(
             card_id=card.id,
             total_copies=int(total_copies),
