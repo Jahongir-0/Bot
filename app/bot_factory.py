@@ -1,20 +1,40 @@
 import logging
 
-from aiogram.exceptions import TelegramBadRequest, TelegramNetworkError, TelegramRetryAfter
+from aiogram.exceptions import TelegramBadRequest, TelegramForbiddenError, TelegramNetworkError, TelegramRetryAfter
 from aiogram import Bot, Dispatcher
 from aiogram.client.default import DefaultBotProperties
 from aiogram.enums import ParseMode
 from aiogram.fsm.storage.memory import MemoryStorage
 from aiogram.fsm.storage.redis import RedisStorage
 from aiogram.types import ErrorEvent
+from aiogram import BaseMiddleware
+from aiogram.types import Message
 
 from config.settings import Settings
 from database.redis_client import LockManager
 from handlers import register_all_routers
 from middlewares import CallbackSecurityMiddleware, GlobalAuthAndBanMiddleware
+from utils.chat_guard import NO_RIGHTS_HELP, handle_chat_access_error, is_muted, tell_user_privately
 from utils.tg_helpers import note_flood, send_error_alert_to_super_admins
 
 logger = logging.getLogger(__name__)
+
+
+class MutedChatMiddleware(BaseMiddleware):
+    """Botda yozish huquqi yo'q guruhlarda buyruqlarni jim o'tkazib yuboradi (xato spami bo'lmasin)."""
+
+    async def __call__(self, handler, event: Message, data):
+        try:
+            if (
+                isinstance(event, Message)
+                and event.chat.type in ("group", "supergroup")
+                and (event.text or "").startswith("/")
+                and is_muted(event.chat.id)
+            ):
+                return None
+        except Exception:  # pragma: no cover
+            pass
+        return await handler(event, data)
 
 
 def create_bot(settings: Settings) -> Bot:
@@ -48,6 +68,12 @@ def create_bot(settings: Settings) -> Bot:
             bot.session.middleware(I18nRequestMiddleware())
     except Exception as exc:  # pragma: no cover
         logger.warning("Til middleware ulanmadi: %s", exc)
+    try:  # guruhda @username yozilganda odamlarga bildirishnoma (ping) bormasin
+        from middlewares.mention_guard import GroupMentionGuardMiddleware
+
+        bot.session.middleware(GroupMentionGuardMiddleware())
+    except Exception as exc:  # pragma: no cover
+        logger.warning("Mention guard ulanmadi: %s", exc)
     try:  # vaqtinchalik tarmoq uzilishlarida so'rovni qayta yuborish (eng tashqi middleware)
         from middlewares.net_resilience import RETRY_AVAILABLE, NetworkRetryRequestMiddleware
 
@@ -102,6 +128,7 @@ def create_dispatcher(lock_manager: LockManager) -> Dispatcher:
 
     dp.inline_query.outer_middleware(InlineLangMiddleware())
     dp.callback_query.outer_middleware(InaccessibleMessageMiddleware())
+    dp.message.outer_middleware(MutedChatMiddleware())
     dp.message.outer_middleware(auth_mw)
     try:
         from middlewares.group_cleanup import AVAILABLE as _CLEAN_OK, GroupCleanupMiddleware
@@ -172,6 +199,31 @@ def create_dispatcher(lock_manager: LockManager) -> Dispatcher:
                 except Exception:
                     pass
             return True
+        # Guruhdan haydalgan / yozish huquqi yo'q: adminlarga spam yubormaymiz, holatni bazaga yozamiz
+        if isinstance(exc, (TelegramForbiddenError, TelegramBadRequest)):
+            _cid = None
+            _uid = None
+            if upd.message:
+                _cid = upd.message.chat.id
+                _uid = upd.message.from_user.id if upd.message.from_user else None
+            elif upd.callback_query and upd.callback_query.message:
+                _cid = upd.callback_query.message.chat.id
+                _uid = upd.callback_query.from_user.id
+            access = await handle_chat_access_error(exc, _cid)
+            if access is not None:
+                if upd.callback_query is not None:
+                    try:
+                        await upd.callback_query.answer(
+                            "⚠️ Botda bu guruhga yozish huquqi yo‘q. Guruh adminiga bot huquqlarini berishni ayting."
+                            if access == "no_rights"
+                            else "⚠️ Bot bu guruhdan chiqarilgan.",
+                            show_alert=True,
+                        )
+                    except Exception:
+                        pass
+                elif access == "no_rights" and event.update.bot is not None:
+                    await tell_user_privately(event.update.bot, _uid, NO_RIGHTS_HELP)
+                return True
         logger.exception("Unhandled update error: %s", event.exception)
         tg_user = None
         chat_id = None

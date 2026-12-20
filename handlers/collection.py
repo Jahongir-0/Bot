@@ -407,7 +407,7 @@ async def cb_card_detail(callback: CallbackQuery, callback_data: CollectionCb, d
     char_rep_id = reps[1] if reps else card.id
     level = int(getattr(uc, "level", 1) or 1)
     max_level = int(lvl_cfg["max_level"])
-    power = CardLevelService.power(card.rarity, level, lvl_cfg)
+    power = CardLevelService.power(card, level, lvl_cfg)
     rank_val = CardLevelService.rank_value_for_card(card, rcfg)
     t_emoji, t_name = CardLevelService.title(level)
     can_upgrade = level < max_level
@@ -562,8 +562,8 @@ async def cb_level_ask(callback: CallbackQuery, callback_data: CollectionCb, db_
         return
     card_val = CardLevelService.rank_value_for_card(card, rcfg)
     cost = CardLevelService.upgrade_cost(card_val, level, cfg)
-    cur_power = CardLevelService.power(card.rarity, level, cfg)
-    new_power = CardLevelService.power(card.rarity, level + 1, cfg)
+    cur_power = CardLevelService.power(card, level, cfg)
+    new_power = CardLevelService.power(card, level + 1, cfg)
     frame_name, perk_desc = CardLevelService.level_frame_and_perk(level + 1, max_level)
     stars_ok = get_settings().enable_telegram_stars and (level + 1) <= min(int(cfg["stars_max_level"]), max_level)
     stars_cost = CardLevelService.stars_price(level, cfg) if stars_ok else 0

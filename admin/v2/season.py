@@ -34,7 +34,7 @@ async def _show_season_home(target, owner_id: int) -> None:
     if s:
         lines = [f"🏆 <b>{esc(s.name)}</b> (#{s.season_number})\n⏳ Tugash: <b>{fmt_tashkent(s.ends_at)}</b> (Toshkent vaqti)\n"]
         for i, (sp, u) in enumerate(top, 1):
-            lines.append(f"{i}. {esc(u.display_name)} — {sp.points} ball")
+            lines.append(f"{i}. {esc(u.display_name)} — {getattr(sp, 'score', sp.points)} ball (faollik {sp.points} + kolleksiya {getattr(sp, 'coll', 0)})")
         b.row(
             InlineKeyboardButton(text="⏳ Muddat uzaytirish", callback_data=AdmV2Cb(owner_id=owner_id, sec="season", act="ext_menu").pack()),
             InlineKeyboardButton(text="🏁 Yakunlash", callback_data=AdmV2Cb(owner_id=owner_id, sec="season", act="end_conf").pack()),

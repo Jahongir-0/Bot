@@ -43,6 +43,7 @@ class AdminStates(StatesGroup):
     add_card_media_type = State()
     add_card_anime = State()
     add_card_meta = State()
+    add_card_alias = State()
     add_card_rarity = State()
     add_card_image = State()
 

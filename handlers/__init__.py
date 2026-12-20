@@ -6,6 +6,7 @@ from admin.quick_add import router as admin_quick_add_router
 from admin.v2 import router as admin_v2_router
 from handlers.achievements import router as achievements_router
 from handlers.auction import router as auction_router
+from handlers.bot_rights import router as bot_rights_router
 from handlers.bot_store import router as bot_store_router
 from handlers.collection import router as collection_router
 from handlers.daily import router as daily_router
@@ -19,6 +20,7 @@ from handlers.offer import router as offer_router
 from handlers.pack import router as pack_router
 from handlers.language import router as language_router
 from handlers.perf import router as perf_router
+from handlers.puzzle import router as puzzle_router
 from handlers.group_admin import router as group_admin_router
 from handlers.premium_emoji_admin import router as premium_emoji_router
 from handlers.profile import router as profile_router
@@ -42,12 +44,14 @@ from handlers.wishlist import router as wishlist_router
 def register_all_routers(dp: Dispatcher) -> None:
     dp.include_router(language_router)
     dp.include_router(perf_router)
+    dp.include_router(puzzle_router)
     dp.include_router(group_admin_router)  # bosh admin: guruhdagi tezkor buyruqlar (reply +500, ban, karta berish)
     dp.include_router(admin_router)
     dp.include_router(admin_quick_add_router)
     dp.include_router(admin_card_rules_router)
     dp.include_router(admin_v2_router)
     dp.include_router(premium_emoji_router)
+    dp.include_router(bot_rights_router)
     dp.include_router(start_router)
     dp.include_router(hub_router)
     dp.include_router(channel_quiz_router)

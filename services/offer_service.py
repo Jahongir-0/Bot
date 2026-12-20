@@ -409,8 +409,11 @@ class OfferService:
                     )
                 )
 
+            from services.fair_rating import peer_gate
+
+            _ok, _why = await peer_gate(session, "offer", offer_buyer_id, offer_owner_id)
             await UserService.recompute_card_counts(session, offer_owner_id)
-            await UserService.recompute_card_counts(session, offer_buyer_id, add_xp=15)
+            await UserService.recompute_card_counts(session, offer_buyer_id, add_xp=15 if _ok else 0)
             await session.flush()
 
             return OfferResult(

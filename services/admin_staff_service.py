@@ -54,7 +54,7 @@ def _spawn(coro) -> None:
 # ───────────────────────── XABAR YUBORISH (markaziy) ─────────────────────────
 
 class AdminNotifier:
-    """Adminlarga xabar yuboruvchi yagona nuqta. Har bir admin har bir toifani o'zi yoqadi/o'chiradi.
+    """Adminlarga xabar yuboruvchi yagona nuqta. Xabar sozlamalarini faqat bosh admin boshqaradi.
 
     Standart: faqat zarur toifalar (xavfsizlik, xatolik, murojaat...) yoqiq; ma'lumot beruvchi
     xabarlar (drop jadvali, guruh qo'shildi...) hamma uchun O'CHIQ.
@@ -190,7 +190,7 @@ class AdminStaffService:
         p = (await session.execute(select(AdminProfile).where(AdminProfile.telegram_id == tg_id))).scalar_one_or_none()
         if p is not None or not create:
             return p, False
-        p = AdminProfile(telegram_id=tg_id, xp=0, level=1, stats={}, notify={}, alerts={})
+        p = AdminProfile(telegram_id=tg_id, xp=0, level=1, stats={}, notify={}, ranking_visible=True, alerts={})
         xp, stats = 0, {}
         rows = (
             await session.execute(
@@ -200,19 +200,62 @@ class AdminStaffService:
                 .limit(5000)
             )
         ).all()
-        for action_type, target_id, details in rows:
-            if action_type in ("security_alert", "admin_suspended", "admin_resumed"):
-                continue
-            gain, stat, n = L.action_xp(action_type, target_id, details if isinstance(details, dict) else {})
-            xp += gain
-            stats[stat] = stats.get(stat, 0) + n
-        p.xp, p.level, p.stats = xp, L.level_from_xp(xp), stats
         role = (await session.execute(select(AdminRole).where(AdminRole.telegram_id == tg_id))).scalar_one_or_none()
         if role is not None:
             p.profession = AdminStaffService.guess_profession(role.role_name)
+        allowed = await AdminStaffService.allowed_perms(session, tg_id, p.profession)
+        for action_type, target_id, details in rows:
+            if action_type in ("security_alert", "admin_suspended", "admin_resumed"):
+                continue
+            gain, stat, n = AdminStaffService.xp_gain(action_type, target_id, details if isinstance(details, dict) else {}, allowed)
+            xp += gain
+            stats[stat] = stats.get(stat, 0) + n
+        p.xp, p.level, p.stats = xp, L.level_from_xp(xp), stats
         session.add(p)
         await session.flush()
         return p, True
+
+    @staticmethod
+    async def allowed_perms(session, tg_id: int, profession: Optional[str]) -> Optional[set]:
+        """XP faqat shu ruxsatlarga mos ishdan beriladi: kasb bo'lsa — kasb funksiyalari, bo'lmasa — admin ruxsatlari."""
+        if profession in L.PROFESSIONS:
+            return set(L.profession_perms(profession))
+        role = (await session.execute(select(AdminRole).where(AdminRole.telegram_id == tg_id))).scalar_one_or_none()
+        if role is None:
+            return None
+        return {str(x) for x in (role.permissions or [])}
+
+    @staticmethod
+    def xp_gain(action_type: str, target_id, details: dict, allowed: Optional[set]) -> Tuple[int, str, int]:
+        gain, stat, n = L.action_xp(action_type, target_id, details)
+        if gain and not L.xp_allowed(action_type, allowed):
+            gain = 0
+        return gain, stat, n
+
+    @staticmethod
+    async def recalc_all(session) -> int:
+        """Hamma adminlar XP/darajasini jurnaldan yangi adolatli qoidalar bilan qayta hisoblaydi (bir marta)."""
+        profiles = (await session.execute(select(AdminProfile))).scalars().all()
+        for p in profiles:
+            allowed = await AdminStaffService.allowed_perms(session, p.telegram_id, p.profession)
+            xp, stats = 0, {}
+            rows = (
+                await session.execute(
+                    select(AdminAction.action_type, AdminAction.target_id, AdminAction.details).where(
+                        AdminAction.admin_telegram_id == p.telegram_id,
+                        AdminAction.action_type.in_(list(L.ACTIONS.keys())),
+                    )
+                )
+            ).all()
+            for action_type, target_id, details in rows:
+                if action_type in ("security_alert", "admin_suspended", "admin_resumed"):
+                    continue
+                gain, stat, n = AdminStaffService.xp_gain(action_type, target_id, details if isinstance(details, dict) else {}, allowed)
+                xp += gain
+                stats[stat] = stats.get(stat, 0) + n
+            p.xp, p.level, p.stats = xp, L.level_from_xp(xp), stats
+        await session.flush()
+        return len(profiles)
 
     @staticmethod
     def guess_profession(role_name: Optional[str]) -> Optional[str]:
@@ -241,7 +284,8 @@ class AdminStaffService:
             prof, fresh = await AdminStaffService.get_profile(session, admin_tg_id)
             old_level = prof.level
             if not fresh:  # yangi profilda bu amal tiklashda allaqachon hisoblangan
-                gain, stat, n = L.action_xp(action_type, target_id, details)
+                allowed = await AdminStaffService.allowed_perms(session, admin_tg_id, prof.profession)
+                gain, stat, n = AdminStaffService.xp_gain(action_type, target_id, details, allowed)
                 prof.xp = int(prof.xp or 0) + gain
                 stats = dict(prof.stats or {})
                 stats[stat] = int(stats.get(stat, 0)) + n
@@ -423,6 +467,7 @@ class AdminStaffService:
                 "role_name": r.role_name if r else "Bosh admin",
                 "xp": int(p.xp) if p else 0, "level": int(p.level) if p else 1,
                 "stats": dict(p.stats or {}) if p else {}, "suspended": bool(p.is_suspended) if p else False,
+                "ranking_visible": bool(p.ranking_visible) if p else True,
                 "last": p.last_action_at if p else None, "risk": int(p.risk_events) if p else 0,
             })
         out.sort(key=lambda d: (not d["owner"], -d["xp"], d["name"].lower()))

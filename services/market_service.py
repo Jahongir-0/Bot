@@ -271,8 +271,11 @@ class MarketService:
                     )
                 )
 
+            from services.fair_rating import peer_gate
+
+            _ok, _why = await peer_gate(session, "market", buyer_id, seller_id, card_id)
             await UserService.recompute_card_counts(session, seller_id)
-            await UserService.recompute_card_counts(session, buyer_id, add_xp=15)
+            await UserService.recompute_card_counts(session, buyer_id, add_xp=15 if _ok else 0)
             await session.flush()
 
             return MarketActionResult(
@@ -384,7 +387,8 @@ class MarketService:
         lvl_cfg = await CardLevelService.get_config(session)
         store_cfg = await SettingsService.get_bot_store_config(session)
         level = int(getattr(uc, "level", 1) or 1)
-        rank_val = CardLevelService.rank_value_for_card(card, rcfg)
+        _pk = await SettingsService.get_stars_packages(session)
+        rank_val = CardLevelService.value_for_user_card(uc, card, rcfg, _pk)
         total, base, bonus, bonus_pct, disc_pct, disc_coins = MarketService._compute_quote_values(
             rank_val, level, lvl_cfg, store_cfg
         )
@@ -431,9 +435,10 @@ class MarketService:
         lvl_cfg = await CardLevelService.get_config(session)
         store_cfg = await SettingsService.get_bot_store_config(session)
         quotes: List[BotSellQuote] = []
+        _pk = await SettingsService.get_stars_packages(session)
         for uc, card in rows:
             lv = int(getattr(uc, "level", 1) or 1)
-            rank_val = CardLevelService.rank_value_for_card(card, rcfg)
+            rank_val = CardLevelService.value_for_user_card(uc, card, rcfg, _pk)
             total_p, base_p, bonus_p, bonus_pct, disc_pct, disc_coins = MarketService._compute_quote_values(
                 rank_val, lv, lvl_cfg, store_cfg
             )

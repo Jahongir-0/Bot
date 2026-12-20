@@ -108,7 +108,7 @@ class BattleService:
                 select(UserCard, Card).join(Card, Card.id == UserCard.card_id).where(UserCard.user_id == user_id, Card.is_deleted.is_(False))
             )
         ).all()
-        items = [(uc, c, CardLevelService.power(c.rarity, uc.level, lvl_cfg)) for uc, c in rows]
+        items = [(uc, c, CardLevelService.power(c, uc.level, lvl_cfg)) for uc, c in rows]
         items.sort(key=lambda x: -x[2])
         return items
 

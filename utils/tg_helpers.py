@@ -1,4 +1,5 @@
 import asyncio
+import html
 import logging
 import re
 import time
@@ -59,6 +60,10 @@ def is_super_admin(tg_user: Optional[TgUser]) -> bool:
     return False
 
 
+def is_super_admin_id(tg_id: Optional[int]) -> bool:
+    return tg_id is not None and tg_id in get_settings().admin_ids
+
+
 def is_admin_user(tg_user: Optional[TgUser]) -> bool:
     return is_super_admin(tg_user)
 
@@ -79,6 +84,55 @@ def _uzbek_error_hint(exc: BaseException) -> str:
     return f"Texnik xatolik ({name})."
 
 
+_SECTION_NAMES = {
+    "dispatcher": "buyruq va tugmalarni qabul qiluvchi asosiy qism",
+    "scheduler": "vaqtli ishlar (drop, mavsum, eslatmalar)",
+    "drop": "guruhga karta tashlash",
+    "event_announcer": "event e'lonlari",
+}
+
+
+def explain_error(exc: BaseException) -> tuple:
+    """Xatoni oddiy o'zbek tilida tushuntiradi: (nima bo'ldi, sababi, nima qilish kerak)."""
+    name = type(exc).__name__
+    msg = str(exc)
+    low = msg.lower()
+    if "separator symbol" in low:
+        return ("Tugma bosilganda xato chiqdi.",
+                "Tugma ichiga yashiriladigan matnda ikki nuqta (:) bor edi (masalan, «Mobile Legends: Bang Bang»), Telegram tugmasi buni qabul qilmaydi.",
+                "Bu xato yangi versiyada tuzatilgan. Takrorlansa, shu nomli karta/anime nomini aytib dasturchiga yuboring.")
+    if "too long" in low and "callback" in low:
+        return ("Tugma yaratilmadi.", "Tugma ichidagi ma’lumot Telegram ruxsat bergan 64 belgidan uzun bo‘lib ketdi.",
+                "Qidiruv so‘zi yoki nom juda uzun bo‘lgan. Yangi versiyada avtomatik qisqartiriladi.")
+    if "not enough rights to send" in low or "chat_write_forbidden" in low:
+        return ("Bot guruhga yozolmadi.", "Guruh adminlari botga yozish huquqini bermagan yoki botni cheklab qo‘ygan.",
+                "Guruh adminiga ayting: botni administrator qilsin. Tekshirish uchun guruhda /huquq yozing.")
+    if "kicked from" in low or "not a member of the" in low:
+        return ("Bot guruhdan chiqarib yuborilgan.", "Guruh adminlari botni chiqarib tashlagan.",
+                "Hech narsa qilish shart emas — guruh avtomatik o‘chirilgan deb belgilanadi.")
+    if "can't parse entities" in low or "message is too long" in low:
+        return ("Xabar yuborilmadi.", "Xabar matnida buzuq belgi bor yoki matn juda uzun (Telegram chegarasi 4096 belgi).",
+                "Qaysi harakatda chiqqanini dasturchiga yuboring — xabar matnini tuzatadi.")
+    if "constraint" in low or "integrity" in low or "unique" in low:
+        return ("Ma’lumot saqlanmadi.", "Bir xil yozuv ikki marta qo‘shilmoqchi bo‘ldi yoki bog‘langan ma’lumot topilmadi.",
+                "Odatda ikki kishi bir vaqtda bir tugmani bossa shunday bo‘ladi. Takrorlanayotgan bo‘lsa dasturchiga yuboring.")
+    if "column" in low and ("does not exist" in low or "no such" in low):
+        return ("Bazada kerakli ustun yo‘q.", "Bot yangilangan, lekin baza hali yangilanmagan.",
+                "Botni qayta ishga tushiring (avto-yangilash yoqiq bo‘lsa baza o‘zi yangilanadi).")
+    if "timeout" in low or isinstance(exc, TimeoutError) or "too many connections" in low or "connection" in low and "refused" in low:
+        return ("Bot kutilganidan sekin javob oldi.", "Baza yoki Telegram juda band bo‘lgan yoki aloqa uzilgan.",
+                "Bir necha daqiqa kuting. Tez-tez takrorlansa /tezlik ni tekshiring yoki hostingni qayta ishga tushiring.")
+    if "forbidden" in low or "blocked" in low:
+        return ("Xabar yetib bormadi.", "Foydalanuvchi botni bloklagan yoki guruhda ruxsat yo‘q.", "Hech narsa qilish shart emas.")
+    if name in ("KeyError", "AttributeError", "TypeError", "NameError", "IndexError"):
+        return ("Bot ichida kod xatosi chiqdi.", "Dastur kutilmagan ma’lumotga duch keldi (bo‘sh yoki boshqacha shakldagi qiymat).",
+                "Dasturchiga shu xabarni to‘liq yuboring — u aniq joyini tuzatadi.")
+    if name == "ValueError":
+        return ("Noto‘g‘ri qiymat bilan ishlashga urinildi.", "Dastur kutgan shakldagi ma’lumot kelmadi.",
+                "Dasturchiga shu xabarni yuboring.")
+    return ("Kutilmagan xato chiqdi.", f"Texnik nom: {name}.", "Takrorlansa, shu xabarni dasturchiga yuboring.")
+
+
 _BENIGN_MARKERS = (
     "bot can't initiate conversation",
     "bot was blocked by the user",
@@ -91,6 +145,10 @@ _BENIGN_MARKERS = (
     "message can't be deleted",
     "have no rights to send a message",
     "chat not found",
+    "not enough rights to send",
+    "bot was kicked from the",
+    "bot is not a member of the",
+    "chat_write_forbidden",
 )
 
 
@@ -98,6 +156,26 @@ def is_benign_telegram_error(exc: BaseException) -> bool:
     """Kutiladigan (foydalanuvchi/guruh sababli) Telegram xatolari: adminlarga hisobot yubormaymiz, faqat log."""
     msg = str(exc).lower()
     return any(m in msg for m in _BENIGN_MARKERS)
+
+
+_ALERT_WINDOW = 600  # soniya: bir xil xato shu vaqt ichida adminga qayta yuborilmaydi
+_ALERT_SEEN: dict = {}  # signature -> [oxirgi yuborilgan vaqt, yashirilgan takrorlar soni]
+
+
+def _register_alert(exc_name: str, detail: str, chat_id: Optional[int]) -> int:
+    """-1 = yuborilmasin (takror), >=0 = yuborilsin (shuncha takror yashirilgan edi)."""
+    now = time.monotonic()
+    key = (exc_name, detail, chat_id)
+    rec = _ALERT_SEEN.get(key)
+    if rec is not None and now - rec[0] < _ALERT_WINDOW:
+        rec[1] += 1
+        return -1
+    hidden = rec[1] if rec is not None else 0
+    _ALERT_SEEN[key] = [now, 0]
+    if len(_ALERT_SEEN) > 500:  # xotira to'lib ketmasin
+        for k in [k for k, v in _ALERT_SEEN.items() if now - v[0] > _ALERT_WINDOW]:
+            _ALERT_SEEN.pop(k, None)
+    return hidden
 
 
 async def send_error_alert_to_super_admins(
@@ -133,16 +211,28 @@ async def send_error_alert_to_super_admins(
         return
     tb = redact_secrets("".join(traceback.format_exception_only(type(exc), exc))).strip()
     short_tb = tb[:320]
-    hint = _uzbek_error_hint(exc)
+    repeats = _register_alert(type(exc).__name__, tb[:120], chat_id)
+    if repeats < 0:
+        logger.info("Takroriy xato alerti yuborilmadi [%s]: %s", module_name, tb[:120])
+        return
+    what, why, todo = explain_error(exc)
+    section = _SECTION_NAMES.get(module_name, module_name)
+    where_chat = "guruh" if (chat_id or 0) < 0 else ("shaxsiy chat" if chat_id else "—")
     lines = [
-        "🔴 <b>BOTDA XATOLIK ANIQLANDI</b>",
-        f"🧠 <b>Sabab:</b> {hint}",
-        f"📦 <b>Bo‘lim:</b> <code>{module_name}</code>",
-        f"👤 <b>Foydalanuvchi ID:</b> <code>{user_tg_id or '—'}</code> | 💬 <b>Chat:</b> <code>{chat_id or '—'}</code>",
+        "🔴 <b>BOTDA MUAMMO CHIQDI</b>",
+        "",
+        f"❓ <b>Nima bo‘ldi:</b> {what}",
+        f"🔎 <b>Sababi:</b> {why}",
+        f"🛠 <b>Nima qilish kerak:</b> {todo}",
+        "",
+        f"📍 <b>Qayerda:</b> {html.escape(str(section))}",
+        f"👤 <b>Kim:</b> <code>{user_tg_id or '—'}</code> · 💬 <b>Chat:</b> <code>{chat_id or '—'}</code> ({where_chat})",
     ]
     if action:
-        lines.append(f"⚡ <b>Harakat:</b> <code>{redact_secrets(action)[:110]}</code>")
-    lines.append(f"⚠️ <b>Tafsilot:</b> <code>{short_tb}</code>")
+        lines.append(f"⚡ <b>Nima bosgan/yozgan:</b> <code>{html.escape(redact_secrets(action)[:110])}</code>")
+    if repeats > 0:
+        lines.append(f"🔁 <b>Takrorlandi:</b> oxirgi {_ALERT_WINDOW // 60} daqiqada yana {repeats} marta")
+    lines.append(f"\n<blockquote expandable>🧾 Dasturchi uchun: {html.escape(short_tb)}</blockquote>")
     msg_text = "\n".join(lines)
     from services.admin_staff_service import AdminNotifier
 

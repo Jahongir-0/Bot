@@ -35,6 +35,7 @@ async def _set_bot_commands(bot) -> None:
         BotCommand(command="top", description="Global, Guruh va Season TOP"),
         BotCommand(command="notif", description="Bildirishnomalar"),
         BotCommand(command="support", description="Support va muammo yuborish"),
+        BotCommand(command="huquq", description="Guruhda bot huquqlarini tekshirish"),
         BotCommand(command="help", description="Yordam va buyruqlar"),
     ]
     await bot.set_my_commands(commands)
@@ -53,6 +54,24 @@ async def main() -> None:
         unbanned = await AdminService.ensure_admins_unbanned(session)
         if unbanned:
             logger.info("Avtomatik bandan ochilgan adminlar soni: %s", unbanned)
+        from services.event_type_service import EventTypeService
+
+        await EventTypeService.ensure_defaults(session)   # «New Year» event turi tayyor turadi
+        try:  # reyting adolati: karta/savdo sonlarini haqiqiy ma'lumotdan bir marta qayta hisoblash
+            from services.fair_rating import run_one_time_repairs
+
+            await run_one_time_repairs(session)
+            from services.fair_rating import run_admin_xp_repair
+
+            await run_admin_xp_repair(session)
+            from services.fair_rating import run_event_card_repair
+
+            await run_event_card_repair(session)
+            from services.fair_rating import run_event_value_repair_v2
+
+            await run_event_value_repair_v2(session)
+        except Exception:
+            logger.exception("Reyting statistikasini tiklashda xato (bot ishlashda davom etadi)")
         await session.commit()
 
     lock_manager = await init_lock_manager(settings.redis_url)
@@ -68,6 +87,10 @@ async def main() -> None:
 
     stop_event = asyncio.Event()
     scheduler_task = asyncio.create_task(run_scheduler_loop(bot, stop_event))
+    from services import card_channel_service
+
+    channel_task = asyncio.create_task(card_channel_service.run_worker(bot, stop_event))
+    await card_channel_service.resume_backfills(bot)
 
     try:
         logger.info("Anime Card Collection bot is starting polling...")
@@ -76,6 +99,7 @@ async def main() -> None:
         logger.info("Shutting down bot...")
         stop_event.set()
         await scheduler_task
+        await channel_task
         await lock_manager.close()
         await bot.session.close()
         await close_db()

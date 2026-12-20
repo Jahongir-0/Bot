@@ -2,7 +2,7 @@ import time
 from dataclasses import dataclass
 from typing import Any, Dict, List, Optional, Tuple
 
-from sqlalchemy import case, func, select
+from sqlalchemy import and_, case, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from models.card import Card
@@ -10,6 +10,7 @@ from models.group import Group, GroupMember
 from models.schedule import ActiveDrop
 from models.user import User
 from models.user_card import UserCard
+from services.fair_rating import live_owner_filter
 from services.settings_service import SettingsService
 from utils.cache_scope import cache_scope
 from utils.constants import (
@@ -122,13 +123,16 @@ class RankingService:
             stmt = stmt.join(GroupMember, GroupMember.user_id == User.id).where(GroupMember.group_id == group_id)
         if excluded_ids:
             stmt = stmt.where(User.id.not_in(excluded_ids))
-        return stmt.where(User.is_banned.is_(False))
+        # ADOLAT: reytingga faqat haqiqatda kamida 1 ta kartasi bor o'yinchi kiradi (jonli tekshiruv)
+        return stmt.where(User.is_banned.is_(False), live_owner_filter())
 
     @staticmethod
     async def _live_ranks(session: AsyncSession) -> List[Dict[str, Any]]:
         raw = await SettingsService.get_value(session, "rank_definitions", DEFAULT_RANK_DEFINITIONS)
         items = list(raw) if isinstance(raw, list) and raw else get_runtime_ranks()
         items.sort(key=lambda x: int(x.get("order", 99)))
+        if not any(str(x.get("name", "")).lower() == "event" for x in items):  # Event kartalari ham hisobga olinadi
+            items = items + [{"name": "Event", "rank_weight": 7, "order": 50}]
         return items
 
     @staticmethod
@@ -226,23 +230,36 @@ class RankingService:
         ranks = await RankingService._live_ranks(session)
         score_expr, weighted = RankingService._score_parts(mode, ranks)
 
-        my_stmt = select(score_expr).select_from(User).where(User.id == user_id)
+        my_stmt = select(score_expr, User.unique_cards, User.total_cards).select_from(User).where(User.id == user_id)
         if weighted is not None:
             my_stmt = my_stmt.outerjoin(weighted, weighted.c.uid == User.id)
-        my_score = (await session.execute(my_stmt)).scalar_one_or_none()
-        if my_score is None:
+        my_row = (await session.execute(my_stmt)).first()
+        if my_row is None:
             return None
-        my_score = int(my_score)
+        my_score, my_uniq, my_total = int(my_row[0] or 0), int(my_row[1] or 0), int(my_row[2] or 0)
 
-        key = ("rank", RankingService._scope(session), mode, group_id, my_score, tuple(excluded_ids))
+        has_cards = (
+            await session.execute(select(live_owner_filter()).select_from(User).where(User.id == user_id))
+        ).scalar_one_or_none()
+        if not has_cards:
+            return None  # kartasi yo'q — reytingda emas
+
+        key = ("rank", RankingService._scope(session), mode, group_id, user_id, my_score, my_uniq, my_total, tuple(excluded_ids))
         cached = _cache_get(key)
         if cached is not None:
             return cached
 
+        # Top ro'yxati bilan AYNAN bir xil tartib: ball, keyin har xil kartalar, keyin jami kartalar, keyin ID
         count_stmt = RankingService._apply_scope(
             select(func.count(User.id)).select_from(User), weighted, group_id, excluded_ids=excluded_ids
         )
-        better = (await session.execute(count_stmt.where(score_expr > my_score))).scalar_one()
+        better_cond = or_(
+            score_expr > my_score,
+            and_(score_expr == my_score, User.unique_cards > my_uniq),
+            and_(score_expr == my_score, User.unique_cards == my_uniq, User.total_cards > my_total),
+            and_(score_expr == my_score, User.unique_cards == my_uniq, User.total_cards == my_total, User.id < user_id),
+        )
+        better = (await session.execute(count_stmt.where(better_cond))).scalar_one()
         rank = int(better or 0) + 1
         _cache_put(key, rank)
         return rank
@@ -262,11 +279,7 @@ class RankingService:
         mode = await SettingsService.get_ranking_mode(session)
         global_rank = await RankingService._rank_of(session, mode, user_id, None, excluded_ids=excluded_ids)
         if global_rank is None:
-            cnt_stmt = select(func.count(User.id))
-            if excluded_ids:
-                cnt_stmt = cnt_stmt.where(User.id.not_in(excluded_ids))
-            total = (await session.execute(cnt_stmt)).scalar_one()
-            global_rank = int(total or 0) + 1
+            return -1, None  # -1: kartasi yo'q, reytingda emas
 
         group_rank: Optional[int] = None
         if group_id is not None:
@@ -438,23 +451,54 @@ class RankingService:
             ).all()
             return [(r[0], int(r[1])) for r in rows]
 
+        # ---- savdogarlar: savdo SONI emas, necha XIL odam bilan almashgani (ikki akkaunt aylantirishi 1 ta bo'lib sanaladi)
+        if scope == "trades":
+            from models.v2_features import CardTrade
+
+            a = select(CardTrade.initiator_user_id.label("uid"), CardTrade.partner_user_id.label("other"), CardTrade.updated_at.label("ts")).where(CardTrade.status == "accepted")
+            b = select(CardTrade.partner_user_id.label("uid"), CardTrade.initiator_user_id.label("other"), CardTrade.updated_at.label("ts")).where(CardTrade.status == "accepted")
+            pairs = a.union_all(b).subquery()
+            stmt = (
+                select(User, func.count(func.distinct(pairs.c.other)).label("val"))
+                .join(pairs, pairs.c.uid == User.id)
+                .where(User.is_banned.is_(False), live_owner_filter())
+            )
+            if excluded_ids:
+                stmt = stmt.where(User.id.not_in(excluded_ids))
+            if cutoff is not None:
+                stmt = stmt.where(pairs.c.ts >= cutoff)
+            rows = (await session.execute(stmt.group_by(User.id).order_by(func.count(func.distinct(pairs.c.other)).desc(), User.id.asc()).limit(limit))).all()
+            return [(r[0], int(r[1])) for r in rows]
+
+        # ---- faollik: davr ichida haqiqatda yig'ilgan faollik ballari (jurnaldan)
+        if scope == "activity":
+            from models.rating import SeasonPointLog
+
+            stmt = (
+                select(User, func.sum(SeasonPointLog.points).label("val"))
+                .join(SeasonPointLog, SeasonPointLog.user_id == User.id)
+                .where(User.is_banned.is_(False), live_owner_filter())
+            )
+            if excluded_ids:
+                stmt = stmt.where(User.id.not_in(excluded_ids))
+            if cutoff is not None:
+                stmt = stmt.where(SeasonPointLog.created_at >= cutoff)
+            rows = (await session.execute(stmt.group_by(User.id).order_by(func.sum(SeasonPointLog.points).desc(), User.id.asc()).limit(limit))).all()
+            return [(r[0], int(r[1] or 0)) for r in rows]
+
         col_map = {
             "coins": User.coins,
             "xp": User.xp,
             "level": User.level,
             "quiz": User.quiz_wins,
             "games": User.game_wins,
-            "trades": User.trade_count,
             "auction": User.auction_wins,
             "refs": User.referral_count,
-            "activity": User.xp,
         }
         col = col_map.get(scope, User.total_cards)
-        stmt = select(User, col.label("val")).where(User.is_banned.is_(False))
+        stmt = select(User, col.label("val")).where(User.is_banned.is_(False), live_owner_filter())
         if excluded_ids:
             stmt = stmt.where(User.id.not_in(excluded_ids))
-        if cutoff is not None:
-            stmt = stmt.where(User.last_activity >= cutoff)
         rows = (await session.execute(stmt.order_by(col.desc(), User.id.asc()).limit(limit))).all()
         return [(r[0], int(r[1] or 0)) for r in rows]
 

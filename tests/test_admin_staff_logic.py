@@ -26,14 +26,32 @@ def test_titles_grow_with_level():
     assert L.title_for(None, 5) == "🛡 Admin"
 
 
-def test_xp_for_bulk_and_single():
-    assert L.action_xp("create_card") == (10, "cards_added", 1)
+def test_xp_depends_only_on_number_of_cards_added():
+    """Karta qo'shish XP si faqat soniga bog'liq — usuli (bittalab/ZIP/ommaviy) farq qilmaydi."""
+    per = L.CARD_ADD_XP
+    assert L.action_xp("create_card") == (per, "cards_added", 1)
+    assert L.action_xp("card_quick_add")[0] == per
     xp, stat, n = L.action_xp("zip_import", None, {"added": 40})
-    assert (stat, n) == ("cards_added", 40) and xp == 5 + 3 * 40
+    assert (stat, n) == ("cards_added", 40) and xp == per * 40
     xp, _, n = L.action_xp("batch_add_cards", "12", {})
-    assert n == 12 and xp == 5 + 36
-    assert L.action_xp("zip_import", None, {"added": 5000})[0] == 5 + 300   # 100 tadan oshmaydi
-    assert L.action_xp("noma'lum_amal")[0] == L.DEFAULT_XP
+    assert n == 12 and xp == per * 12
+    # 50 ta bittalab = 50 ta ZIP bilan
+    assert per * 50 == L.action_xp("zip_import", None, {"added": 50})[0]
+    assert L.action_xp("noma'lum_amal")[0] == L.DEFAULT_XP == 0
+
+
+def test_edit_and_level_changes_give_no_xp():
+    for act in ("edit_card", "set_card_preset_level", "give_card_level", "set_card_state", "soft_delete_card", "adjust_coins"):
+        assert L.action_xp(act)[0] == 0, act
+
+
+def test_xp_only_for_own_profession_functions():
+    card_master = set(L.profession_perms("card_master"))
+    assert L.xp_allowed("create_card", card_master)
+    assert not L.xp_allowed("ban_user", card_master)       # karta ustasi ban qilib XP yig'a olmaydi
+    warden = set(L.profession_perms("user_warden"))
+    assert L.xp_allowed("ban_user", warden) and not L.xp_allowed("create_card", warden)
+    assert L.xp_allowed("create_card", None)                # kasb/rol yo'q — cheklanmaydi
 
 
 def test_danger_rules():
@@ -55,7 +73,7 @@ def test_notify_defaults_are_quiet():
     # xavfsizlik bosh adminda o'chirilmaydi
     assert L.notify_enabled("security", {"security": False}, True)
     assert not L.notify_enabled("security", {}, False)
-    # admin xohlasa yoqa oladi
+    # bosh admin admin uchun xabar toifasini yoqishi mumkin
     assert L.notify_enabled("drop_schedule", {"drop_schedule": True}, False)
 
 

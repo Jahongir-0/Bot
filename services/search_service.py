@@ -9,7 +9,7 @@ from models.card import Card
 from models.market import CardListing
 from models.user import User
 from models.user_card import UserCard
-from utils.constants import get_rarity_aliases
+from utils.constants import LEGACY_RANK_ORDER_ALIASES, get_rarity_aliases, get_runtime_ranks
 from utils.search_text import normalize, tokenize
 
 
@@ -19,6 +19,39 @@ class GlobalCardSearchItem:
     card: Card
     owner: User
     active_listing: Optional[CardListing]
+
+
+def _known_rank_words() -> set:
+    """Haqiqiy rank nomlari (kichik harf) — «epic», «legend» kabi so'z rank ekanini aniqlash uchun."""
+    words = {str(r.get("name") or "").strip().lower() for r in get_runtime_ranks()}
+    words |= {str(k).lower() for k in LEGACY_RANK_ORDER_ALIASES}
+    words.add("event")
+    words.discard("")
+    return words
+
+
+def _split_rank_tokens(tokens: List[str]) -> Tuple[List[str], List[str]]:
+    """(rank so'zlari, qolgan so'zlar). «gojo epic» → (['epic'], ['gojo'])."""
+    known = _known_rank_words()
+    ranks = [t for t in tokens if t in known]
+    rest = [t for t in tokens if t not in known]
+    return ranks, rest
+
+
+def _exact_cond(mode: str, q: str):
+    """ANIQ moslik: personaj ismi, anime nomi yoki alias AYNAN shu so'z. Bo'lsa — faqat shular ko'rsatiladi."""
+    ql = " ".join(q.lower().split())
+    if not ql:
+        return None
+    name, anime = func.lower(Card.character_name), func.lower(Card.anime_name)
+    alias_hit = cast(Card.aliases, String).ilike(f'%"{ql}"%')
+    if mode == "character":
+        return or_(name == ql, alias_hit)
+    if mode == "anime":
+        return anime == ql
+    if mode == "any":
+        return or_(name == ql, anime == ql, alias_hit)
+    return None
 
 
 def _card_id_cond(q: str, include_user_card_id: bool):
@@ -90,7 +123,19 @@ def _apply_card_filters(stmt, count_stmt, mode: str, query: str, include_user_ca
 
     rarity_aliases = get_rarity_aliases(q) or [q.lower()]
     tokens = tokenize(q)
-    text_cond = _tokens_cond(tokens, mode if mode in ("character", "anime") else "any") if tokens else None
+    text_mode = mode if mode in ("character", "anime") else "any"
+    text_cond = _tokens_cond(tokens, text_mode) if tokens else None
+
+    # «epic» yoki «gojo epic» — rank nomi yozilsa, shu rankdagi kartalar (ixtiyoriy ism bilan birga)
+    rank_words, rest_words = _split_rank_tokens(tokens) if mode in ("any", "character") else ([], tokens)
+    if rank_words:
+        rar_in: List[str] = []
+        for w in rank_words:
+            rar_in.extend(get_rarity_aliases(w) or [w])
+        rank_cond = func.lower(Card.rarity).in_(rar_in)
+        cond = rank_cond if not rest_words else and_(rank_cond, _tokens_cond(rest_words, text_mode))
+        return stmt.where(cond), count_stmt.where(cond)
+
     if mode in ("character", "anime"):
         cond = text_cond if text_cond is not None else Card.character_name.ilike(f"%{q}%")
     elif mode == "rarity":
@@ -98,7 +143,7 @@ def _apply_card_filters(stmt, count_stmt, mode: str, query: str, include_user_ca
     elif mode == "card_id":
         cond = _card_id_cond(q, include_user_card_id=include_user_card_id)
     elif mode == "any":
-        parts = [func.lower(Card.rarity).in_(rarity_aliases), _card_id_cond(q, include_user_card_id=include_user_card_id)]
+        parts = [_card_id_cond(q, include_user_card_id=include_user_card_id)]
         if text_cond is not None:
             parts.insert(0, text_cond)
         cond = or_(*parts)
@@ -137,7 +182,7 @@ class SearchService:
             .where(*base_where)
         )
 
-        stmt, count_stmt = _apply_card_filters(stmt, count_stmt, mode, query, include_user_card_id=True)
+        stmt, count_stmt = await SearchService._prefer_exact(session, stmt, count_stmt, mode, query, include_user_card_id=True)
 
         if mode == "random":
             total = int((await session.execute(count_stmt)).scalar_one() or 0)
@@ -149,27 +194,33 @@ class SearchService:
             order = ([rel] if rel is not None else []) + [Card.base_value.desc(), UserCard.id.desc()]
             rows = (await session.execute(stmt.order_by(*order).offset(offset).limit(page_size))).all()
 
-        results: List[GlobalCardSearchItem] = []
-        for uc, card, owner in rows:
-            listing = (
+        # Hamma e'lonlar BITTA so'rov bilan (avval har natija uchun alohida so'rov ketardi — sekin edi)
+        listing_by_uc: dict = {}
+        uc_ids = [uc.id for uc, _c, _o in rows]
+        if uc_ids:
+            for lst in (
                 await session.execute(
-                    select(CardListing)
-                    .where(
-                        CardListing.user_card_id == uc.id,
-                        CardListing.status == "active",
-                    )
-                    .limit(1)
+                    select(CardListing).where(CardListing.user_card_id.in_(uc_ids), CardListing.status == "active")
                 )
-            ).scalar_one_or_none()
-            results.append(
-                GlobalCardSearchItem(
-                    user_card=uc,
-                    card=card,
-                    owner=owner,
-                    active_listing=listing,
-                )
-            )
+            ).scalars().all():
+                listing_by_uc.setdefault(lst.user_card_id, lst)
+        results: List[GlobalCardSearchItem] = [
+            GlobalCardSearchItem(user_card=uc, card=card, owner=owner, active_listing=listing_by_uc.get(uc.id))
+            for uc, card, owner in rows
+        ]
         return results, total
+
+    @staticmethod
+    async def _prefer_exact(session: AsyncSession, stmt, count_stmt, mode: str, query: str, include_user_card_id: bool):
+        """Avval ANIQ moslik (ism/anime/alias aynan shu) tekshiriladi: topilsa faqat shular chiqadi, qo'shimcha "o'xshash" kartalar aralashmaydi."""
+        q = query.strip()
+        if q and mode in ("character", "anime", "any") and not _split_rank_tokens(tokenize(q))[0]:
+            ex = _exact_cond(mode, q)
+            if ex is not None:
+                n = int((await session.execute(count_stmt.where(ex))).scalar_one() or 0)
+                if n > 0:
+                    return stmt.where(ex), count_stmt.where(ex)
+        return _apply_card_filters(stmt, count_stmt, mode, query, include_user_card_id=include_user_card_id)
 
     @staticmethod
     async def search_catalog_cards(
@@ -206,7 +257,7 @@ class SearchService:
         stmt = select(Card).where(*base_conds)
         count_stmt = select(func.count(Card.id)).where(*base_conds)
 
-        stmt, count_stmt = _apply_card_filters(stmt, count_stmt, mode, query, include_user_card_id=False)
+        stmt, count_stmt = await SearchService._prefer_exact(session, stmt, count_stmt, mode, query, include_user_card_id=False)
 
         total = int((await session.execute(count_stmt)).scalar_one() or 0)
         q_clean = query.strip()
@@ -253,18 +304,7 @@ class SearchService:
                     best = max(best, 1.0)
                 elif qn in f or (toks and all(t in f for t in toks)):
                     best = max(best, 0.9)
-                elif toks and any(t in f for t in toks if len(t) >= 3):
-                    best = max(best, 0.7)
-                else:
-                    ratio = difflib.SequenceMatcher(None, qn, f).ratio()
-                    if ratio >= 0.6:
-                        best = max(best, ratio * 0.8)
-                    for w in f.split():
-                        for t in toks:
-                            if len(t) >= 3 and len(w) >= 3:
-                                r = difflib.SequenceMatcher(None, t, w).ratio()
-                                if r >= 0.75:
-                                    best = max(best, r * 0.75)
+                # Taxminiy ("o'xshash") moslik O'CHIRILDI: so'ralgan narsa bo'lmasa, begona kartalar ko'rsatilmaydi.
             if best > 0:
                 scored.append((best, c))
         scored.sort(key=lambda x: (-x[0], -int(x[1].base_value or 0), x[1].id))

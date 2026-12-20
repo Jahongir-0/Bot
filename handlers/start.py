@@ -390,6 +390,18 @@ async def on_bot_added_to_group(event: ChatMemberUpdated) -> None:
         return
     old_status = event.old_chat_member.status
     new_status = event.new_chat_member.status
+    # Yozish huquqi cheklansa — vaqtincha jim rejim; huquq qaytsa — darhol qayta ishga tushadi
+    try:
+        from utils.chat_guard import mute_chat, unmute_chat
+
+        if new_status == "restricted" and not getattr(event.new_chat_member, "can_send_messages", True):
+            mute_chat(event.chat.id, seconds=24 * 3600)
+            logger.warning("Bot guruhda cheklandi (yozish mumkin emas): %s", event.chat.id)
+            return
+        if new_status in ("member", "administrator", "restricted"):
+            unmute_chat(event.chat.id)
+    except Exception:  # pragma: no cover
+        pass
     just_added = new_status in ("member", "administrator") and old_status not in ("member", "administrator")
     became_admin = new_status == "administrator" and old_status != "administrator"
     reward_result = None

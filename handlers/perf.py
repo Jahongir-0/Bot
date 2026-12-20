@@ -12,29 +12,86 @@ from utils.formatting import esc
 router = Router(name="perf")
 
 
+def _verdict(avg: float, p95: float) -> str:
+    if avg < 0.5 and p95 < 1.5:
+        return "🟢 <b>Bot tez ishlayapti</b>"
+    if avg < 1.2 and p95 < 3.0:
+        return "🟡 <b>Bot o‘rtacha ishlayapti</b> — ba’zan sekinlashadi"
+    return "🔴 <b>Bot sekin ishlayapti</b> — pastdagi sekin joylarni ko‘ring"
+
+
 @router.message(Command("tezlik", "perf"))
 async def cmd_perf(message: Message) -> None:
     if not is_super_admin(message.from_user):
         return
     s = perf_monitor.summary(900)
-    lines = ["⚡ <b>BOT TEZLIGI</b> (oxirgi 15 daqiqa)"]
+    lines = ["⚡ <b>BOT TEZLIGI</b>", "<i>Oxirgi 15 daqiqa bo‘yicha</i>", ""]
     if not s.get("count"):
-        lines.append("Hali ma’lumot yo‘q.")
+        lines.append("Hali ma’lumot yo‘q — bot bilan biroz ishlagandan keyin qayta yozing.")
     else:
-        lines.append(f"📨 Yangilanishlar: <b>{s['count']}</b> · o‘rtacha <b>{s['avg']:.2f}s</b> · p95 <b>{s['p95']:.2f}s</b> · eng uzun <b>{s['max']:.2f}s</b>")
-        lines.append("\n🐢 <b>Eng sekin tugma/buyruqlar</b> (soni · o‘rtacha · eng uzun):")
+        lines.append(_verdict(float(s["avg"]), float(s["p95"])))
+        lines += [
+            "",
+            f"📨 Ko‘rilgan so‘rovlar: <b>{s['count']}</b> ta",
+            f"⏱ Odatda javob: <b>{s['avg']:.2f}</b> soniyada",
+            f"🐌 Eng sekin 5% so‘rov: <b>{s['p95']:.2f}</b> soniyadan ortiq",
+            f"🛑 Eng uzun kutilgani: <b>{s['max']:.2f}</b> soniya",
+            "",
+            "🐢 <b>Eng sekin tugma/buyruqlar:</b>",
+        ]
         for lbl, cnt, avg, mx in s["worst"]:
-            lines.append(f"• <code>{esc(lbl)}</code> — {cnt} · {avg:.2f}s · {mx:.2f}s")
+            lines.append(f"• <code>{esc(lbl)}</code> — {cnt} marta, odatda {avg:.2f}s, eng sekini {mx:.2f}s")
     q = query_monitor.top(8)
     if q:
-        lines.append("\n🗄 <b>Eng ko‘p vaqt olgan SQL</b> (soni · jami · eng uzun):")
+        lines.append("\n🗄 <b>Bazani eng ko‘p band qilgan so‘rovlar:</b>")
         for stmt, cnt, tot, mx in q:
-            lines.append(f"• <code>{esc(stmt[:90])}</code> — {cnt} · {tot}s · {mx}s")
+            lines.append(f"• <code>{esc(stmt[:90])}</code> — {cnt} marta, jami {tot}s")
     try:
         lines.append(f"\n🔌 Baza ulanishlari: <code>{esc(engine.pool.status())}</code>")
     except Exception:
         pass
+    lines.append("\nℹ️ Umumiy holat uchun: /holat")
     await message.answer("\n".join(lines)[:4000])
+
+
+@router.message(Command("holat", "status"))
+async def cmd_status(message: Message) -> None:
+    """/holat — super admin uchun: bot sog'ligi bir qarashda (baza tezligi, o'yinchilar, guruhlar, muammolar)."""
+    if not is_super_admin(message.from_user):
+        return
+    import time
+
+    from sqlalchemy import func, select
+
+    from database.session import get_session
+    from models.card import Card
+    from models.group import Group
+    from models.user import User
+    from utils.chat_guard import muted_chat_ids
+
+    t0 = time.perf_counter()
+    async with get_session() as session:
+        users = int((await session.execute(select(func.count(User.id)))).scalar_one() or 0)
+        cards = int((await session.execute(select(func.count(Card.id)).where(Card.is_deleted.is_(False)))).scalar_one() or 0)
+        groups = int((await session.execute(select(func.count(Group.id)).where(Group.is_active.is_(True)))).scalar_one() or 0)
+        problem = int(
+            (await session.execute(select(func.count(Group.id)).where(Group.is_active.is_(True), Group.status_reason.is_not(None)))).scalar_one() or 0
+        )
+    ms = (time.perf_counter() - t0) * 1000
+    db_state = "🟢 tez" if ms < 150 else ("🟡 o‘rtacha" if ms < 500 else "🔴 sekin")
+    muted = len(muted_chat_ids())
+    lines = [
+        "🩺 <b>BOT HOLATI</b>", "",
+        f"🗄 Baza javobi: {db_state} ({ms:.0f} ms)",
+        f"👥 O‘yinchilar: <b>{users:,}</b>",
+        f"🎴 Kartalar: <b>{cards:,}</b>",
+        f"🏘 Faol guruhlar: <b>{groups:,}</b>",
+        "",
+        f"⚠️ Huquqi yo‘q guruhlar: <b>{problem}</b> (hozir jim rejimda: {muted})" if (problem or muted) else "✅ Guruhlarda muammo yo‘q",
+        "",
+        "Batafsil: /tezlik (tezlik) · /muammo (muammoli guruhlar)",
+    ]
+    await message.answer("\n".join(lines))
 
 
 @router.message(Command("tarjima"))

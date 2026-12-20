@@ -1,6 +1,6 @@
 from typing import Optional
 
-from sqlalchemy import Boolean, CheckConstraint, Index, Integer, JSON, String
+from sqlalchemy import BigInteger, Boolean, CheckConstraint, Index, Integer, JSON, String
 from sqlalchemy.orm import Mapped, mapped_column
 
 from models.base import Base, TimestampMixin
@@ -51,20 +51,88 @@ class Card(Base, TimestampMixin):
     battle_stats: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
     season_id: Mapped[Optional[int]] = mapped_column(Integer, nullable=True, index=True)
     preset_level: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    # Event turi (masalan «New Year»): bo'lsa — bu oddiy rankdagi emas, EVENT kartasi
+    event_category_id: Mapped[Optional[int]] = mapped_column(Integer, nullable=True, index=True)
+    # Kartani qo'shgan admin (Telegram ID) — jamoa bo'limi va kanal postida ko'rsatiladi
+    added_by: Mapped[Optional[int]] = mapped_column(BigInteger, nullable=True, index=True)
 
 
 
 def _enforce_eternal_hidden(mapper, connection, target) -> None:
-    """Eternal rankdagi karta hech qachon ommaviy (drop/event/auksion/paket/qidiruv) hovuzga tushmasin."""
-    if str(target.rarity or "").strip().lower() == "eternal":
+    """Eternal rankdagi karta hech qachon guruhlarga tushmaydi.
+
+    - Bosh admin kartaga `metadata_json["allow_public"]` belgisini qo'ysa, u event/auksionga qo'yilishi mumkin
+      (lekin baribir guruh dropiga tushmaydi).
+    - Karta Eternal'dan boshqa rankka o'tkazilsa, «Maxsus sovrin» holati AVTOMATIK qaytariladi
+      (avval karta abadiy sovrin bo'lib qolib ketardi).
+    """
+    from sqlalchemy import inspect as _inspect
+
+    is_eternal = str(target.rarity or "").strip().lower() == "eternal"
+    md = target.metadata_json if isinstance(target.metadata_json, dict) else {}
+    if is_eternal:
         target.drop_weight = 0
-        target.is_available = False
-        target.is_event_card = False
-        if (target.card_state or "") in ("", "AVAILABLE", "UNRELEASED"):
-            target.card_state = "PRIZE"
+        if not md.get("allow_public"):
+            target.is_available = False
+            target.is_event_card = False
+            if (target.card_state or "") in ("", "AVAILABLE", "UNRELEASED"):
+                target.card_state = "PRIZE"
+        return
+    # Eternal → boshqa rank: sovrin holatini bekor qilamiz (agar bosh admin qo'lda sovrin qilmagan bo'lsa)
+    try:
+        hist = _inspect(target).attrs.rarity.history
+    except Exception:
+        return
+    if hist.has_changes() and hist.deleted:
+        was_eternal = any(str(x or "").strip().lower() == "eternal" for x in hist.deleted)
+        if was_eternal and (target.card_state or "") == "PRIZE" and not md.get("manual_prize"):
+            target.card_state = "AVAILABLE"
+            target.is_available = True
+            if int(target.drop_weight or 0) <= 0:
+                target.drop_weight = 50
+            if md.get("allow_public"):
+                target.metadata_json = {k: v for k, v in md.items() if k != "allow_public"}
+
+
+def _stamp_actor(mapper, connection, target) -> None:
+    """Karta kim tomonidan qo'shilganini yozib qo'yadi."""
+    if target.added_by is None:
+        from utils.actor import get_current_admin
+
+        target.added_by = get_current_admin()
+
+
+_SYNC_FIELDS = ("character_name", "anime_name", "image", "rarity", "base_value", "is_deleted", "metadata_json",
+                "media_type", "event_category_id", "added_by", "drop_limit", "is_event_card")
+
+
+def _mark_dirty_insert(mapper, connection, target) -> None:
+    try:
+        from services.card_channel_service import mark_dirty
+
+        mark_dirty(int(target.id))
+    except Exception:  # pragma: no cover
+        pass
+
+
+def _mark_dirty_update(mapper, connection, target) -> None:
+    """Faqat kanal postiga ta'sir qiluvchi maydonlar o'zgarganda (har dropda emas)."""
+    try:
+        from sqlalchemy import inspect as _inspect
+
+        attrs = _inspect(target).attrs
+        if any(attrs[f].history.has_changes() for f in _SYNC_FIELDS):
+            from services.card_channel_service import mark_dirty
+
+            mark_dirty(int(target.id))
+    except Exception:  # pragma: no cover
+        pass
 
 
 from sqlalchemy import event as _sa_event  # noqa: E402
 
 _sa_event.listen(Card, "before_insert", _enforce_eternal_hidden)
 _sa_event.listen(Card, "before_update", _enforce_eternal_hidden)
+_sa_event.listen(Card, "before_insert", _stamp_actor)
+_sa_event.listen(Card, "after_insert", _mark_dirty_insert)
+_sa_event.listen(Card, "before_update", _mark_dirty_update)

@@ -2,7 +2,7 @@ import logging
 from datetime import timedelta
 from typing import List, Optional, Tuple
 
-from sqlalchemy import case, func, select, update
+from sqlalchemy import and_, case, func, or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -152,6 +152,9 @@ class AuctionWishlistService:
             card_level=max(1, int(getattr(card, "preset_level", 1) or 1)),
         )
         session.add(auc)
+        if seller_user_id is None:  # rasmiy (admin) auksion: berilgan qiymat botga sotishda ham shu narx bo'lib qoladi
+            card.metadata_json = {**(card.metadata_json or {}), "sale_value": int(start_price)}
+            card.base_value = int(start_price)
         await session.flush()
         await AuctionWishlistService.notify_wishlist_watchers(
             session, card.id, "auction", f"🔨 {card.character_name} auksionga qo‘yildi! Boshlang‘ich narx: {start_price:,} 🪙"
@@ -381,6 +384,13 @@ class AuctionWishlistService:
             )
         )
         winner = await session.get(User, winner_id)
+        if auc.seller_user_id is None:
+            # RASMIY (admin) auksion: g'olib narxi kartaning haqiqiy qiymati bo'ladi (botga sotish va kuch shundan hisoblanadi).
+            # O'yinchi auksionlari kartaning qiymatiga ta'sir qilmaydi.
+            _c = await session.get(Card, auc.card_id)
+            if _c is not None and price > 0:
+                _c.metadata_json = {**(_c.metadata_json or {}), "sale_value": int(price)}
+                _c.base_value = int(price)
         session.add(
             CoinTransaction(
                 user_id=winner_id,
@@ -981,17 +991,41 @@ class AuctionWishlistService:
             uc_part.card_state = "OWNED"
             uc_part.acquired_via = "trade"
 
-        await session.execute(
-            update(User)
-            .where(User.id.in_([init_id, part_id]))
-            .values(trade_count=User.trade_count + 1)
-        )
-        await UserService.recompute_card_counts(session, init_id, add_xp=25)
-        await UserService.recompute_card_counts(session, part_id, add_xp=25)
-        await GameplayService.add_season_points(session, init_id, points=20, xp=25, trade_done=True)
-        await GameplayService.add_season_points(session, part_id, points=20, xp=25, trade_done=True)
+        # ADOLAT: ikki akkaunt orasida aylantirib XP/ball/savdo sonini oshirib bo'lmaydi
+        from services.fair_rating import REASON_TEXT, peer_gate
+
+        rewarded, why = await peer_gate(session, "trade", init_id, part_id, init_card_id)
+        if rewarded:
+            partners_before = int(
+                (
+                    await session.execute(
+                        select(func.count(CardTrade.id)).where(
+                            CardTrade.status == "accepted",
+                            CardTrade.id != trade.id,
+                            or_(
+                                and_(CardTrade.initiator_user_id == init_id, CardTrade.partner_user_id == part_id),
+                                and_(CardTrade.initiator_user_id == part_id, CardTrade.partner_user_id == init_id),
+                            ),
+                        )
+                    )
+                ).scalar_one()
+                or 0
+            )
+            if partners_before == 0:  # savdo soni = necha XIL odam bilan almashgani
+                await session.execute(
+                    update(User).where(User.id.in_([init_id, part_id])).values(trade_count=User.trade_count + 1)
+                )
+            await UserService.recompute_card_counts(session, init_id, add_xp=25)
+            await UserService.recompute_card_counts(session, part_id, add_xp=25)
+            await GameplayService.add_season_points(session, init_id, points=20, xp=25, trade_done=True, source="trade")
+            await GameplayService.add_season_points(session, part_id, points=20, xp=25, trade_done=True, source="trade")
+        else:
+            await UserService.recompute_card_counts(session, init_id)
+            await UserService.recompute_card_counts(session, part_id)
         await session.flush()
         msg = "🤝 Almashuv muvaffaqiyatli yakunlandi!"
+        if not rewarded:
+            msg += f"\nℹ️ Bu almashuvdan XP va ball berilmadi: {REASON_TEXT.get(why or '', 'adolat qoidasi')}."
         if dup_notes:
             msg += "\n🔁 Dublikatlar darajaga qo‘shildi:\n" + "\n".join(dup_notes)
         return True, msg

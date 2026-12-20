@@ -53,26 +53,58 @@ def is_event_payload(payload: str) -> bool:
     return (payload or "").startswith("evt:")
 
 
+def and_all(conds):
+    from sqlalchemy import and_
+
+    return and_(*conds)
+
+
 class EventService:
     # ------------------------------------------------------------------
     # Admin: nomzod kartalar va event yaratish
     # ------------------------------------------------------------------
     @staticmethod
-    def _candidate_conditions():
+    def _candidate_conditions(mode: str = "", allow_special: bool = False):
+        """Event uchun yaroqli kartalar.
+
+        mode: "" — oddiy rankdagi (tashlanmagan, egasiz) kartalar; "ev" — barcha event-tur kartalari;
+              "cat<ID>" — bitta event turi kartalari; "sp" — maxsus/Eternal kartalar (faqat bosh admin).
+        """
+        from sqlalchemy import and_, or_
+
         has_owner = exists().where(UserCard.card_id == Card.id)
-        return [
-            Card.is_available.is_(True),
-            Card.is_deleted.is_(False),
-            Card.is_event_card.is_(False),
-            Card.dropped_count == 0,
-            Card.drop_limit > 0,
-            ~has_owner,
-        ]
+        in_active_event = exists().where(LimitedEvent.card_id == Card.id, LimitedEvent.status == "active")
+        normal = and_(
+            Card.is_available.is_(True), Card.is_deleted.is_(False), Card.is_event_card.is_(False),
+            Card.dropped_count == 0, Card.drop_limit > 0, ~has_owner,
+        )
+        event_cards = and_(Card.event_category_id.is_not(None), Card.is_deleted.is_(False), ~in_active_event)
+        special = and_(
+            Card.is_deleted.is_(False), Card.is_event_card.is_(False), ~has_owner, ~in_active_event,
+            or_(Card.card_state == "PRIZE", func.lower(Card.rarity) == "eternal"),
+        )
+        if mode.startswith("cat") and mode[3:].isdigit():
+            return [event_cards, Card.event_category_id == int(mode[3:])]
+        if mode == "ev":
+            return [event_cards]
+        if mode == "sp" and allow_special:
+            return [special]
+        return [normal]
 
     @staticmethod
-    async def list_candidates(session: AsyncSession, page: int = 1, page_size: int = 6) -> Tuple[List[Card], int]:
-        """Hali guruhga tashlanmagan va hech kimda yo'q kartalar."""
-        conds = EventService._candidate_conditions()
+    async def get_candidate(session: AsyncSession, card_id: int, allow_special: bool = False) -> Optional[Card]:
+        """Karta (qaysi ro'yxatdan bo'lmasin) eventga yaroqlimi?"""
+        from sqlalchemy import or_
+
+        parts = [and_all(EventService._candidate_conditions("")), and_all(EventService._candidate_conditions("ev"))]
+        if allow_special:
+            parts.append(and_all(EventService._candidate_conditions("sp", True)))
+        return (await session.execute(select(Card).where(Card.id == card_id, or_(*parts)))).scalar_one_or_none()
+
+    @staticmethod
+    async def list_candidates(session: AsyncSession, page: int = 1, page_size: int = 6, mode: str = "", allow_special: bool = False) -> Tuple[List[Card], int]:
+        """Event uchun nomzod kartalar (rejim bo'yicha)."""
+        conds = EventService._candidate_conditions(mode, allow_special)
         total = (await session.execute(select(func.count(Card.id)).where(*conds))).scalar_one()
         rows = (
             await session.execute(
@@ -94,6 +126,7 @@ class EventService:
         price_coins: Optional[int],
         price_stars: Optional[int],
         hours: int = EVENT_DURATION_HOURS,
+        allow_special: bool = False,
     ) -> EventResult:
         if not (1 <= int(total_copies) <= MAX_EVENT_COPIES):
             return EventResult(False, f"Nusxa soni 1 dan {MAX_EVENT_COPIES:,} gacha bo‘lishi kerak.", "invalid")
@@ -102,19 +135,29 @@ class EventService:
         if not price_coins and not price_stars:
             return EventResult(False, "Kamida bitta narx (coin yoki Stars) belgilanishi kerak.", "no_price")
 
-        card = (
-            await session.execute(
-                select(Card).where(Card.id == card_id, *EventService._candidate_conditions())
-            )
-        ).scalar_one_or_none()
+        card = await EventService.get_candidate(session, card_id, allow_special)
         if card is None:
             return EventResult(False, "Bu karta endi event uchun yaroqsiz (tashlangan yoki kimdadir bor).", "invalid")
 
         now = utcnow()
+        if str(card.rarity or "").lower() == "eternal" or card.card_state == "PRIZE":
+            # Bosh admin maxsus/Eternal kartani eventga qo'ydi: ommaviy bo'lishiga ruxsat belgisi
+            card.metadata_json = {**(card.metadata_json or {}), "allow_public": True}
+            if card.card_state == "PRIZE":
+                card.card_state = "EVENT"
         card.is_event_card = True
         card.limited_copies = int(total_copies)
         card.drop_limit = 0
         card.drop_weight = 0
+        _sale = int(price_coins or 0)
+        if _sale <= 0 and price_stars:  # faqat Stars narxi: Stars tarifidagi coin qiymati olinadi
+            from services.card_level_service import CardLevelService
+            from services.settings_service import SettingsService
+
+            _sale = CardLevelService.stars_to_coins(int(price_stars), await SettingsService.get_stars_packages(session))
+        if _sale > 0:  # event boshlanganda berilgan qiymat: botga sotishda va kuchda ham shu qiymat
+            card.metadata_json = {**(card.metadata_json or {}), "sale_value": _sale}
+            card.base_value = _sale
         event = LimitedEvent(
             card_id=card.id,
             total_copies=int(total_copies),

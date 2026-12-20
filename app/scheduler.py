@@ -290,11 +290,20 @@ async def _dispatch_slot(bot: Bot, schedule_id: int) -> None:
             if g_fail is not None:
                 g_fail.is_active = False
                 g_fail.drop_enabled = False
+                g_fail.bot_status = "kicked"
+                g_fail.left_at = utcnow()
+                g_fail.status_reason = f"Drop yuborilmadi: {str(send_exc)[:120]}"
             await s_fail.commit()
         return
     except TelegramBadRequest as send_exc:
         # A malformed media/message must not automatically disable an otherwise healthy group.
         logger.warning("Drop message rejected for chat %s: %s", chat_id, send_exc)
+        try:
+            from utils.chat_guard import handle_chat_access_error
+
+            await handle_chat_access_error(send_exc, chat_id)  # "huquq yo'q" bo'lsa sabab guruhga yoziladi
+        except Exception:  # pragma: no cover
+            pass
         async with get_session() as s_fail:
             await s_fail.execute(delete(ActiveDrop).where(ActiveDrop.id == drop.id))
             await s_fail.execute(

@@ -154,8 +154,13 @@ class BotStoreService:
                     details={"listing_id": listing.id, "source": listing.source},
                 )
             )
-            await UserService.recompute_card_counts(session, buyer_id, add_xp=15)
-            await GameplayService.add_season_points(session, buyer_id, points=10, xp=15)
+            from services.fair_rating import store_buy_rewarded
+
+            if await store_buy_rewarded(session, buyer_id, card.id, listing.seller_user_id):
+                await UserService.recompute_card_counts(session, buyer_id, add_xp=15)
+                await GameplayService.add_season_points(session, buyer_id, points=10, xp=15, source="store")
+            else:  # do'konga sotib qayta sotib olish aylanmasi: mukofot yo'q
+                await UserService.recompute_card_counts(session, buyer_id)
             await session.flush()
 
             return BotStoreBuyResult(

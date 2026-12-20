@@ -128,6 +128,14 @@ ACTIONS: Dict[str, Tuple[str, int, str]] = {
     "edit_card": ("✏️ Kartani tahrirladi", 3, "cards_edited"),
     "set_card_preset_level": ("⭐ Karta darajasini o‘zgartirdi", 3, "cards_edited"),
     "set_card_element": ("🧬 Karta turini o‘zgartirdi", 3, "cards_edited"),
+    "set_card_state": ("🔁 Karta holatini o‘zgartirdi", 2, "cards_edited"),
+    "event_type_create": ("🏷 Event turi yaratdi", 6, "events"),
+    "event_type_delete": ("🏷 Event turini o‘chirdi", 1, "events"),
+    "puzzle_create": ("🧩 Puzzle yaratdi", 10, "events"),
+    "puzzle_delete": ("🧩 Puzzleni o‘chirdi", 1, "events"),
+    "card_channel_add": ("📣 Karta kanalini qo‘shdi", 2, "settings"),
+    "card_channel_remove": ("📣 Karta kanalini olib tashladi", 1, "settings"),
+    "card_channel_backfill": ("📤 Kartalarni kanalga yubordi", 2, "settings"),
     "restore_card": ("♻️ Kartani tikladi", 4, "cards_edited"),
     "soft_delete_card": ("🗑 Kartani o‘chirdi", 1, "cards_deleted"),
     "give_card": ("🎁 Foydalanuvchiga karta berdi", 3, "cards_given"),
@@ -175,7 +183,60 @@ ACTIONS: Dict[str, Tuple[str, int, str]] = {
     "admin_resumed": ("▶️ Admin tiklandi", 0, "alerts"),
 }
 BULK_ACTIONS = {"batch_add_cards", "zip_import", "json_import_cards"}
-DEFAULT_XP = 1
+DEFAULT_XP = 0   # ro'yxatda yo'q harakatlar XP bermaydi (avval 1 XP edi — mayda harakatlar bilan "nakrutka" bo'lardi)
+
+# ───────────────────────── ADOLATLI XP QOIDALARI ─────────────────────────
+# 1) Karta qo'shish: XP faqat QO'SHILGAN KARTALAR SONIGA bog'liq — qaysi usulda (bittalab, ZIP, JSON, ommaviy) qo'shilgani farq qilmaydi.
+CARD_ADD_ACTIONS = frozenset({"create_card", "card_quick_add", "batch_add_cards", "zip_import", "json_import_cards"})
+CARD_ADD_XP = 4            # har bir qo'shilgan karta uchun
+CARD_ADD_MAX_PER_ACTION = 500
+# 2) Tahrirlash, daraja/holat o'zgartirish, o'chirish, olish/berish, sozlama o'zgartirish — XP BERMAYDI.
+ZERO_XP_ACTIONS = frozenset({
+    "edit_card", "set_card_preset_level", "set_card_element", "set_card_state", "restore_card", "soft_delete_card",
+    "give_card", "give_card_level", "remove_card", "remove_all_cards", "adjust_coins", "upsert_admin", "remove_admin",
+    "toggle_maintenance", "set_maintenance", "backup_restore", "settings", "set_ranking_mode", "toggle_daily_card",
+    "toggle_coin_gift", "edit_coin_gift", "set_pack_daily_limit", "commission_toggle", "commission_percent",
+    "card_channel_add", "card_channel_remove", "card_channel_backfill", "stars_package_delete", "bot_store_discount",
+})
+for _k in ZERO_XP_ACTIONS:
+    if _k in ACTIONS:
+        _lbl, _xp, _stat = ACTIONS[_k]
+        ACTIONS[_k] = (_lbl, 0, _stat)
+
+# 3) XP faqat adminning KASBIGA (berilgan funksiyalariga) mos ishdan beriladi.
+ACTION_PERM: Dict[str, str] = {
+    **{a: "cards.add" for a in CARD_ADD_ACTIONS},
+    "bot_store_add": "cards.botstore", "bot_store_remove": "cards.botstore",
+    "event_type_create": "cards.event", "event_type_delete": "cards.event",
+    "puzzle_create": "cards.event", "puzzle_delete": "cards.event",
+    "manual_card_drop": "cards.drop", "set_priority_card": "cards.drop",
+    "create_limited_event": "events.create", "create_event": "events.create",
+    "stop_limited_event": "events.stop", "bonus_event_stop": "events.stop",
+    "ban_user": "users.ban", "unban_user": "users.ban",
+    "vip_grant": "settings.vip", "vip_revoke": "settings.vip",
+    "ban_group": "groups.block", "unban_group": "groups.block", "remove_group": "groups.block",
+    "edit_group_reward_cfg": "groups.drop_settings",
+    "support_reply": "support.reply", "suggestion": "support.reply",
+    "quiz_create": "quiz.create", "channel_quiz_start": "quiz.create",
+}
+
+
+def _perm_ok(perms: Iterable[str], key: str) -> bool:
+    perms = set(perms or ())
+    if key in perms:
+        return True
+    if "." in key:
+        return key.split(".", 1)[0] in perms
+    return any(p.startswith(key + ".") for p in perms)
+
+
+def xp_allowed(action_type: str, allowed_perms: Optional[Iterable[str]]) -> bool:
+    """Harakat adminning kasbiga mosmi? allowed_perms=None — cheklanmagan (kasb ham, rol ham yo'q)."""
+    if allowed_perms is None:
+        return True
+    key = ACTION_PERM.get(action_type)
+    return bool(key) and _perm_ok(allowed_perms, key)
+
 
 STAT_LABELS: Dict[str, str] = {
     "cards_added": "🎴 Qo‘shgan kartalari", "cards_edited": "✏️ Tahrirlagan", "cards_deleted": "🗑 O‘chirgan kartalari",
@@ -213,12 +274,15 @@ def _count_from(action_type: str, target_id: Optional[str], details: Dict[str, A
 
 
 def action_xp(action_type: str, target_id: Optional[str] = None, details: Optional[Dict[str, Any]] = None) -> Tuple[int, str, int]:
-    """(berilgan XP, statistika kaliti, soni). Ommaviy qo'shishda har bir karta uchun XP, lekin 100 tadan oshmaydi."""
+    """(berilgan XP, statistika kaliti, soni).
+
+    Karta qo'shish: har bir karta uchun bir xil XP (usulidan qat'i nazar). Tahrirlash/daraja/o'chirish — 0 XP.
+    """
     details = details or {}
     label, base, stat = ACTIONS.get(action_type, ("", DEFAULT_XP, "other"))
     n = _count_from(action_type, target_id, details)
-    if action_type in BULK_ACTIONS:
-        return base + 3 * min(n, 100), stat, n
+    if action_type in CARD_ADD_ACTIONS:
+        return CARD_ADD_XP * min(n, CARD_ADD_MAX_PER_ACTION), stat, n
     return base, stat, 1
 
 
@@ -238,8 +302,11 @@ def describe_action(action_type: str, target_type: str = "", target_id: Optional
         delta = d.get("delta")
         if isinstance(delta, int):
             extra = f": {'+' if delta > 0 else '−'}{abs(delta):,} 🪙" + (f" → balans {d['balance_after']:,}" if isinstance(d.get("balance_after"), int) else "")
-    elif action_type == "soft_delete_card":
-        extra = f": karta #{target_id}" + (f", {d['affected_copies']} nusxa ta’sirlandi" if d.get("affected_copies") else "")
+    elif action_type in ("soft_delete_card", "edit_card", "restore_card", "set_card_preset_level", "set_card_element", "set_card_state"):
+        who = f"«{d['character']}»" + (f" ({d['code']})" if d.get("code") else "") if d.get("character") else f"karta #{target_id}"
+        extra = f": {who}" + (f" — <b>{d['field_label']}</b> tahrirlandi" if d.get("field_label") else "")
+        if d.get("affected_copies"):
+            extra += f", {d['affected_copies']} ta kartada"
     elif action_type in ("ban_user", "ban_group"):
         extra = f": {d['reason']}" if d.get("reason") else ""
         if d.get("hours"):
