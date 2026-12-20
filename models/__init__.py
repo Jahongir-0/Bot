@@ -1,6 +1,7 @@
 """ORM model registry."""
 
 from models.card_channel import CardChannelPost
+from models.rating import PeerEvent, SeasonPointLog
 from models.puzzle import CardPuzzle, UserPuzzle
 from models.event_category import EventCategory
 from models.admin import AdminAction, AdminProfile, Ban, Setting

@@ -6,6 +6,7 @@ from admin.quick_add import router as admin_quick_add_router
 from admin.v2 import router as admin_v2_router
 from handlers.achievements import router as achievements_router
 from handlers.auction import router as auction_router
+from handlers.bot_rights import router as bot_rights_router
 from handlers.bot_store import router as bot_store_router
 from handlers.collection import router as collection_router
 from handlers.daily import router as daily_router
@@ -50,6 +51,7 @@ def register_all_routers(dp: Dispatcher) -> None:
     dp.include_router(admin_card_rules_router)
     dp.include_router(admin_v2_router)
     dp.include_router(premium_emoji_router)
+    dp.include_router(bot_rights_router)
     dp.include_router(start_router)
     dp.include_router(hub_router)
     dp.include_router(channel_quiz_router)

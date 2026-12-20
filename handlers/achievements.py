@@ -112,7 +112,7 @@ async def cb_season_view(callback: CallbackQuery, callback_data: AchCb, db_user:
     async with get_session() as session:
         s = await GameplayService.get_active_season(session)
         top = await GameplayService.get_season_leaderboard(session, s.id, limit=10) if s else []
-        mine = await GameplayService.season_rank_of(session, s.id, db_user.id) if s else (None, 0)
+        mine = await GameplayService.season_rank_of(session, s.id, db_user.id) if s else (None, 0, 0)
     if s is None:
         await callback.answer("Hozircha faol mavsum yo‘q.", show_alert=True)
         return
@@ -123,12 +123,15 @@ async def cb_season_view(callback: CallbackQuery, callback_data: AchCb, db_user:
     ]
     medals = ("🥇", "🥈", "🥉")
     for idx, (sp, u) in enumerate(top, start=1):
-        lines.append(f"{medals[idx - 1] if idx <= 3 else f'{idx}.'} {esc(u.display_name)} — ⭐ <b>{sp.points}</b> ball ({sp.cards_claimed} karta)")
+        lines.append(
+            f"{medals[idx - 1] if idx <= 3 else f'{idx}.'} {esc(u.display_name)} — ⭐ <b>{getattr(sp, 'score', sp.points)}</b> ball "
+            f"(faollik {sp.points} + kolleksiya {getattr(sp, 'coll', 0)})"
+        )
     if not top:
         lines.append("📭 Hali reytingda hech kim yo‘q.")
-    rank, pts = mine
+    rank, score, pts = mine
     if rank:
-        lines.append(f"\n📍 Sizning o‘rningiz: <b>#{rank}</b> · ⭐ {pts} ball")
+        lines.append(f"\n📍 Sizning o‘rningiz: <b>#{rank}</b> · ⭐ {score} ball (faollik {pts})")
     elif int(db_user.total_cards or 0) < 1:
         lines.append("\n📍 Reytingga kirish uchun kamida <b>1 ta karta</b> kerak — guruhda karta toping yoki 🎁 bonus oling!")
     else:

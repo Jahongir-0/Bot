@@ -271,8 +271,11 @@ class MarketService:
                     )
                 )
 
+            from services.fair_rating import peer_gate
+
+            _ok, _why = await peer_gate(session, "market", buyer_id, seller_id, card_id)
             await UserService.recompute_card_counts(session, seller_id)
-            await UserService.recompute_card_counts(session, buyer_id, add_xp=15)
+            await UserService.recompute_card_counts(session, buyer_id, add_xp=15 if _ok else 0)
             await session.flush()
 
             return MarketActionResult(

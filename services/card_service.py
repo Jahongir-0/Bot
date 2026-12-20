@@ -177,6 +177,72 @@ class CardService:
         await session.flush()
 
     @staticmethod
+    async def find_character_profile(session: AsyncSession, anime_name: str, character_name: str) -> Optional[dict]:
+        """Shu asardagi personajni ism YOKI alias bo'yicha topadi (katta-kichik harf farq qilmaydi).
+
+        Qaytaradi: {character_name, anime_name, has_description, description, has_aliases, aliases} yoki None.
+        Admin karta qo'shayotganda ma'lumot/alias bor-yo'qligini shu bilan darhol bilib oladi.
+        """
+        anime_l = normalize_name(anime_name).lower()
+        name_l = normalize_name(character_name).lower()
+        if not anime_l or not name_l:
+            return None
+        rows = (
+            await session.execute(
+                select(Card.character_name, Card.anime_name, Card.aliases, Card.metadata_json)
+                .where(func.lower(func.trim(Card.anime_name)) == anime_l, Card.is_deleted.is_(False))
+                .order_by(Card.id.desc())
+            )
+        ).all()
+        found = None
+        desc, aliases = "", []
+        for cname, aname, als, meta in rows:
+            als = [str(a).strip() for a in (als or []) if str(a).strip()]
+            match = normalize_name(cname).lower() == name_l or name_l in {a.lower() for a in als}
+            if not match:
+                continue
+            if found is None:
+                found = (cname, aname)
+            if not desc and isinstance(meta, dict) and str(meta.get("description") or "").strip():
+                desc = str(meta["description"]).strip()
+            if not aliases and als:
+                aliases = als
+            if found and desc and aliases:
+                break
+        if found is None:
+            return None
+        return {
+            "character_name": found[0], "anime_name": found[1],
+            "has_description": bool(desc), "description": desc,
+            "has_aliases": bool(aliases), "aliases": aliases,
+        }
+
+    @staticmethod
+    async def apply_shared_profile(
+        session: AsyncSession, card: Card, *, description: Optional[str] = None, aliases: Optional[List[str]] = None
+    ) -> int:
+        """Personaj ma'lumoti yoki aliasi tahrirlansa — shu personajning HAMMA kartalarida o'zgaradi.
+        O'zgargan kartalar sonini qaytaradi."""
+        sibs = (
+            await session.execute(
+                select(Card).where(
+                    Card.anime_id == card.anime_id, Card.character_id == card.character_id, Card.is_deleted.is_(False)
+                )
+            )
+        ).scalars().all()
+        if card not in sibs:
+            sibs = list(sibs) + [card]
+        for c in sibs:
+            if description is not None:
+                meta = dict(c.metadata_json or {})
+                meta["description"] = description
+                c.metadata_json = meta
+            if aliases is not None:
+                c.aliases = list(aliases)
+        await session.flush()
+        return len(sibs)
+
+    @staticmethod
     async def restore_card(session: AsyncSession, card_id: int) -> Optional[Card]:
         card = await session.get(Card, card_id)
         if card is None:

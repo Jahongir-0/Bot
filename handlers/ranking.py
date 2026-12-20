@@ -31,7 +31,7 @@ def _extended_titles() -> dict[str, tuple[str, str]]:
         "xp": ("⚡ ENG YUQORI DARAJA", "XP"),
         "quiz": ("🧠 VIKTORINA CHEMPIONLARI", "g‘alaba"),
         "games": ("🎲 O‘YIN USTALARI", "yutuq"),
-        "trades": ("🤝 ENG FAOL SAVDOGARLAR", "savdo"),
+        "trades": ("🤝 ENG KO‘P ODAM BILAN SAVDO QILGANLAR", "kishi bilan"),
         "auction": ("🔨 AUKSION G‘OLIBLARI", "g‘alaba"),
         "refs": ("👥 ENG KO‘P DO‘ST TAKLIF QILGANLAR", "do‘st"),
         "rare": ("⭐ YUQORI RANK KARTALARI KOLLEKSIONERLARI", "karta"),
@@ -82,6 +82,8 @@ def _footer_rank(mine: Optional[int]) -> str:
         return "\n📍 Siz: 🛡 <b>Admin (reytingdan tashqari)</b>"
     if mine is None:
         return ""
+    if mine < 0:
+        return "\n📍 Siz reytingda emassiz: kamida <b>1 ta karta</b> to‘plang — guruhda karta toping yoki 🎁 bonus oling."
     if mine == 1:
         return "\n📍 Siz hozir <b>1-o‘rindasiz</b> 👑 — o‘rningizni saqlab qoling!"
     return f"\n📍 Sizning o‘rningiz: <b>#{mine}</b>\n🚀 1-o‘ringa chiqish uchun harakat qiling!"
@@ -208,6 +210,8 @@ async def _show_ranking(
             my_global, my_group = await RankingService.get_user_ranks(
                 session=session, user_id=db_user.id, group_id=db_group.id if db_group else None
             )
+            if my_global is not None and my_global < 0:
+                my_group = my_global
 
     r5_name = get_rank_name_by_order(5, "Mythic")
     r6_name = get_rank_name_by_order(6, "Divine")
@@ -218,7 +222,7 @@ async def _show_ranking(
     if not entries:
         lines.append("📭 Hozircha reyting ma’lumotlari yo‘q.")
     else:
-        lines.append(f"<i>🏅 Kollektsiya qiymati bo‘yicha</i>\n🎴 jami karta · {m5.emoji} {esc(r5_name)} · {m6.emoji} {esc(r6_name)}\n")
+        lines.append(f"<i>🏅 Kolleksiya qiymati bo‘yicha (faqat kartasi borlar)</i>\n🎴 jami karta · {m5.emoji} {esc(r5_name)} · {m6.emoji} {esc(r6_name)}\n")
         rows = []
         for e in entries:
             is_me = db_user is not None and e.user.id == db_user.id

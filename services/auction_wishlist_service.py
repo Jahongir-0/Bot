@@ -2,7 +2,7 @@ import logging
 from datetime import timedelta
 from typing import List, Optional, Tuple
 
-from sqlalchemy import case, func, select, update
+from sqlalchemy import and_, case, func, or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -981,17 +981,41 @@ class AuctionWishlistService:
             uc_part.card_state = "OWNED"
             uc_part.acquired_via = "trade"
 
-        await session.execute(
-            update(User)
-            .where(User.id.in_([init_id, part_id]))
-            .values(trade_count=User.trade_count + 1)
-        )
-        await UserService.recompute_card_counts(session, init_id, add_xp=25)
-        await UserService.recompute_card_counts(session, part_id, add_xp=25)
-        await GameplayService.add_season_points(session, init_id, points=20, xp=25, trade_done=True, source="trade")
-        await GameplayService.add_season_points(session, part_id, points=20, xp=25, trade_done=True, source="trade")
+        # ADOLAT: ikki akkaunt orasida aylantirib XP/ball/savdo sonini oshirib bo'lmaydi
+        from services.fair_rating import REASON_TEXT, peer_gate
+
+        rewarded, why = await peer_gate(session, "trade", init_id, part_id, init_card_id)
+        if rewarded:
+            partners_before = int(
+                (
+                    await session.execute(
+                        select(func.count(CardTrade.id)).where(
+                            CardTrade.status == "accepted",
+                            CardTrade.id != trade.id,
+                            or_(
+                                and_(CardTrade.initiator_user_id == init_id, CardTrade.partner_user_id == part_id),
+                                and_(CardTrade.initiator_user_id == part_id, CardTrade.partner_user_id == init_id),
+                            ),
+                        )
+                    )
+                ).scalar_one()
+                or 0
+            )
+            if partners_before == 0:  # savdo soni = necha XIL odam bilan almashgani
+                await session.execute(
+                    update(User).where(User.id.in_([init_id, part_id])).values(trade_count=User.trade_count + 1)
+                )
+            await UserService.recompute_card_counts(session, init_id, add_xp=25)
+            await UserService.recompute_card_counts(session, part_id, add_xp=25)
+            await GameplayService.add_season_points(session, init_id, points=20, xp=25, trade_done=True, source="trade")
+            await GameplayService.add_season_points(session, part_id, points=20, xp=25, trade_done=True, source="trade")
+        else:
+            await UserService.recompute_card_counts(session, init_id)
+            await UserService.recompute_card_counts(session, part_id)
         await session.flush()
         msg = "🤝 Almashuv muvaffaqiyatli yakunlandi!"
+        if not rewarded:
+            msg += f"\nℹ️ Bu almashuvdan XP va ball berilmadi: {REASON_TEXT.get(why or '', 'adolat qoidasi')}."
         if dup_notes:
             msg += "\n🔁 Dublikatlar darajaga qo‘shildi:\n" + "\n".join(dup_notes)
         return True, msg

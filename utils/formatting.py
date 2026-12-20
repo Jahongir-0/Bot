@@ -365,6 +365,8 @@ def format_profile_message(
 
     if global_rank == 0:
         rank_line = "🛡 Admin (reytingdan tashqari)"
+    elif global_rank < 0:
+        rank_line = "🌍 Reytingda yo‘qsiz — kamida <b>1 ta karta</b> to‘plang"
     else:
         group_part = f"  ·  👥 Guruh <b>#{group_rank}</b>" if group_rank is not None else ""
         rank_line = f"🌍 Global <b>#{global_rank}</b>{group_part}"

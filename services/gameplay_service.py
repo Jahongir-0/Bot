@@ -4,7 +4,7 @@ from datetime import datetime, timedelta
 from typing import Any, Dict, List, Optional, Set, Tuple, Union
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import func, select, update
+from sqlalchemy import and_, func, or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -1402,7 +1402,12 @@ class GameplayService:
         if season is None:
             return
         if points > 0:
-            points = SP.apply_daily_cap(user_id, source, SP.canonical_points(source, points), utcnow().date())
+            from services import fair_rating as FR
+
+            rule = SP.SEASON_POINTS.get(source)
+            base_pts = SP.canonical_points(source, points)
+            # Kunlik limit BAZADAN hisoblanadi (bot qayta ishga tushsa ham nollanmaydi)
+            points = await FR.take_daily_budget(session, season.id, user_id, source, base_pts, rule[1] if rule else 30)
             if points > 0:
                 u = await session.get(User, user_id)
                 if u is not None and getattr(u, "vip_tier", None) and getattr(u, "vip_until", None) and ensure_utc(u.vip_until) > utcnow():
@@ -1445,6 +1450,9 @@ class GameplayService:
         season = await GameplayService.get_active_season(session)
         if season is None:
             return
+        from services import fair_rating as FR
+
+        await FR.log_unlimited_points(session, season.id, user_id, "stars", pts)
         sp = (await session.execute(select(SeasonProgress).where(SeasonProgress.season_id == season.id, SeasonProgress.user_id == user_id))).scalar_one_or_none()
         if sp is None:
             session.add(SeasonProgress(season_id=season.id, user_id=user_id, points=pts, xp=0, cards_claimed=0, trades_done=0, quiz_wins=0))
@@ -1453,37 +1461,88 @@ class GameplayService:
         await session.flush()
 
     @staticmethod
+    async def _season_score_parts(session: AsyncSession):
+        """(kolleksiya subquery, mavsum bali ifodasi, kartalar xilma-xilligi) — hamma mavsum hisob-kitoblari uchun yagona."""
+        from services import fair_rating as FR
+        from services.ranking_service import RankingService
+
+        ranks = await RankingService._live_ranks(session)
+        coll = FR.collection_subquery(ranks)
+        score = SeasonProgress.points + func.coalesce(coll.c.w, 0)
+        return coll, score, func.coalesce(coll.c.dc, 0)
+
+    @staticmethod
     async def get_season_leaderboard(session: AsyncSession, season_id: int, limit: int = 10) -> List[Tuple[SeasonProgress, User]]:
-        """Reyting: faqat bloklanmagan va kamida 1 ta kartasi bor o'yinchilar (adolat uchun)."""
-        rows = (
-            await session.execute(
-                select(SeasonProgress, User)
-                .join(User, User.id == SeasonProgress.user_id)
-                .where(
-                    SeasonProgress.season_id == season_id,
-                    User.is_banned.is_(False),
-                    User.total_cards >= 1,
-                    SeasonProgress.points > 0,
-                )
-                .order_by(SeasonProgress.points.desc(), SeasonProgress.cards_claimed.desc(), SeasonProgress.xp.desc(), SeasonProgress.id.asc())
-                .limit(limit)
-            )
-        ).all()
-        return [(r[0], r[1]) for r in rows]
+        """ADOLATLI mavsum reytingi.
+
+        Mavsum bali = faollik balli + kolleksiya qiymati (karta soni × rank vazni).
+        Kiradi: bloklanmagan, admin bo'lmagan, mavsumda faol bo'lgan (ball > 0) va HAQIQATDA kamida 1 ta kartasi bor
+        o'yinchilar. Teng bo'lsa: har xil kartalar ko'p bo'lgan, keyin avval qo'shilgan yuqorida.
+        Har bir qatorga `sp.score` (jami), `sp.coll` (kolleksiya qismi) qo'shib beriladi.
+        """
+        from services.admin_service import AdminService
+
+        coll, score, dc = await GameplayService._season_score_parts(session)
+        excluded = await AdminService.get_excluded_admin_user_ids(session)
+        stmt = (
+            select(SeasonProgress, User, score.label("score"), func.coalesce(coll.c.w, 0).label("coll"))
+            .join(User, User.id == SeasonProgress.user_id)
+            .join(coll, coll.c.uid == User.id)  # ichki birlashtirish: kartasi yo'q odam tushmaydi
+            .where(SeasonProgress.season_id == season_id, User.is_banned.is_(False), SeasonProgress.points > 0)
+        )
+        if excluded:
+            stmt = stmt.where(User.id.not_in(excluded))
+        rows = (await session.execute(stmt.order_by(score.desc(), dc.desc(), SeasonProgress.id.asc()).limit(limit))).all()
+        out = []
+        for sp, u, sc, cl in rows:
+            sp.score = int(sc or 0)  # vaqtinchalik (bazaga yozilmaydi)
+            sp.coll = int(cl or 0)
+            out.append((sp, u))
+        return out
 
     @staticmethod
     async def season_rank_of(session: AsyncSession, season_id: int, user_id: int):
-        """(o'rin yoki None, ball). Kartasi yo'q o'yinchiga o'rin berilmaydi."""
-        me = (await session.execute(select(SeasonProgress).where(SeasonProgress.season_id == season_id, SeasonProgress.user_id == user_id))).scalar_one_or_none()
+        """(o'rin yoki None, jami ball, faollik balli). Kartasi yo'q yoki faol bo'lmagan o'yinchiga o'rin berilmaydi."""
+        from services.admin_service import AdminService
+
+        me_sp = (
+            await session.execute(
+                select(SeasonProgress).where(SeasonProgress.season_id == season_id, SeasonProgress.user_id == user_id)
+            )
+        ).scalar_one_or_none()
+        pts = int(me_sp.points) if me_sp else 0
         u = await session.get(User, user_id)
-        if me is None or u is None or int(u.total_cards or 0) < 1 or u.is_banned:
-            return None, int(me.points) if me else 0
-        better = int((await session.execute(
-            select(func.count(SeasonProgress.id)).join(User, User.id == SeasonProgress.user_id).where(
-                SeasonProgress.season_id == season_id, User.is_banned.is_(False), User.total_cards >= 1,
-                (SeasonProgress.points > me.points) | ((SeasonProgress.points == me.points) & (SeasonProgress.cards_claimed > me.cards_claimed)),
-            ))).scalar_one() or 0)
-        return better + 1, int(me.points)
+        if me_sp is None or u is None or u.is_banned or pts <= 0:
+            return None, pts, pts
+        excluded = await AdminService.get_excluded_admin_user_ids(session)
+        if user_id in excluded:
+            return None, pts, pts
+        coll, score, dc = await GameplayService._season_score_parts(session)
+        mine = (
+            await session.execute(
+                select(score, dc).select_from(SeasonProgress).join(coll, coll.c.uid == SeasonProgress.user_id)
+                .where(SeasonProgress.id == me_sp.id)
+            )
+        ).first()
+        if mine is None:  # kartasi yo'q
+            return None, pts, pts
+        my_score, my_dc = int(mine[0] or 0), int(mine[1] or 0)
+        cond = or_(
+            score > my_score,
+            and_(score == my_score, dc > my_dc),
+            and_(score == my_score, dc == my_dc, SeasonProgress.id < me_sp.id),
+        )
+        stmt = (
+            select(func.count(SeasonProgress.id))
+            .select_from(SeasonProgress)
+            .join(User, User.id == SeasonProgress.user_id)
+            .join(coll, coll.c.uid == User.id)
+            .where(SeasonProgress.season_id == season_id, User.is_banned.is_(False), SeasonProgress.points > 0, cond)
+        )
+        if excluded:
+            stmt = stmt.where(User.id.not_in(excluded))
+        better = int((await session.execute(stmt)).scalar_one() or 0)
+        return better + 1, my_score, pts
 
     @staticmethod
     async def finalize_expired_seasons(session: AsyncSession) -> int:

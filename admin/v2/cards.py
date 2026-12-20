@@ -1449,7 +1449,7 @@ async def cb_v2_edit_inline_field(callback: CallbackQuery, callback_data: AdmV2C
         if callback_data.act == "set_mtype":
             old = card.media_type
             card.media_type = callback_data.ext
-            await CommunityService.log_audit(session, callback.from_user.id, "edit_card", "card", str(card.id), {"media_type": old}, {"media_type": card.media_type})
+            await CommunityService.log_audit(session, callback.from_user.id, "edit_card", "card", str(card.id), {"media_type": old}, {"media_type": card.media_type}, {"character": card.character_name, "code": card.card_code, "field": "media_type", "field_label": "media turi"})
         else:
             ranks = await GameplayService.get_rank_definitions(session)
             r_obj = ranks[int(callback_data.ext)] if callback_data.ext.isdigit() and 0 <= int(callback_data.ext) < len(ranks) else None
@@ -1461,7 +1461,7 @@ async def cb_v2_edit_inline_field(callback: CallbackQuery, callback_data: AdmV2C
                 card.drop_weight = int(r_obj.get("drop_probability", card.drop_weight))
             else:
                 card.drop_weight = get_rarity_meta(new_rank).drop_weight
-            await CommunityService.log_audit(session, callback.from_user.id, "edit_card", "card", str(card.id), {"rarity": old}, {"rarity": card.rarity})
+            await CommunityService.log_audit(session, callback.from_user.id, "edit_card", "card", str(card.id), {"rarity": old}, {"rarity": card.rarity}, {"character": card.character_name, "code": card.card_code, "field": "rarity", "field_label": "ranki"})
         await session.commit()
     await callback.answer("✅ Yangilandi!")
     kb = admin_v2_edit_fields_kb(callback.from_user.id, callback_data.tid)
@@ -1512,11 +1512,15 @@ async def fsm_v2_edit_card_val(message: Message, state: FSMContext) -> None:
         elif field == "anime":
             card.anime_name = " ".join((message.text or "").split())[:128]
         elif field == "desc":
-            meta = dict(card.metadata_json or {})
-            meta["description"] = (message.text or "").strip()
-            card.metadata_json = meta
+            from services.card_service import CardService as _CS
+
+            n_cards = await _CS.apply_shared_profile(session, card, description=(message.text or "").strip())
         elif field == "alias":
-            card.aliases = [a.strip() for a in (message.text or "").split(",") if a.strip()]
+            from services.card_service import CardService as _CS
+
+            n_cards = await _CS.apply_shared_profile(
+                session, card, aliases=[a.strip() for a in (message.text or "").replace("\n", ",").split(",") if a.strip()]
+            )
         elif field in ("tr_en", "tr_ru"):
             from services.card_i18n_service import parse_translation_input, refresh_card_names
 
@@ -1541,7 +1545,15 @@ async def fsm_v2_edit_card_val(message: Message, state: FSMContext) -> None:
                 await message.answer("⚠️ Musbat butun son kiriting.")
                 return
             card.base_value = int(raw)
-        await CommunityService.log_audit(session, message.from_user.id, "edit_card", "card", str(card.id), new_value={"field": field})
+        _labels = {"img": "rasmi", "char": "personaj ismi", "anime": "media nomi", "desc": "ma’lumoti", "alias": "aliaslari",
+                   "limit": "drop limiti", "value": "narxi", "tr_en": "inglizcha tarjimasi", "tr_ru": "ruscha tarjimasi"}
+        await CommunityService.log_audit(
+            session, message.from_user.id, "edit_card", "card", str(card.id), new_value={"field": field},
+            details={"character": card.character_name, "code": card.card_code, "field": field,
+                     "field_label": _labels.get(field, field),
+                     "affected_copies": locals().get("n_cards", 0) if field in ("desc", "alias") else 0},
+        )
         await session.commit()
     await state.clear()
-    await message.answer("✅ Karta maydoni yangilandi!", reply_markup=admin_v2_edit_fields_kb(message.from_user.id, cid))
+    extra = f" ({locals().get('n_cards', 0)} ta kartada)" if field in ("desc", "alias") else ""
+    await message.answer(f"✅ Karta maydoni yangilandi{extra}!", reply_markup=admin_v2_edit_fields_kb(message.from_user.id, cid))

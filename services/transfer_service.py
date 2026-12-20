@@ -212,8 +212,11 @@ class TransferService:
                     )
                 )
 
+            from services.fair_rating import peer_gate
+
+            _ok, _why = await peer_gate(session, "transfer", trf.to_user_id, trf.from_user_id)
             await UserService.recompute_card_counts(session, trf.from_user_id)
-            await UserService.recompute_card_counts(session, trf.to_user_id, add_xp=10)
+            await UserService.recompute_card_counts(session, trf.to_user_id, add_xp=10 if _ok else 0)
             await session.flush()
 
             return TransferResult(
