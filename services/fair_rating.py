@@ -300,6 +300,39 @@ async def run_event_card_repair(session: AsyncSession) -> None:
     logger.info("Event kartalari tuzatildi: %s ta tur kartasi, %s ta event qiymati", len(cards), n_ev)
 
 
+async def run_event_value_repair_v2(session: AsyncSession) -> None:
+    """Har ishga tushganda: Event turidagi kartalar doim «Event» rankida bo'lsin (Basic bo'lib qolmasin).
+    Bir marta: Stars narxli eventlar Stars tarifidagi coin qiymatiga, yakunlangan admin auksionlari yakuniy narxga keltiriladi."""
+    from models.v2_features import Auction, LimitedEvent
+    from services.card_level_service import CardLevelService
+    from services.settings_service import SettingsService
+
+    await session.execute(
+        update(Card).where(Card.event_category_id.is_not(None), func.lower(Card.rarity) != "event").values(rarity="Event")
+    )
+    key = "event_value_repair_v2"
+    if await SettingsService.get_value(session, key, False):
+        return
+    packages = await SettingsService.get_stars_packages(session)
+    for ev in (await session.execute(select(LimitedEvent).order_by(LimitedEvent.id.asc()))).scalars().all():
+        if not ev.price_coins and ev.price_stars:
+            c = await session.get(Card, ev.card_id)
+            val = CardLevelService.stars_to_coins(int(ev.price_stars), packages)
+            if c is not None and val > 0:
+                c.metadata_json = {**(c.metadata_json or {}), "sale_value": val}
+                c.base_value = val
+    for au in (
+        await session.execute(
+            select(Auction).where(Auction.seller_user_id.is_(None), Auction.highest_bidder_id.is_not(None)).order_by(Auction.id.asc())
+        )
+    ).scalars().all():
+        c = await session.get(Card, au.card_id)
+        if c is not None and int(au.current_price or 0) > 0:
+            c.metadata_json = {**(c.metadata_json or {}), "sale_value": int(au.current_price)}
+            c.base_value = int(au.current_price)
+    await SettingsService.set_value(session, key, True)
+
+
 async def run_admin_xp_repair(session: AsyncSession) -> None:
     """Bir marta: adminlar XP/darajasi yangi adolatli qoidalar bilan jurnaldan qayta hisoblanadi."""
     from services.admin_staff_service import AdminStaffService

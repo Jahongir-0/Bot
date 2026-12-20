@@ -226,7 +226,7 @@ def get_rank_name_by_order(order: int, default: str = "") -> str:
 EVENT_RARITY = "Event"
 EVENT_META = RarityMeta(
     name="Event", emoji="🎯", default_reward=0, default_base_value=1000,
-    default_drop_weight=0, rank_weight=7, order=50, default_drop_limit=0,
+    default_drop_weight=0, rank_weight=7, order=4, default_drop_limit=0,
 )
 
 

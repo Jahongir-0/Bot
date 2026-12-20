@@ -44,6 +44,7 @@ DEFAULT_LEVEL_CONFIG: Dict[str, Any] = {
     "max_level": 10,
     "coin_cost_factor": 0.3,   # narx = karta qiymati x omil x joriy daraja (osonroq: avval 0.5)
     "power_step": 0.15,        # har bir daraja kuchni +15% oshiradi
+    "power_per_1000": 10,      # KUCH = karta qiymati (coin) ning shuncha/1000 qismi (10 → qiymatning 1%): qimmat karta kuchliroq
     "dup_refund_percent": 50,  # maksimal darajada dublikat tushsa, qiymatning necha foizi coin bo'lib qaytadi
     "stars_per_level": 15,     # Stars narxi = shu son x joriy daraja
     "stars_max_level": 5,      # Stars bilan faqat shu darajagacha ko'tariladi
@@ -102,15 +103,20 @@ class CardLevelService:
         cfg["merge_count"] = max(2, min(20, int(cfg.get("merge_count", 3))))
         cfg["merge_daily_limit"] = max(0, min(50, int(cfg.get("merge_daily_limit", 1))))
         cfg["merge_enabled"] = bool(cfg.get("merge_enabled", True))
+        cfg["power_per_1000"] = max(1, min(1000, int(cfg.get("power_per_1000", 10) or 10)))
+        try:  # kuch hisoblash uchun rank qiymatlari (bazaga yozilmaydi)
+            cfg["_rcfg"] = await SettingsService.get_rarity_config(session)
+        except Exception:  # pragma: no cover
+            cfg["_rcfg"] = {}
         return cfg
 
     @staticmethod
     async def set_config_value(session: AsyncSession, key: str, value: Any) -> None:
         cfg = await CardLevelService.get_config(session)
-        if key not in cfg or key == "base_power":
+        if key not in cfg or key == "base_power" or key.startswith("_"):
             raise ValueError("Noma’lum sozlama")
         cfg[key] = value
-        await SettingsService.set_value(session, CFG_KEY, cfg)
+        await SettingsService.set_value(session, CFG_KEY, {k: v for k, v in cfg.items() if not k.startswith("_")})
 
     @staticmethod
     async def get_drop_mults(session: AsyncSession) -> Dict[int, float]:
@@ -166,14 +172,27 @@ class CardLevelService:
         return "▫️ Oddiy Ramka", "🌱 Boshlang‘ich daraja — kuchaytirishga tayyor"
 
     @staticmethod
-    def power(rarity: str, level: int, cfg: Dict[str, Any]) -> int:
-        order = get_rarity_meta(rarity).order
-        base_map = cfg.get("base_power", {})
-        if str(order) in base_map:
-            base = int(base_map[str(order)])
+    def power(card_or_rarity, level: int, cfg: Dict[str, Any]) -> int:
+        """KUCH = karta QIYMATI asosida (muvozanatli): qimmat karta kuchliroq, daraja kuchni oshiradi.
+
+        - Oddiy karta: rank qiymati → kuch (masalan Mythic 40k, Divine 80k bo'lsa, Divine kuchliroq).
+        - Event / admin auksioni kartasi: qo'yilgan (yakuniy) narxi qiymat bo'ladi → kuch ham shunga mos
+          (Mythic event 90k bo'lsa, Divine (80k) dan ham kuchli).
+        - Har bir daraja: +power_step (standart +15%).
+        Eski formulaning 2 baravar o'sib ketishi (Event kartada 17 kvadrillion kuch) butunlay yo'qotildi.
+        """
+        per_1000 = max(1, int(cfg.get("power_per_1000", 10) or 10))
+        rcfg = cfg.get("_rcfg") or {}
+        if isinstance(card_or_rarity, str):
+            value = 0
+            for k, entry in rcfg.items():
+                if str(k).strip().lower() == card_or_rarity.strip().lower() and isinstance(entry, dict):
+                    value = int(entry.get("value", 0) or 0)
+            if value <= 0:
+                value = int(get_rarity_meta(card_or_rarity).default_base_value)
         else:
-            last = int(base_map.get("6", 1000))
-            base = last * (2 ** max(1, order - 6))
+            value = CardLevelService.rank_value_for_card(card_or_rarity, rcfg)
+        base = max(1, int(round(int(value) * per_1000 / 1000.0)))
         step = float(cfg.get("power_step", 0.15))
         return int(round(base * (1 + step * (max(1, int(level)) - 1))))
 
@@ -220,6 +239,39 @@ class CardLevelService:
         if int(card.base_value or 0) > 0:
             return int(card.base_value)
         return max(1, int(get_rarity_meta(card.rarity).default_base_value))
+
+    @staticmethod
+    def stars_to_coins(stars: int, packages) -> int:
+        """Stars narxini Stars tarifidagi coin qiymatiga aylantiradi.
+
+        Aniq tarif bo'lsa — o'sha (50 Stars = 100k coin bo'lsa 100k). Aniq tarif yo'q bo'lsa — undan BIR PAST tarif
+        (tarifda 5 va 10 bor, kartani 7 Stars ga olgan bo'lsa — 5 Stars narxi). Eng kichik tarifdan ham kam bo'lsa —
+        eng kichik tarifga mutanosib.
+        """
+        stars = int(stars or 0)
+        pk = sorted(
+            [(int(p["stars"]), int(p["coins"])) for p in (packages or []) if int(p.get("stars", 0)) > 0],
+            key=lambda x: x[0],
+        )
+        if stars <= 0 or not pk:
+            return 0
+        lower = [p for p in pk if p[0] <= stars]
+        if lower:
+            return int(lower[-1][1])
+        return max(1, int(round(pk[0][1] * stars / pk[0][0])))
+
+    @staticmethod
+    def value_for_user_card(uc, card: Card, rcfg, packages) -> int:
+        """Botga sotish uchun shu nusxaning qiymati. Event kartasini Stars bilan olgan bo'lsa — Stars tarifidagi coin qiymati."""
+        if (
+            getattr(uc, "acquired_via", "") == "event"
+            and int(getattr(uc, "acquired_price_coins", 0) or 0) == 0
+            and int(getattr(uc, "acquired_price_stars", 0) or 0) > 0
+        ):
+            val = CardLevelService.stars_to_coins(int(uc.acquired_price_stars), packages)
+            if val > 0:
+                return val
+        return CardLevelService.rank_value_for_card(card, rcfg)
 
     # ---------------------------------------------------------------- amallar
     @staticmethod
@@ -275,12 +327,12 @@ class CardLevelService:
         cfg = await CardLevelService.get_config(session)
         rows = (
             await session.execute(
-                select(UserCard.level, Card.rarity)
+                select(UserCard.level, Card)
                 .join(Card, Card.id == UserCard.card_id)
                 .where(UserCard.user_id == user_id)
             )
         ).all()
-        return sum(CardLevelService.power(r, int(lv or 1), cfg) for lv, r in rows)
+        return sum(CardLevelService.power(c, int(lv or 1), cfg) for lv, c in rows)
 
     @staticmethod
     async def top_power(session: AsyncSession, limit: int = 10):
@@ -294,12 +346,12 @@ class CardLevelService:
             cfg = await CardLevelService.get_config(session)
             rows = (
                 await session.execute(
-                    select(UserCard.user_id, UserCard.level, Card.rarity).join(Card, Card.id == UserCard.card_id)
+                    select(UserCard.user_id, UserCard.level, Card).join(Card, Card.id == UserCard.card_id)
                 )
             ).all()
             totals: Dict[int, int] = {}
             for uid, lv, rarity in rows:
-                totals[uid] = totals.get(uid, 0) + CardLevelService.power(rarity, int(lv or 1), cfg)
+                totals[uid] = totals.get(uid, 0) + CardLevelService.power(rarity, int(lv or 1), cfg)  # rarity = Card obyekti
             ranked = sorted(totals.items(), key=lambda x: -x[1])[:50]
             _POWER_CACHE["ts"], _POWER_CACHE["rows"] = now, ranked
         out = []

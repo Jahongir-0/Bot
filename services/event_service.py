@@ -149,9 +149,15 @@ class EventService:
         card.limited_copies = int(total_copies)
         card.drop_limit = 0
         card.drop_weight = 0
-        if price_coins:  # event boshlanganda berilgan qiymat: botga sotishda ham shu narx
-            card.metadata_json = {**(card.metadata_json or {}), "sale_value": int(price_coins)}
-            card.base_value = int(price_coins)
+        _sale = int(price_coins or 0)
+        if _sale <= 0 and price_stars:  # faqat Stars narxi: Stars tarifidagi coin qiymati olinadi
+            from services.card_level_service import CardLevelService
+            from services.settings_service import SettingsService
+
+            _sale = CardLevelService.stars_to_coins(int(price_stars), await SettingsService.get_stars_packages(session))
+        if _sale > 0:  # event boshlanganda berilgan qiymat: botga sotishda va kuchda ham shu qiymat
+            card.metadata_json = {**(card.metadata_json or {}), "sale_value": _sale}
+            card.base_value = _sale
         event = LimitedEvent(
             card_id=card.id,
             total_copies=int(total_copies),

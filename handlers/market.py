@@ -187,7 +187,7 @@ async def cb_listing_view(callback: CallbackQuery, callback_data: MarketCb, db_u
         return
 
     lv = int(getattr(uc, "level", 1) or 1)
-    power = CardLevelService.power(detail.card.rarity, lv, lvl_cfg)
+    power = CardLevelService.power(detail.card, lv, lvl_cfg)
     l_emoji, l_name = CardLevelService.title(lv)
     rank_val = CardLevelService.rank_value_for_card(detail.card, rcfg)
     caption = format_v25_card_caption(

@@ -384,6 +384,13 @@ class AuctionWishlistService:
             )
         )
         winner = await session.get(User, winner_id)
+        if auc.seller_user_id is None:
+            # RASMIY (admin) auksion: g'olib narxi kartaning haqiqiy qiymati bo'ladi (botga sotish va kuch shundan hisoblanadi).
+            # O'yinchi auksionlari kartaning qiymatiga ta'sir qilmaydi.
+            _c = await session.get(Card, auc.card_id)
+            if _c is not None and price > 0:
+                _c.metadata_json = {**(_c.metadata_json or {}), "sale_value": int(price)}
+                _c.base_value = int(price)
         session.add(
             CoinTransaction(
                 user_id=winner_id,

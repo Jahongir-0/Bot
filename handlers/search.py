@@ -316,7 +316,7 @@ async def cb_search_inspect(
         return
 
     lv = int(getattr(item.user_card, "level", 1) or 1)
-    power = CardLevelService.power(item.card.rarity, lv, lvl_cfg)
+    power = CardLevelService.power(item.card, lv, lvl_cfg)
     l_emoji, l_name = CardLevelService.title(lv)
     rank_val = CardLevelService.rank_value_for_card(item.card, rcfg)
     status = (
@@ -378,7 +378,7 @@ async def cb_search_catalog_inspect(
         card,
         owners,
         max_level=int(lvl_cfg.get("max_level", 10)),
-        power_fn=lambda lv: CardLevelService.power(card.rarity, lv, lvl_cfg),
+        power_fn=lambda lv: CardLevelService.power(card, lv, lvl_cfg),
         rank_price_coins=rank_val,
         status_line=f"📖 {extra}",
     )
@@ -417,7 +417,7 @@ async def send_user_card_view(bot, chat_id: int, viewer_tg_id: int, viewer: User
         item.card,
         level=lv,
         max_level=int(lvl_cfg.get("max_level", 10)),
-        power=CardLevelService.power(item.card.rarity, lv, lvl_cfg),
+        power=CardLevelService.power(item.card, lv, lvl_cfg),
         level_title_emoji=l_emoji,
         level_title_name=l_name,
         acquired_price_coins=int(getattr(item.user_card, "acquired_price_coins", 0) or 0),
@@ -496,7 +496,7 @@ async def _collection_inline(inline_query: InlineQuery, owner_tg_id: int, offset
             card,
             level=lv,
             max_level=int(lvl_cfg.get("max_level", 10)),
-            power=CardLevelService.power(card.rarity, lv, lvl_cfg),
+            power=CardLevelService.power(card, lv, lvl_cfg),
             level_title_emoji=l_emoji,
             level_title_name=l_name,
             rank_price_coins=CardLevelService.rank_value_for_card(card, rcfg),
@@ -773,7 +773,7 @@ async def inline_card_search(inline_query: InlineQuery) -> None:
             card,
             owners,
             max_level=int(lvl_cfg.get("max_level", 10)),
-            power_fn=lambda lv, c=card: CardLevelService.power(c.rarity, lv, lvl_cfg),
+            power_fn=lambda lv, c=card: CardLevelService.power(c, lv, lvl_cfg),
             rank_price_coins=rank_val,
             status_line="",
         )

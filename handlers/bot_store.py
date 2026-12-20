@@ -138,7 +138,7 @@ async def cb_bot_store_buy_detail(callback: CallbackQuery, callback_data: BotSto
 
     listing, card, seller = det
     lv = max(1, int(listing.card_level or 1))
-    power = CardLevelService.power(card.rarity, lv, lvl_cfg)
+    power = CardLevelService.power(card, lv, lvl_cfg)
     l_emoji, l_name = CardLevelService.title(lv)
     rank_val = CardLevelService.rank_value_for_card(card, rcfg)
     src_txt = f"👤 User sotgan ({esc(seller.display_name)})" if seller else "🏛 Bot Do‘koni"
