@@ -136,3 +136,28 @@ _sa_event.listen(Card, "before_update", _enforce_eternal_hidden)
 _sa_event.listen(Card, "before_insert", _stamp_actor)
 _sa_event.listen(Card, "after_insert", _mark_dirty_insert)
 _sa_event.listen(Card, "before_update", _mark_dirty_update)
+
+
+# ---- Event kartalari doim «Event» rankida ko'rinsin ----
+# Eski ma'lumotda event turidagi kartalar «Basic» bo'lib saqlangan edi. Bazani kutmasdan, karta xotiraga
+# yuklanishi bilan rank «Event» ga to'g'rilanadi (bazaga shu zahoti yozilmaydi), shuning uchun e'lon, ro'yxat,
+# kolleksiya, bozor va botga sotishda hamma joyda to'g'ri chiqadi.
+def _fix_event_rarity_on_load(target, *_args) -> None:
+    try:
+        if getattr(target, "event_category_id", None) is not None and str(target.rarity or "").lower() != "event":
+            from sqlalchemy.orm.attributes import set_committed_value
+
+            set_committed_value(target, "rarity", "Event")
+    except Exception:  # pragma: no cover
+        pass
+
+
+def _force_event_rarity_on_write(mapper, connection, target) -> None:
+    if getattr(target, "event_category_id", None) is not None:
+        target.rarity = "Event"
+
+
+_sa_event.listen(Card, "load", _fix_event_rarity_on_load)
+_sa_event.listen(Card, "refresh", _fix_event_rarity_on_load)
+_sa_event.listen(Card, "before_insert", _force_event_rarity_on_write)
+_sa_event.listen(Card, "before_update", _force_event_rarity_on_write)
