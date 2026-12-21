@@ -2,6 +2,7 @@
 import json
 import logging
 import os
+import re
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Optional
@@ -12,11 +13,16 @@ from aiohttp import web
 from sqlalchemy import case, func, select
 
 from database.session import get_session
+from handlers.games import _user_game_lock
 from models.card import Card
 from models.user import User
 from models.user_card import UserCard
+from services.auction_wishlist_service import AuctionWishlistService
 from services.community_service import CommunityService
 from services.daily_service import DailyService
+from services.extra_games_service import ExtraGamesService
+from services.gameplay_service import GameplayService
+from services.hub_service import HubService
 from services.market_service import MarketService
 from services.ranking_service import RankingService
 from services.settings_service import SettingsService
@@ -33,6 +39,7 @@ TOKEN = web.AppKey("token", str)
 
 def _card(card: Card, token: str, **extra) -> dict:
     return {
+        "id": card.id,
         "name": card.character_name,
         "anime": card.anime_name,
         "rarity": card.rarity,
@@ -121,6 +128,79 @@ async def sell(request: web.Request) -> web.Response:
     return web.json_response({"ok": res.success, "message": res.message})
 
 
+async def cancel(request: web.Request) -> web.Response:
+    async with get_session() as session:
+        user = await _current_user(request, session)
+        res = await MarketService.cancel_listing(session, int(request.match_info["listing_id"]), user.id)
+        if res.success:
+            await session.commit()
+        else:
+            await session.rollback()
+    return web.json_response({"ok": res.success, "message": res.message})
+
+
+async def auctions(request: web.Request) -> web.Response:
+    async with get_session() as session:
+        user = await _current_user(request, session)
+        rows, _total = await AuctionWishlistService.list_active_auctions(session, page=1, page_size=PAGE)
+        token = request.app[TOKEN]
+        return web.json_response({"cards": [
+            _card(card, token, auction=a.id, price=int(a.current_price), ends=ensure_utc(a.ends_at).isoformat(),
+                  min=int(a.current_price + a.min_step if a.bid_count else a.start_price), bids=a.bid_count,
+                  level=a.card_level, leading=a.highest_bidder_id == user.id, mine=a.seller_user_id == user.id)
+            for a, card in rows]})
+
+
+async def bid(request: web.Request) -> web.Response:
+    auction_id = int(request.match_info["auction_id"])
+    try:
+        amount = int((await request.json())["amount"])
+    except (ValueError, TypeError, KeyError):
+        return web.json_response({"ok": False, "message": "Stavkani butun son bilan yozing."})
+    async with get_session() as session:
+        user = await _current_user(request, session)
+        allowed, why = await HubService.scope_allows(
+            session, request.app[BOT], user.telegram_id, "auction", auction_id)
+        if not allowed:
+            return web.json_response({"ok": False, "message": why})
+        ok, message = await AuctionWishlistService.place_bid(session, auction_id, user, amount)
+        if ok:
+            await session.commit()
+        else:
+            await session.rollback()
+    return web.json_response({"ok": ok, "message": message})
+
+
+async def chest(request: web.Request) -> web.Response:
+    """GET holatni qaytaradi, POST bitta sandiq ochadi (botdagi limit va narx bilan)."""
+    async with get_session() as session:
+        user = await _current_user(request, session)
+        uid, message, ok = user.id, "", True
+        if request.method == "POST":
+            async with _user_game_lock(uid):  # bot bilan bitta qulf: limitdan oshib bo'lmaydi
+                ok, message, _payout, _net = await ExtraGamesService.play_chest(session, uid, 1)
+                if ok:
+                    await session.commit()
+                else:
+                    await session.rollback()
+        enabled, used, limit = await ExtraGamesService.status(session, uid, "chest")
+        cfg = await GameplayService.get_game_config(session)
+        return web.json_response({
+            "ok": ok, "message": re.sub(r"<[^>]+>", "", message), "enabled": enabled,
+            "left": max(0, limit - used), "cost": max(1, int(cfg.get("chest_cost", 100)))})
+
+
+async def wish(request: web.Request) -> web.Response:
+    async with get_session() as session:
+        user = await _current_user(request, session)
+        card = await session.get(Card, int(request.match_info["card_id"]))
+        if card is None or card.is_deleted:
+            raise web.HTTPNotFound(text="Karta topilmadi.")
+        _added, message = await AuctionWishlistService.toggle_wishlist(session, user.id, card.id)
+        await session.commit()
+    return web.json_response({"message": message})
+
+
 async def top(request: web.Request) -> web.Response:
     async with get_session() as session:
         user = await _current_user(request, session)
@@ -160,7 +240,9 @@ async def me(request: web.Request) -> web.Response:
         vip = bool(user.vip_until and ensure_utc(user.vip_until) > datetime.now(timezone.utc))
         return web.json_response({
             "user": {"name": user.first_name, "coins": user.coins, "level": user.level,
-                     "streak": user.daily_streak, "cards": user.total_cards, "vip": vip},
+                     "streak": user.daily_streak, "cards": user.total_cards, "vip": vip,
+                     "xp": int(user.xp or 0), "unique": user.unique_cards, "username": user.username or "",
+                     "locked": int(user.locked_coins or 0)},
             "cards": [_card(c, request.app[TOKEN], count=n, level=lv, uc=uc) for c, n, lv, uc in rows[:PAGE]],
             "more": len(rows) > PAGE,
         })
@@ -214,7 +296,8 @@ async def start_webapp(bot: Bot, token: str) -> Optional[web.AppRunner]:
     app[BOT], app[TOKEN] = bot, token
     app.add_routes([web.get("/", index), web.get("/health", health), web.get("/api/me", me),
                     web.post("/api/daily", daily),
-                    web.get("/api/market", market), web.get("/api/top", top),
+                    web.get("/api/market", market), web.get("/api/top", top), web.post(r"/api/wish/{card_id:\d+}", wish), web.get("/api/chest", chest), web.post("/api/chest", chest), web.get("/api/auctions", auctions),
+                    web.post(r"/api/bid/{auction_id:\d+}", bid), web.post(r"/api/cancel/{listing_id:\d+}", cancel),
                     web.post(r"/api/sell/{uc_id:\d+}", sell), web.post(r"/api/buy/{listing_id:\d+}", buy),
                     web.get(r"/img/{card_id:\d+}", image)])
     runner = web.AppRunner(app)

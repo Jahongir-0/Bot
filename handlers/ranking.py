@@ -56,11 +56,9 @@ def _row(rank: int, name: str, full: str, short: str, me: bool = False) -> str:
             f"✨ <b>{name}</b> ✨{tag}\n"
             f"{full}</blockquote>"
         )
-    if rank == 2:
-        return f"🥈 <b>2.</b> <b>{name}</b>{tag}\n      {full}\n"
-    if rank == 3:
-        return f"🥉 <b>3.</b> <b>{name}</b>{tag}\n      {full}\n"
-    return f"<b>{rank}.</b> {name} — {short}{tag}"
+    if rank in (2, 3):
+        return f"<blockquote>{MEDALS[rank]} <b>{name}</b>{tag}\n{full}</blockquote>"
+    return f"▫️ <b>{rank}.</b> {name} · <b>{short}</b>{tag}"
 
 
 def _join_rows(rows: list[str]) -> str:

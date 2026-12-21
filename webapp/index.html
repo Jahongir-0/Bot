@@ -7,7 +7,7 @@
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
 <style>
 :root{--bg:#0b0a17;--panel:#17152b;--text:#f4f2ff;--dim:#9b96bd;--accent:#8b5cf6}
-body{margin:0;font:15px/1.4 system-ui,sans-serif;color:var(--text);background:radial-gradient(circle at 50% -10%,#31205c,var(--bg) 55%) fixed;padding:16px 14px calc(90px + env(safe-area-inset-bottom))}
+body{margin:0;font:15px/1.4 system-ui,sans-serif;color:var(--text);background:radial-gradient(circle at 50% -10%,#31205c,var(--bg) 55%) fixed;padding:16px 14px calc(150px + env(safe-area-inset-bottom))}
 body.vip{--accent:#f5b942}
 h1{font-size:22px;margin:0 0 12px}
 .stats{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-bottom:14px}
@@ -23,14 +23,20 @@ input{box-sizing:border-box;width:100%;padding:12px 14px;border:0;border-radius:
 .card::after{content:"";position:absolute;inset:0;background:linear-gradient(115deg,transparent 40%,#fff4 50%,transparent 60%) 200% 0/250% 100%;animation:shine 3.5s infinite;pointer-events:none}
 button{border:0;border-radius:16px;padding:15px;font:700 16px system-ui,sans-serif;color:#fff;background:var(--accent);cursor:pointer}
 button:disabled{opacity:.5}
-#daily{position:fixed;left:14px;right:14px;bottom:calc(14px + env(safe-area-inset-bottom));z-index:2;box-shadow:0 8px 30px -8px var(--accent)}
+#daily{position:fixed;left:14px;right:14px;bottom:calc(82px + env(safe-area-inset-bottom));z-index:2;box-shadow:0 8px 30px -8px var(--accent)}
 #more{width:100%;margin-top:14px}
 #modal{position:fixed;inset:0;z-index:3;background:#05040cee;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;padding:24px;text-align:center;color:#fff}
 #modal .card{width:min(72vw,300px);animation:flip .9s cubic-bezier(.2,.8,.2,1) both}
 [hidden]{display:none!important}
-nav{display:flex;gap:8px;margin-bottom:12px}
-nav button{flex:1;padding:11px;background:var(--panel);color:var(--dim)}
-nav button.on{background:var(--accent);color:#fff}
+nav{position:fixed;inset:auto 0 0;z-index:2;display:flex;padding:8px 8px calc(8px + env(safe-area-inset-bottom));background:#141226f2;backdrop-filter:blur(14px);border-top:1px solid #ffffff14}
+nav button{flex:1;padding:6px 0;background:none;color:var(--dim);font-size:11px;transition:color .2s}
+nav b{display:block;font-size:21px;transition:transform .25s}
+nav button.on{color:var(--accent)}
+nav button.on b{transform:translateY(-3px) scale(1.18)}
+.profile{grid-column:1/-1;display:flex;flex-direction:column;align-items:center;gap:12px;animation:in .4s both}
+.ring{width:128px;height:128px;border-radius:50%;display:grid;place-items:center;background:conic-gradient(var(--accent) var(--p),var(--panel) 0);box-shadow:0 0 36px -10px var(--accent)}
+.ring b{width:108px;height:108px;border-radius:50%;background:var(--bg);display:grid;place-items:center;font-size:42px}
+.profile .row{width:100%;box-sizing:border-box}
 .price{position:absolute;top:8px;right:8px;padding:4px 9px!important;inset:8px 8px auto auto!important;border-radius:10px;background:#000b!important}
 .spark{position:fixed;left:50%;top:45%;z-index:4;font-size:22px;pointer-events:none;animation:burst 1.1s ease-out forwards}
 @keyframes burst{to{transform:translate(var(--x),var(--y)) scale(.3) rotate(200deg);opacity:0}}
@@ -38,6 +44,18 @@ nav button.on{background:var(--accent);color:#fff}
 .row.me{border-color:var(--accent)}
 .row span{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 a.link{color:#fff;background:var(--panel);padding:13px 20px;border-radius:14px;text-decoration:none}
+#chips{display:flex;gap:8px;overflow-x:auto;margin-bottom:12px}
+#chips button{flex:none;padding:7px 13px;font-size:12px;background:var(--panel);border:1px solid transparent}
+#chips button.on{border-color:var(--accent)}
+.chest{font-size:96px;animation:bob 2s ease-in-out infinite}
+.chest.shake{animation:shake .25s linear infinite}
+@keyframes bob{50%{transform:translateY(-10px)}}
+@keyframes shake{25%{transform:rotate(-12deg)}75%{transform:rotate(12deg)}}
+.skeleton{aspect-ratio:3/4;border-radius:18px;background:linear-gradient(100deg,var(--panel) 40%,#2a2648 50%,var(--panel) 60%) 0 0/250% 100%;animation:load 1.2s linear infinite}
+@keyframes load{to{background-position:-150% 0}}
+.card::before{content:attr(data-initial);position:absolute;inset:0;display:grid;place-items:center;font-size:64px;font-weight:800;color:var(--r);opacity:.55}
+.card img{position:relative;z-index:1}
+.card span,.card::after{z-index:2}
 .empty{color:var(--dim);grid-column:1/-1;text-align:center;padding:30px}
 @keyframes in{from{opacity:0;transform:translateY(14px)}}
 @keyframes flip{from{opacity:0;transform:perspective(900px) rotateY(180deg) scale(.4)}}
@@ -48,18 +66,19 @@ a.link{color:#fff;background:var(--panel);padding:13px 20px;border-radius:14px;t
 <body>
 <h1 id="hello">AniCollect</h1>
 <div class="stats" id="stats"></div>
-<nav><button data-tab="mine" class="on">🃏 Kartalarim</button><button data-tab="shop">🛒 Bozor</button><button data-tab="top">🏆 Reyting</button></nav>
 <input id="search" placeholder="🔍 Karta yoki anime nomi">
+<div id="chips"></div>
 <div class="grid" id="grid"></div>
 <button id="more" hidden>Yana ko‘rsatish</button>
 <button id="daily">🎁 Kunlik sovg‘ani olish</button>
+<nav><button data-tab="mine" class="on"><b>🃏</b>Kartalar</button><button data-tab="shop"><b>🛒</b>Bozor</button><button data-tab="auc"><b>🔨</b>Auksion</button><button data-tab="top"><b>🏆</b>Reyting</button><button data-tab="me"><b>👤</b>Profil</button></nav>
 <div id="modal" hidden></div>
 <script>
 const tg = window.Telegram?.WebApp;
 tg?.ready(); tg?.expand();
 const $ = id => document.getElementById(id);
 const colors = {basic:"#7c8199", elita:"#38a3ff", epic:"#b05cff", legend:"#ffb02e", mythic:"#ff4d6d", divine:"#4de8ff", eternal:"#ffffff", event:"#2ee6a8"};
-let offset = 0, tab = "mine", page = 1, seq = 0;
+let rank = "", offset = 0, tab = "mine", page = 1, seq = 0;
 
 function el(tag, cls, text) {
   const e = document.createElement(tag);
@@ -72,6 +91,8 @@ function cardEl(c) {
   const box = el("div", "card");
   box.style.setProperty("--r", colors[String(c.rarity).toLowerCase()] || "#8b5cf6");
   box.dataset.q = `${c.name} ${c.anime}`.toLowerCase();
+  box.dataset.r = String(c.rarity).toLowerCase();
+  box.dataset.initial = c.name.charAt(0).toUpperCase();
   const img = el("img");
   img.src = c.img; img.alt = c.name; img.loading = "lazy";
   img.onerror = () => img.remove();
@@ -79,7 +100,7 @@ function cardEl(c) {
   label.append(el("small", "", `${c.rarity} · ${c.anime}`));
   box.append(img, label);
   if (c.price !== undefined) box.append(el("span", "price", `🪙 ${c.price.toLocaleString("uz")}`));
-  box.onclick = () => c.listing ? confirmBuy(c) : openCard(c);
+  box.onclick = () => c.auction ? openAuction(c) : c.listing ? confirmBuy(c) : openCard(c);
   return box;
 }
 
@@ -90,6 +111,18 @@ function show(nodes, title) {
   $("modal").replaceChildren(el("h1", "", title), ...nodes, close);
   $("modal").hidden = false;
   tg?.HapticFeedback?.impactOccurred("medium");
+}
+
+function skeletons() {
+  $("grid").replaceChildren(...Array.from({length: 6}, () => el("div", "skeleton")));
+}
+
+function failed(message) {
+  const box = el("div", "empty", message), again = el("button", "", "🔄 Qayta urinish");
+  again.style.cssText = "display:block;margin:14px auto";
+  again.onclick = () => openTab(tab);
+  box.append(again);
+  $("grid").replaceChildren(box);
 }
 
 async function api(path, method = "GET", body) {
@@ -105,9 +138,35 @@ async function api(path, method = "GET", body) {
   return res.json();
 }
 
+function wishButton(c) {
+  const b = el("button", "", "💖 Istaklar");
+  b.onclick = async () => {
+    b.disabled = true;
+    try {
+      const r = await api(`/api/wish/${c.id}`, "POST");
+      b.textContent = r.message;
+      tg?.HapticFeedback?.impactOccurred("light");
+    } catch (e) { b.textContent = e.message; }
+    b.disabled = false;  // qayta bosilsa ro‘yxatdan olinadi
+  };
+  return b;
+}
+
 function confirmBuy(c) {
   show([cardEl(c)], c.mine ? "Bu sizning e’loningiz" : `${c.price.toLocaleString("uz")} tanga`);
-  if (c.mine) return;
+  if (c.mine) {
+    const back = el("button", "", "↩️ Sotuvdan olish");
+    back.onclick = async () => {
+      back.disabled = true;
+      try {
+        const r = await api(`/api/cancel/${c.listing}`, "POST");
+        show([], r.message);
+        if (r.ok) await loadShop(true);
+      } catch (e) { show([], e.message); }
+    };
+    $("modal").lastChild.before(back);
+    return;
+  }
   const buy = el("button", "", "Sotib olish");
   buy.onclick = async () => {
     buy.disabled = true;
@@ -118,6 +177,7 @@ function confirmBuy(c) {
     } catch (e) { show([], e.message); }
   };
   $("modal").insertBefore(buy, $("modal").lastChild);
+  $("modal").lastChild.before(wishButton(c));
 }
 
 function burst() {
@@ -175,15 +235,101 @@ async function loadTop() {
     }));
     if (!top.length) $("grid").append(el("div", "empty", "Reyting hozircha bo‘sh."));
   } catch (e) {
-    if (id === seq) $("grid").replaceChildren(el("div", "empty", e.message));
+    if (id === seq) failed(e.message);
+  }
+}
+
+function timeLeft(iso) {
+  const m = Math.max(0, Math.floor((new Date(iso) - Date.now()) / 60000));
+  return m >= 1440 ? `${Math.floor(m / 1440)} kun ${Math.floor(m % 1440 / 60)} soat` : `${Math.floor(m / 60)} soat ${m % 60} daqiqa`;
+}
+
+function openAuction(c) {
+  const f = n => n.toLocaleString("uz");
+  show([cardEl(c)], `${f(c.price)} tanga`);
+  const info = el("div", "", `⏳ ${timeLeft(c.ends)} · ${c.bids} ta stavka`);
+  if (c.mine || c.leading) {
+    info.textContent += c.mine ? " · Sizning auksioningiz" : " · Siz yetakchisiz 👑";
+    return $("modal").lastChild.before(info);
+  }
+  $("modal").lastChild.before(wishButton(c));
+  const input = el("input"), send = el("button", "", "🔨 Stavka berish");
+  input.type = "number"; input.inputMode = "numeric"; input.value = c.min; input.style.maxWidth = "260px";
+  send.onclick = async () => {
+    send.disabled = true;
+    try {
+      const r = await api(`/api/bid/${c.auction}`, "POST", {amount: Number(input.value)});
+      show([], r.message);
+      if (r.ok) { tg?.HapticFeedback?.notificationOccurred("success"); await loadAuc(); }
+    } catch (e) { show([], e.message); }
+  };
+  $("modal").lastChild.before(info, input, send);
+}
+
+async function loadAuc() {
+  const id = ++seq;
+  try {
+    const {cards} = await api("/api/auctions");
+    if (id !== seq || tab !== "auc") return;
+    $("grid").replaceChildren(...cards.map(cardEl));
+    if (!cards.length) $("grid").append(el("div", "empty", "Hozir faol auksion yo‘q."));
+  } catch (e) {
+    if (id === seq) failed(e.message);
+  }
+}
+
+async function openChest() {
+  try {
+    const s = await api("/api/chest");
+    if (!s.enabled) return show([], "Sandiq hozircha o‘chirilgan");
+    const box = el("div", "chest", "📦");
+    show([box], `${s.cost.toLocaleString("uz")} tanga · ${s.left} ta urinish`);
+    if (!s.left) return;
+    const go = el("button", "", "Ochish");
+    go.onclick = async () => {
+      go.disabled = true; box.classList.add("shake");
+      try {
+        const [r] = await Promise.all([api("/api/chest", "POST"), new Promise(done => setTimeout(done, 1200))]);
+        const text = el("div", "", r.message);
+        text.style.whiteSpace = "pre-line";
+        show([el("div", "chest", r.ok ? "🎁" : "📦"), text], "");
+        if (r.ok) { tg?.HapticFeedback?.notificationOccurred("success"); burst(); await loadMe(); }
+      } catch (e) { show([], e.message); }
+    };
+    $("modal").lastChild.before(go);
+  } catch (e) { show([], e.message); }
+}
+
+async function loadMe() {
+  const id = ++seq;
+  try {
+    const {user: u} = await api("/api/me");
+    if (id !== seq || tab !== "me") return;
+    const box = el("div", "profile"), ring = el("div", "ring");
+    ring.style.setProperty("--p", `${(u.xp % 250) / 2.5}%`);
+    ring.append(el("b", "", u.vip ? "👑" : "🧑‍🎤"));
+    box.append(ring, el("h1", "", u.name), el("div", "", `${u.username ? "@" + u.username + " · " : ""}${u.level}-daraja · ${u.xp % 250}/250 XP`));
+    for (const [k, v] of [["🪙 Tanga", u.coins], ["🔒 Band tanga", u.locked], ["🃏 Jami karta", u.cards], ["✨ Noyob karta", u.unique], ["🔥 Kunlik seriya", u.streak]]) {
+      const row = el("div", "row");
+      row.append(el("span", "", k), el("b", "", v.toLocaleString("uz")));
+      box.append(row);
+    }
+    const open = el("button", "", "📦 Sirli sandiq");
+    open.onclick = openChest;
+    box.append(open);
+    $("grid").replaceChildren(box);
+  } catch (e) {
+    if (id === seq) failed(e.message);
   }
 }
 
 function openTab(name) {
   tab = name; seq++;
-  $("search").value = ""; $("search").hidden = name === "top";
-  $("more").hidden = true; $("grid").replaceChildren();
-  ({mine: () => load(true), shop: () => loadShop(true), top: loadTop})[name]();
+  $("search").value = ""; $("search").hidden = name !== "mine" && name !== "shop";
+  $("stats").hidden = name === "me";
+  $("chips").hidden = name !== "mine";
+  $("more").hidden = true; skeletons();
+  ({mine: () => load(true), shop: () => loadShop(true), top: loadTop, me: loadMe, auc: loadAuc})[name]();
 }
 
 async function loadShop(reset) {
@@ -193,19 +339,19 @@ async function loadShop(reset) {
   try {
     const data = await api(`/api/market?page=${page}&q=${encodeURIComponent($("search").value.trim())}`);
     if (id !== seq || tab !== "shop") return;
-    if (tab !== "mine") return;
     if (reset) $("grid").replaceChildren();
     $("grid").append(...data.cards.map(cardEl));
     if (!$("grid").children.length) $("grid").append(el("div", "empty", "Bozorda hozircha karta yo‘q."));
     page++;
     $("more").hidden = !data.more;
   } catch (e) {
-    if (id === seq) $("grid").replaceChildren(el("div", "empty", e.message));
+    if (id === seq) failed(e.message);
   }
 }
 
 async function load(reset) {
   if (reset) offset = 0;
+  const id = tab === "mine" ? ++seq : seq;
   $("more").disabled = true;
   try {
     const data = await api(`/api/me?offset=${offset}`);
@@ -215,6 +361,7 @@ async function load(reset) {
     $("stats").replaceChildren(...[["Tanga", u.coins], ["Daraja", u.level], ["Seriya", u.streak], ["Karta", u.cards]].map(([k, v]) => {
       const d = el("div", "", k); d.prepend(el("b", "", v.toLocaleString("uz"))); return d;
     }));
+    if (tab !== "mine" || id !== seq) return;
     if (reset) $("grid").replaceChildren();
     $("grid").append(...data.cards.map(cardEl));
     if (!$("grid").children.length) $("grid").append(el("div", "empty", "Hali karta yo‘q. Kunlik sovg‘ani oling!"));
@@ -222,22 +369,36 @@ async function load(reset) {
     $("more").hidden = !data.more;
     filter();
   } catch (e) {
-    $("grid").replaceChildren(el("div", "empty", e.message));
+    if (id === seq) failed(e.message);
   }
   $("more").disabled = false;
 }
 
 function filter() {
   const q = $("search").value.trim().toLowerCase();
-  for (const c of $("grid").querySelectorAll(".card")) c.hidden = !c.dataset.q.includes(q);
+  for (const c of $("grid").querySelectorAll(".card")) c.hidden = !c.dataset.q.includes(q) || (rank !== "" && c.dataset.r !== rank);
 }
 
 let timer;
+for (const name of ["", ...Object.keys(colors)]) {
+  const chip = el("button", name ? "" : "on", name ? name[0].toUpperCase() + name.slice(1) : "Barchasi");
+  if (name) chip.style.color = colors[name];
+  chip.onclick = () => {
+    rank = name;
+    $("chips").querySelector(".on").classList.remove("on"); chip.classList.add("on");
+    filter();
+  };
+  $("chips").append(chip);
+}
 $("search").oninput = () => {
   clearTimeout(timer);
   if (tab === "mine") filter(); else timer = setTimeout(() => loadShop(true), 350);
 };
-$("more").onclick = () => tab === "mine" ? load(false) : loadShop(false);
+$("more").onclick = async () => {
+  $("more").disabled = true;  // ikki marta bosilsa kartalar takrorlanmasin
+  await (tab === "mine" ? load(false) : loadShop(false));
+  $("more").disabled = false;
+};
 for (const b of document.querySelectorAll("nav button")) b.onclick = () => {
   document.querySelector("nav .on").classList.remove("on"); b.classList.add("on");
   openTab(b.dataset.tab);
@@ -247,12 +408,13 @@ $("daily").onclick = async () => {
   try {
     const r = await api("/api/daily", "POST");
     show(r.cards.map(cardEl), r.ok ? `+${r.coins} tanga` : r.message);
-    if (r.ok) await load(true);
+    if (r.ok) { await load(true); if (tab === "me") await loadMe(); }
   } catch (e) {
     show([], e.message);
   }
   $("daily").disabled = false;
 };
+skeletons();
 load(true);
 </script>
 </body>
