@@ -101,6 +101,10 @@ async def index(_: web.Request) -> web.FileResponse:
     return web.FileResponse(INDEX)
 
 
+async def health(_: web.Request) -> web.Response:
+    return web.json_response({"ok": True})
+
+
 async def me(request: web.Request) -> web.Response:
     try:
         offset = max(0, int(request.query.get("offset", 0)))
@@ -165,19 +169,28 @@ async def image(request: web.Request) -> web.StreamResponse:
 
 async def start_webapp(bot: Bot, token: str) -> Optional[web.AppRunner]:
     """WEBAPP_URL berilgan bo'lsa serverni yoqadi. Xato botni to'xtatmaydi."""
-    url = os.getenv("WEBAPP_URL", "").strip()
+    url = os.getenv("WEBAPP_URL", "").strip().rstrip("/")
     if not url.startswith("https://"):
         return None
     app = web.Application()
     app[BOT], app[TOKEN] = bot, token
-    app.add_routes([web.get("/", index), web.get("/api/me", me), web.post("/api/daily", daily),
+    app.add_routes([web.get("/", index), web.get("/health", health), web.get("/api/me", me),
+                    web.post("/api/daily", daily),
                     web.get("/api/market", market), web.post(r"/api/buy/{listing_id:\d+}", buy),
                     web.get(r"/img/{card_id:\d+}", image)])
     runner = web.AppRunner(app)
     try:
         await runner.setup()
-        await web.TCPSite(runner, "0.0.0.0", int(os.getenv("PORT", "8080"))).start()
-        await bot.set_chat_menu_button(menu_button=MenuButtonWebApp(text="AniCollect", web_app=WebAppInfo(url=url)))
+        port = int(os.getenv("PORT", "8080"))
+        await web.TCPSite(runner, "0.0.0.0", port).start()
+        logger.info("Web ilova 0.0.0.0:%s portida ishga tushdi", port)
+        try:
+            await bot.set_chat_menu_button(
+                menu_button=MenuButtonWebApp(text="AniCollect", web_app=WebAppInfo(url=url))
+            )
+            logger.info("Telegram Mini App menyusi ulandi: %s", url)
+        except Exception:
+            logger.exception("Telegram Mini App menyusi ulanmagan; web server ishlashda qoladi")
     except Exception:
         logger.exception("Web ilova ishga tushmadi")
         await runner.cleanup()
