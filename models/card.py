@@ -115,12 +115,48 @@ def _mark_dirty_insert(mapper, connection, target) -> None:
         pass
 
 
+_EDIT_FIELDS = ("character_name", "anime_name", "image", "rarity", "base_value", "drop_limit", "media_type")
+MAX_EDITORS = 8
+
+
+def _stamp_editor(target, attrs) -> None:
+    """Kartani qaysi admin tahrirlaganini metadata_json['editors'] ga yozadi (kanal postida ko'rinadi)."""
+    from utils.actor import get_current_admin
+
+    admin_id = get_current_admin()
+    if not admin_id:
+        return
+    changed = any(attrs[f].history.has_changes() for f in _EDIT_FIELDS)
+    md = target.metadata_json if isinstance(target.metadata_json, dict) else {}
+    if not changed and attrs["metadata_json"].history.has_changes():
+        old = attrs["metadata_json"].history.deleted
+        old_md = old[0] if old and isinstance(old[0], dict) else {}
+        changed = str(old_md.get("description") or "") != str(md.get("description") or "")
+    if not changed:
+        return
+    # karta hozirgina shu admin tomonidan yaratilgan bo'lsa (qo'shish jarayonidagi to'ldirishlar) — tahrir hisoblanmaydi
+    if admin_id == target.added_by and target.created_at is not None:
+        from models.base import ensure_utc, utcnow
+
+        if (utcnow() - ensure_utc(target.created_at)).total_seconds() < 120:
+            return
+    editors = [int(x) for x in (md.get("editors") or []) if str(x).lstrip("-").isdigit()]
+    if admin_id in editors:
+        editors.remove(admin_id)
+    editors.append(admin_id)                    # oxirgi tahrirlagan oxirida
+    target.metadata_json = {**md, "editors": editors[-MAX_EDITORS:]}
+
+
 def _mark_dirty_update(mapper, connection, target) -> None:
     """Faqat kanal postiga ta'sir qiluvchi maydonlar o'zgarganda (har dropda emas)."""
     try:
         from sqlalchemy import inspect as _inspect
 
         attrs = _inspect(target).attrs
+        try:
+            _stamp_editor(target, attrs)
+        except Exception:  # pragma: no cover
+            pass
         if any(attrs[f].history.has_changes() for f in _SYNC_FIELDS):
             from services.card_channel_service import mark_dirty
 
@@ -161,3 +197,23 @@ _sa_event.listen(Card, "load", _fix_event_rarity_on_load)
 _sa_event.listen(Card, "refresh", _fix_event_rarity_on_load)
 _sa_event.listen(Card, "before_insert", _force_event_rarity_on_write)
 _sa_event.listen(Card, "before_update", _force_event_rarity_on_write)
+
+
+# ---- Egalar o'zgarsa kanal posti ham yangilansin (ORM orqali o'zgargan holatlar; Core UPDATE'larni fon ishchisi ushlaydi) ----
+def _owner_changed(mapper, connection, target) -> None:
+    try:
+        from services.card_channel_service import mark_dirty
+
+        mark_dirty(int(target.card_id))
+    except Exception:  # pragma: no cover
+        pass
+
+
+def _register_owner_listeners() -> None:
+    from models.user_card import UserCard
+
+    for ev in ("after_insert", "after_delete", "after_update"):
+        _sa_event.listen(UserCard, ev, _owner_changed)
+
+
+_register_owner_listeners()

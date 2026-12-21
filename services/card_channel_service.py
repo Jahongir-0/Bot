@@ -14,12 +14,13 @@ import time
 from typing import Any, Dict, List, Optional, Set
 
 from aiogram.exceptions import TelegramBadRequest, TelegramForbiddenError, TelegramRetryAfter
-from sqlalchemy import select
+from sqlalchemy import BigInteger, cast, func, select
 
 from database.session import get_session
 from models.card import Card
 from models.card_channel import CardChannelPost
 from models.user import User
+from models.user_card import UserCard
 from services.settings_service import SettingsService
 from utils.constants import get_rarity_meta
 from utils.formatting import esc, fmt_coins
@@ -33,6 +34,10 @@ _LAST_SEND: Dict[int, float] = {}
 _BACKFILL_TASKS: Dict[int, "asyncio.Task"] = {}
 _BACKFILL_STOP: Set[int] = set()
 _PROGRESS: Dict[int, Dict[str, int]] = {}
+_OWNER_SIG: Dict[int, tuple] = {}     # karta_id -> (egalar soni, yig'indi, kvadrat yig'indi): egalar o'zgarganini bilish uchun
+_BOT_USERNAME: Optional[str] = None
+MARKUP_VER = "|btn1"                  # tugmalar tuzilishi o'zgarsa, eski postlar bir marta qayta tahrirlanadi
+RECONCILE_EVERY = 45.0                # soniya: egalar ro'yxati o'zgarganini tekshirish
 
 
 def mark_dirty(card_id: int) -> None:
@@ -47,8 +52,31 @@ def _h(value: str) -> str:
     return hashlib.md5((value or "").encode("utf-8")).hexdigest()
 
 
-def build_caption(card: Card, adder_name: Optional[str] = None, adder_title: Optional[str] = None) -> str:
-    """Chiroyli post matni (Telegram caption chegarasi 1024 belgi)."""
+def _fit_names(names: List[str], budget: int) -> str:
+    """Ismlarni vergul bilan, `budget` belgiga sig'adigancha qo'shadi; sig'masa «+N» yoziladi."""
+    if not names:
+        return ""
+    out: List[str] = []
+    used = 0
+    for i, nm in enumerate(names):
+        part = esc(nm)
+        add = len(part) + (2 if out else 0)
+        rest = len(names) - i - 1
+        tail = len(f" +{rest}") if rest else 0
+        if used + add + tail > budget and out:
+            return ", ".join(out) + f" +{len(names) - i}"
+        out.append(part)
+        used += add
+    return ", ".join(out)
+
+
+def build_caption(card: Card, adder_name: Optional[str] = None, adder_title: Optional[str] = None,
+                  owners: Optional[List[str]] = None, editors: Optional[List[str]] = None) -> str:
+    """Chiroyli post matni (Telegram caption chegarasi 1024 belgi).
+
+    owners  — kartaning hozirgi egalari (hammasi; juda ko'p bo'lsa sig'adigani + «+N»).
+    editors — kartani tahrirlagan adminlar.
+    """
     md = card.metadata_json if isinstance(card.metadata_json, dict) else {}
     meta = get_rarity_meta(card.rarity)
     mtype = getattr(card, "media_type", "Anime") or "Anime"
@@ -58,7 +86,7 @@ def build_caption(card: Card, adder_name: Optional[str] = None, adder_title: Opt
     else:
         rank_line = f"{meta.emoji} <b>{esc(meta.name)}</b>"
         drops = f"🔁 Tashlanish: <b>{int(card.drop_limit or 0)}</b> nusxa" if int(card.drop_limit or 0) else "🔒 Guruhlarga tushmaydi"
-    lines = [
+    head = [
         "✦━━━━━━━━━━━━━━━━━✦",
         f"🎴 <b>{esc(card.character_name)}</b>",
         f"📺 {esc(mtype)}: <b>{esc(card.anime_name)}</b>",
@@ -68,14 +96,92 @@ def build_caption(card: Card, adder_name: Optional[str] = None, adder_title: Opt
         drops,
         f"🆔 <code>{esc(card.card_code)}</code>",
     ]
-    desc = str(md.get("description") or "").strip()
-    if desc:
-        lines += ["", f"<i>{esc(desc[:220])}{'…' if len(desc) > 220 else ''}</i>"]
+    tail: List[str] = []
     if adder_name:
-        tail = f" · {esc(adder_title)}" if adder_title else ""
-        lines += ["", f"➕ Qo‘shgan: <b>{esc(adder_name)}</b>{tail}"]
-    lines.append("✦━━━━━━━━━━━━━━━━━✦")
-    return "\n".join(lines)[:1020]
+        t = f" · {esc(adder_title)}" if adder_title else ""
+        tail.append(f"➕ Qo‘shgan: <b>{esc(adder_name)}</b>{t}")
+    tail.append("✦━━━━━━━━━━━━━━━━━✦")
+
+    owners = [str(x) for x in (owners or []) if x]
+    editors = [str(x) for x in (editors or []) if x]
+    desc = str(md.get("description") or "").strip()
+
+    def _assemble(desc_len: int, owners_budget: int, editors_budget: int) -> str:
+        lines = list(head)
+        if desc_len > 0 and desc:
+            lines += ["", f"<i>{esc(desc[:desc_len])}{'…' if len(desc) > desc_len else ''}</i>"]
+        lines.append("")
+        lines += tail[:-1]
+        if editors:
+            lines.append(f"✏️ Tahrirlagan: <b>{_fit_names(editors, editors_budget)}</b>")
+        if owners:
+            lines.append(f"👥 Egalari ({len(owners)}): <b>{_fit_names(owners, owners_budget)}</b>")
+        else:
+            lines.append("👥 Egalari: <i>hali hech kimda yo‘q</i>")
+        lines.append(tail[-1])
+        return "\n".join(lines)
+
+    # avval tavsif to'liq, egalar uchun iloji boricha ko'p joy; sig'masa tavsifni qisqartiramiz
+    for desc_len in (220, 120, 60, 0):
+        cap = _assemble(desc_len, 400, 120)
+        if len(cap) <= 1020:
+            return cap
+        base = len(_assemble(desc_len, 0, 0))
+        room = 1020 - base
+        if room >= 60:
+            ed_b = min(120, max(0, room // 4))
+            return _assemble(desc_len, room - ed_b - 30, ed_b)
+    return _assemble(0, 60, 40)[:1020]
+
+
+async def _owner_names(session, card_id: int) -> List[str]:
+    rows = (await session.execute(
+        select(User.username, User.first_name, User.telegram_id)
+        .join(UserCard, UserCard.user_id == User.id)
+        .where(UserCard.card_id == card_id)
+        .order_by(UserCard.id.asc())
+    )).all()
+    names: List[str] = []
+    for username, first_name, tg_id in rows:
+        names.append(f"@{username}" if username else (first_name or str(tg_id)))
+    return names
+
+
+async def _editor_names(session, card: Card) -> List[str]:
+    md = card.metadata_json if isinstance(card.metadata_json, dict) else {}
+    ids = [int(x) for x in (md.get("editors") or []) if str(x).lstrip("-").isdigit()]
+    if not ids:
+        return []
+    found = {
+        tg: (f"@{un}" if un else (fn or str(tg)))
+        for tg, un, fn in (await session.execute(
+            select(User.telegram_id, User.username, User.first_name).where(User.telegram_id.in_(ids))
+        )).all()
+    }
+    return [found.get(i, str(i)) for i in ids]
+
+
+async def _bot_username(bot) -> str:
+    global _BOT_USERNAME
+    if not _BOT_USERNAME:
+        _BOT_USERNAME = (await bot.get_me()).username or ""
+    return _BOT_USERNAME
+
+
+async def _markup(bot, card_id: int):
+    """Post tagidagi tugmalar: botdagi karta boshqaruviga (faqat adminlar ishlata oladi) o'tadi."""
+    from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
+
+    try:
+        uname = await _bot_username(bot)
+    except Exception:  # pragma: no cover
+        return None
+    if not uname:
+        return None
+    return InlineKeyboardMarkup(inline_keyboard=[[
+        InlineKeyboardButton(text="✏️ Tahrirlash", url=f"https://t.me/{uname}?start=ac_{card_id}"),
+        InlineKeyboardButton(text="🗑 O‘chirish", url=f"https://t.me/{uname}?start=acd_{card_id}"),
+    ]])
 
 
 async def _adder_info(session, card: Card) -> tuple[Optional[str], Optional[str]]:
@@ -132,17 +238,17 @@ async def _call(coro_factory, chat_id: int):
     return await coro_factory()
 
 
-async def _post(bot, chat_id: int, card: Card, caption: str):
+async def _post(bot, chat_id: int, card: Card, caption: str, markup=None):
     from utils.tg_helpers import card_image_ref
 
     ref = card_image_ref(card)
     if ref:
         try:
-            msg = await _call(lambda: bot.send_photo(chat_id, ref, caption=caption), chat_id)
+            msg = await _call(lambda: bot.send_photo(chat_id, ref, caption=caption, reply_markup=markup), chat_id)
             return msg, True
         except (TelegramBadRequest,) as exc:
             logger.warning("Karta %s rasmi kanalga yuborilmadi (%s) — matn bilan yuboriladi", card.id, exc)
-    msg = await _call(lambda: bot.send_message(chat_id, caption, disable_web_page_preview=True), chat_id)
+    msg = await _call(lambda: bot.send_message(chat_id, caption, disable_web_page_preview=True, reply_markup=markup), chat_id)
     return msg, False
 
 
@@ -169,8 +275,11 @@ async def sync_card(bot, card_id: int, channels: Optional[List[Dict[str, Any]]] 
             await session.commit()
             return
         adder, title = await _adder_info(session, card)
-        caption = build_caption(card, adder, title)
-        cap_h, img_h = _h(caption), _h(str(card.image or ""))
+        owners = await _owner_names(session, card_id)
+        editors = await _editor_names(session, card)
+        caption = build_caption(card, adder, title, owners, editors)
+        markup = await _markup(bot, card_id)
+        cap_h, img_h = _h(caption + MARKUP_VER), _h(str(card.image or ""))
         for ch in channels:
             chat_id = int(ch["id"])
             post = posts.get(chat_id)
@@ -178,7 +287,7 @@ async def sync_card(bot, card_id: int, channels: Optional[List[Dict[str, Any]]] 
                 if post is None:
                     if not (ch.get("auto") or force_post):
                         continue
-                    msg, is_photo = await _post(bot, chat_id, card, caption)
+                    msg, is_photo = await _post(bot, chat_id, card, caption, markup)
                     session.add(CardChannelPost(card_id=card_id, chat_id=chat_id, message_id=msg.message_id,
                                                 is_photo=is_photo, cap_hash=cap_h, img_hash=img_h))
                     await session.commit()
@@ -189,11 +298,14 @@ async def sync_card(bot, card_id: int, channels: Optional[List[Dict[str, Any]]] 
                     from aiogram.types import InputMediaPhoto
 
                     await _call(lambda: bot.edit_message_media(
-                        InputMediaPhoto(media=card_image_ref(card), caption=caption), chat_id=chat_id, message_id=post.message_id), chat_id)
+                        InputMediaPhoto(media=card_image_ref(card), caption=caption), chat_id=chat_id, message_id=post.message_id,
+                        reply_markup=markup), chat_id)
                 elif post.is_photo:
-                    await _call(lambda: bot.edit_message_caption(chat_id=chat_id, message_id=post.message_id, caption=caption), chat_id)
+                    await _call(lambda: bot.edit_message_caption(chat_id=chat_id, message_id=post.message_id, caption=caption,
+                                                                    reply_markup=markup), chat_id)
                 else:
-                    await _call(lambda: bot.edit_message_text(caption, chat_id=chat_id, message_id=post.message_id), chat_id)
+                    await _call(lambda: bot.edit_message_text(caption, chat_id=chat_id, message_id=post.message_id,
+                                                               reply_markup=markup), chat_id)
                 post.cap_hash, post.img_hash = cap_h, img_h
                 await session.commit()
             except TelegramBadRequest as exc:
@@ -214,14 +326,55 @@ async def sync_card(bot, card_id: int, channels: Optional[List[Dict[str, Any]]] 
 
 # ───────────────────────── fon ishchisi va to'liq yuborish ─────────────────────────
 
+async def reconcile_owners() -> int:
+    """Kartalar egalari o'zgargan postlarni topadi (sotuv, almashuv, auksion, drop...) va yangilashga qo'yadi.
+
+    Savdo/almashuv kodi UserCard ni to'g'ridan-to'g'ri UPDATE qiladi, shuning uchun hodisa ushlanmaydi:
+    har ~45 soniyada bitta yengil so'rov bilan «imzo» solishtiriladi. Birinchi ishga tushishda hamma post
+    tekshiriladi (kanal bilan farq bo'lsa tuzatiladi, bo'lmasa Telegramga so'rov yuborilmaydi).
+    """
+    if not await get_channels():
+        return 0
+    async with get_session() as session:
+        posted = set((await session.execute(select(CardChannelPost.card_id).distinct())).scalars().all())
+        if not posted:
+            return 0
+        rows = (await session.execute(
+            select(
+                UserCard.card_id,
+                func.count(UserCard.id),
+                func.coalesce(func.sum(UserCard.user_id), 0),
+                func.coalesce(func.sum(cast(UserCard.user_id, BigInteger) * cast(UserCard.user_id, BigInteger)), 0),
+            ).where(UserCard.card_id.in_(posted)).group_by(UserCard.card_id)
+        )).all()
+    sigs = {int(cid): (int(c), int(a), int(b)) for cid, c, a, b in rows}
+    changed = 0
+    for cid in posted:
+        sig = sigs.get(cid, (0, 0, 0))
+        if _OWNER_SIG.get(cid) != sig:
+            _OWNER_SIG[cid] = sig
+            _DIRTY.add(cid)
+            changed += 1
+    return changed
+
+
 async def run_worker(bot, stop_event: asyncio.Event) -> None:
-    """Har ~5 soniyada o'zgargan kartalarni kanalga sinxronlaydi."""
+    """Har ~5 soniyada o'zgargan kartalarni kanalga sinxronlaydi (+ egalar o'zgarishini kuzatadi)."""
+    last_recon = 0.0
     while not stop_event.is_set():
         try:
             await asyncio.wait_for(stop_event.wait(), timeout=5.0)
         except asyncio.TimeoutError:
             pass
-        if stop_event.is_set() or not _DIRTY:
+        if stop_event.is_set():
+            continue
+        if time.monotonic() - last_recon >= RECONCILE_EVERY:
+            last_recon = time.monotonic()
+            try:
+                await reconcile_owners()
+            except Exception:
+                logger.exception("Karta egalarini tekshirishda xato")
+        if not _DIRTY:
             continue
         batch = [_DIRTY.pop() for _ in range(min(len(_DIRTY), 25))]
         try:

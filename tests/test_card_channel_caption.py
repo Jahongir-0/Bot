@@ -22,3 +22,18 @@ def test_event_card_caption_and_limit():
     cap = build_caption(_card(event_category_id=1, metadata_json=md), None, None)
     assert "EVENT" in cap and "New Year" in cap and "Qo‘shgan" not in cap
     assert len(cap) <= 1024
+
+
+def test_caption_owners_and_editors():
+    cap = build_caption(_card(), "Ali", None, owners=["@a", "@b", "Vali"], editors=["@admin1", "@admin2"])
+    assert "Egalari (3)" in cap and "@a, @b, Vali" in cap
+    assert "Tahrirlagan" in cap and "@admin1, @admin2" in cap
+    assert "hali hech kimda yo‘q" in build_caption(_card(), "Ali", None, owners=[], editors=[])
+
+
+def test_caption_many_owners_fits_limit():
+    owners = [f"@foydalanuvchi_{i}" for i in range(300)]
+    cap = build_caption(_card(metadata_json={"description": "x" * 500}), "Ali", "👑 Bosh admin", owners=owners, editors=["@e1", "@e2"])
+    assert len(cap) <= 1024
+    assert "Egalari (300)" in cap and "+" in cap
+    assert cap.count("<b>") == cap.count("</b>") and cap.count("<i>") == cap.count("</i>")

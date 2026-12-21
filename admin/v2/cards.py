@@ -958,6 +958,34 @@ async def cmd_start_open_card(message: Message, m, admin_perms: set | None = Non
     await _open_card_admin(message, int(m.group(1)), admin_perms)
 
 
+@router.message(CommandStart(deep_link=True, magic=F.args.regexp(r"^acd_(\d+)$").as_("m")))
+async def cmd_start_delete_card(message: Message, m, admin_perms: set | None = None) -> None:
+    """Kanal postidagi «🗑 O‘chirish» tugmasi (t.me/bot?start=acd_ID): o'chirish usulini so'raydi."""
+    if not has_admin_perm(message.from_user, admin_perms, "cards"):
+        return
+    card_id = int(m.group(1))
+    async with get_session() as session:
+        card = await session.get(Card, card_id)
+    if card is None or card.is_deleted:
+        await message.answer("❌ Karta topilmadi yoki allaqachon o‘chirilgan.")
+        return
+    owner = message.from_user.id
+    kb = InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text="📦 Arxivlab o‘chirish (userlarda qolsin)",
+                              callback_data=AdminCb(owner_id=owner, section="cards", action="delete_exec", target_id=card_id, extra="archive").pack())],
+        [InlineKeyboardButton(text="🪙 To‘liq o‘chirish + Coin kompensatsiya",
+                              callback_data=AdminCb(owner_id=owner, section="cards", action="delete_exec", target_id=card_id, extra="refund").pack())],
+        [InlineKeyboardButton(text="❌ Bekor qilish", callback_data=AdmV2Cb(owner_id=owner, sec="cards", act="card_det", tid=card_id).pack())],
+    ])
+    cap = (f"{format_card_block(card, show_status=True)}\n\n"
+           f"🗑 <b>KARTANI O‘CHIRISH</b>\nMavjud egalardagi nusxalar bilan qanday yo‘l tutamiz?\n"
+           f"<i>O‘chirilsa, kanaldagi posti ham o‘chadi.</i>")[:1000]
+    try:
+        await send_card_message(message.bot, message.chat.id, card, cap, kb)
+    except Exception:
+        await message.answer(cap, reply_markup=kb)
+
+
 @router.callback_query(AdmV2Cb.filter((F.sec == "cards") & (F.act == "lvl_info")))
 async def cb_v2_card_lvl_info(callback: CallbackQuery, admin_perms: set | None = None) -> None:
     if await _deny_if_no_perm(callback, admin_perms, "cards"):
