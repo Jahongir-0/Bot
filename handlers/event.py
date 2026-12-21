@@ -49,6 +49,12 @@ async def cmd_event(message: Message, db_user: User) -> None:
     await _send_active_events(message.bot, message.chat.id, message.from_user.id)
 
 
+@router.callback_query(F.data == "noop")
+async def cb_noop(callback: CallbackQuery) -> None:
+    """Sahifa raqami tugmasi: faqat yuklanish belgisini yopadi."""
+    await callback.answer()
+
+
 @router.callback_query(NavCb.filter(F.target == "event"))
 async def nav_event(callback: CallbackQuery, db_user: User) -> None:
     await callback.answer()

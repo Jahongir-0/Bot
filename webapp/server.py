@@ -1,0 +1,185 @@
+"""Bot bilan bitta jarayonda ishlaydigan Mini App serveri (aiohttp aiogram bilan keladi)."""
+import logging
+import os
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Optional
+
+from aiogram import Bot
+from aiogram.types import MenuButtonWebApp, WebAppInfo
+from aiohttp import web
+from sqlalchemy import func, select
+
+from database.session import get_session
+from models.card import Card
+from models.user import User
+from models.user_card import UserCard
+from services.daily_service import DailyService
+from services.market_service import MarketService
+from services.settings_service import SettingsService
+from services.user_service import InsufficientCoinsError
+from models.base import ensure_utc
+from webapp.auth import sign, verify_init_data
+
+logger = logging.getLogger(__name__)
+INDEX = Path(__file__).with_name("index.html")
+PAGE = 30
+BOT = web.AppKey("bot", Bot)
+TOKEN = web.AppKey("token", str)
+
+
+def _card(card: Card, token: str, **extra) -> dict:
+    return {
+        "name": card.character_name,
+        "anime": card.anime_name,
+        "rarity": card.rarity,
+        "img": f"/img/{card.id}?s={sign(card.id, token)}",
+        **extra,
+    }
+
+
+async def _current_user(request: web.Request, session) -> User:
+    tg = verify_init_data(request.headers.get("X-Init-Data", ""), request.app[TOKEN])
+    if not tg:
+        raise web.HTTPUnauthorized(text="Ilovani Telegram ichidan qayta oching.")
+    user = (await session.execute(select(User).where(User.telegram_id == tg["id"]))).scalar_one_or_none()
+    if user is None:
+        raise web.HTTPNotFound(text="Avval botda /start bosing.")
+    until = ensure_utc(user.ban_until) if user.ban_until else None
+    if user.is_frozen or (user.is_banned and (until is None or until > datetime.now(timezone.utc))):
+        raise web.HTTPForbidden(text="Hisobingiz bloklangan.")
+    maint = await SettingsService.get_value(session, "maintenance", {"enabled": False})
+    if isinstance(maint, dict) and maint.get("enabled"):
+        raise web.HTTPForbidden(text="Texnik ishlar ketmoqda, keyinroq kiring.")
+    return user
+
+
+async def market(request: web.Request) -> web.Response:
+    try:
+        page = max(1, int(request.query.get("page", 1)))
+    except ValueError:
+        page = 1
+    query = request.query.get("q", "").strip()[:64] or None
+    async with get_session() as session:
+        user = await _current_user(request, session)
+        views, total = await MarketService.get_active_listings(session, page=page, page_size=PAGE, query=query)
+        token = request.app[TOKEN]
+        return web.json_response({
+            "cards": [_card(v.card, token, listing=v.listing.id, price=int(v.listing.price),
+                            mine=v.listing.seller_id == user.id) for v in views],
+            "more": page * PAGE < total,
+        })
+
+
+async def buy(request: web.Request) -> web.Response:
+    listing_id = int(request.match_info["listing_id"])
+    async with get_session() as session:
+        user = await _current_user(request, session)
+        try:
+            res = await MarketService.buy_listing(session, listing_id, user.id)
+        except InsufficientCoinsError:
+            await session.rollback()
+            return web.json_response({"ok": False, "message": "Tangangiz yetarli emas."})
+        if not res.success:
+            await session.rollback()
+            return web.json_response({"ok": False, "message": res.message})
+        seller_tg = res.seller.telegram_id if res.seller else None
+        card = _card(res.card, request.app[TOKEN])
+        payout = max(1, res.price_paid - res.fee_coins)
+        await session.commit()
+    if seller_tg:
+        try:
+            await request.app[BOT].send_message(
+                seller_tg, f"💰 Bozordagi kartangiz sotildi: {card['name']}. Sizga {payout} tanga tushdi.",
+                parse_mode=None)
+        except Exception:
+            logger.info("Sotuvchiga xabar yuborilmadi: %s", seller_tg)
+    return web.json_response({"ok": True, "message": res.message, "card": card})
+
+
+async def index(_: web.Request) -> web.FileResponse:
+    return web.FileResponse(INDEX)
+
+
+async def me(request: web.Request) -> web.Response:
+    try:
+        offset = max(0, int(request.query.get("offset", 0)))
+    except ValueError:
+        offset = 0
+    async with get_session() as session:
+        user = await _current_user(request, session)
+        rows = (
+            await session.execute(
+                select(Card, func.count(UserCard.id), func.max(UserCard.level))
+                .join(UserCard, UserCard.card_id == Card.id)
+                .where(UserCard.user_id == user.id, UserCard.card_state == "OWNED")
+                .group_by(Card.id)
+                .order_by(Card.base_value.desc(), Card.id)
+                .offset(offset)
+                .limit(PAGE + 1)
+            )
+        ).all()
+        vip = bool(user.vip_until and ensure_utc(user.vip_until) > datetime.now(timezone.utc))
+        return web.json_response({
+            "user": {"name": user.first_name, "coins": user.coins, "level": user.level,
+                     "streak": user.daily_streak, "cards": user.total_cards, "vip": vip},
+            "cards": [_card(c, request.app[TOKEN], count=n, level=lv) for c, n, lv in rows[:PAGE]],
+            "more": len(rows) > PAGE,
+        })
+
+
+async def daily(request: web.Request) -> web.Response:
+    async with get_session() as session:
+        user = await _current_user(request, session)
+        result = await DailyService.claim_daily(session, user.id)
+        if result.success:
+            await session.commit()
+        token = request.app[TOKEN]
+        return web.json_response({
+            "ok": result.success,
+            "message": result.message,
+            "coins": result.coins_awarded,
+            "cards": [_card(c, token) for c in (result.card_awarded, result.streak_card) if c],
+        })
+
+
+async def image(request: web.Request) -> web.StreamResponse:
+    card_id = int(request.match_info["card_id"])
+    if request.query.get("s") != sign(card_id, request.app[TOKEN]):
+        raise web.HTTPForbidden()
+    async with get_session() as session:
+        card = await session.get(Card, card_id)
+    if card is None:
+        raise web.HTTPNotFound()
+    source = card.image_file_id or card.image
+    if source.startswith(("https://", "http://")):
+        raise web.HTTPFound(source)
+    try:
+        data = await request.app[BOT].download(source)
+    except Exception:
+        logger.warning("Karta rasmi yuklanmadi: %s", card_id, exc_info=True)
+        raise web.HTTPNotFound()
+    return web.Response(body=data.read(), content_type="image/jpeg",
+                        headers={"Cache-Control": "private, max-age=86400"})
+
+
+async def start_webapp(bot: Bot, token: str) -> Optional[web.AppRunner]:
+    """WEBAPP_URL berilgan bo'lsa serverni yoqadi. Xato botni to'xtatmaydi."""
+    url = os.getenv("WEBAPP_URL", "").strip()
+    if not url.startswith("https://"):
+        return None
+    app = web.Application()
+    app[BOT], app[TOKEN] = bot, token
+    app.add_routes([web.get("/", index), web.get("/api/me", me), web.post("/api/daily", daily),
+                    web.get("/api/market", market), web.post(r"/api/buy/{listing_id:\d+}", buy),
+                    web.get(r"/img/{card_id:\d+}", image)])
+    runner = web.AppRunner(app)
+    try:
+        await runner.setup()
+        await web.TCPSite(runner, "0.0.0.0", int(os.getenv("PORT", "8080"))).start()
+        await bot.set_chat_menu_button(menu_button=MenuButtonWebApp(text="AniCollect", web_app=WebAppInfo(url=url)))
+    except Exception:
+        logger.exception("Web ilova ishga tushmadi")
+        await runner.cleanup()
+        return None
+    return runner

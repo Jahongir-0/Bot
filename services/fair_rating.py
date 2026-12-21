@@ -268,7 +268,8 @@ async def run_one_time_repairs(session: AsyncSession) -> None:
 async def run_event_card_repair(session: AsyncSession) -> None:
     """Bir marta: Event turidagi kartalar «Basic» bo'lib qolgan edi — endi rank = Event, qiymati saqlanadi.
     Eventga/rasmiy auksionga qo'yilgan kartalarning berilgan qiymati botga sotish narxi bo'lib qoladi."""
-    from models.v2_features import Auction, LimitedEvent
+    from models.limited_event import LimitedEvent
+    from models.v2_features import Auction
     from services.settings_service import SettingsService
 
     key = "event_card_repair_v1"
@@ -303,7 +304,8 @@ async def run_event_card_repair(session: AsyncSession) -> None:
 async def run_event_value_repair_v2(session: AsyncSession) -> None:
     """Har ishga tushganda: Event turidagi kartalar doim «Event» rankida bo'lsin (Basic bo'lib qolmasin).
     Bir marta: Stars narxli eventlar Stars tarifidagi coin qiymatiga, yakunlangan admin auksionlari yakuniy narxga keltiriladi."""
-    from models.v2_features import Auction, LimitedEvent
+    from models.limited_event import LimitedEvent
+    from models.v2_features import Auction
     from services.card_level_service import CardLevelService
     from services.settings_service import SettingsService
 

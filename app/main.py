@@ -12,6 +12,7 @@ from database.session import close_db, get_session, init_db
 from services.admin_service import AdminService
 from services.gameplay_service import GameplayService
 from utils.logging_config import setup_logging
+from webapp.server import start_webapp
 
 logger = logging.getLogger(__name__)
 
@@ -84,6 +85,7 @@ async def main() -> None:
     dp = create_dispatcher(lock_manager)
 
     await _set_bot_commands(bot)
+    web_runner = await start_webapp(bot, settings.bot_token)
 
     stop_event = asyncio.Event()
     scheduler_task = asyncio.create_task(run_scheduler_loop(bot, stop_event))
@@ -100,6 +102,8 @@ async def main() -> None:
         stop_event.set()
         await scheduler_task
         await channel_task
+        if web_runner:
+            await web_runner.cleanup()
         await lock_manager.close()
         await bot.session.close()
         await close_db()

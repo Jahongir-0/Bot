@@ -8,3 +8,5 @@ htmlcov/
 *.db
 *.sqlite
 *.sqlite3
+backups/
+*.zip
