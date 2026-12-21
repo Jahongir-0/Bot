@@ -125,6 +125,18 @@ a.link{color:#fff;background:var(--panel);padding:13px 20px;border-radius:14px;t
 @keyframes twinkle{0%,100%{opacity:0;transform:scale(.3)}50%{opacity:1;transform:scale(1.2) rotate(90deg)}}
 .off,.off::before,.off::after,.off *{animation-play-state:paused!important}
 body.hidden-app *{animation-play-state:paused!important}
+.note{margin-bottom:10px;padding:14px 16px;border-radius:18px;background:#ffffff0d;border:1px solid var(--line);text-align:left;white-space:pre-line;overflow-wrap:anywhere}
+.note b{display:block;margin-bottom:4px}.note.new{border-color:var(--accent2)}
+.flip{font-size:96px;line-height:1.2}
+.flip.spin{animation:toss .45s linear infinite}
+@keyframes toss{50%{transform:translateY(-36px) rotateY(180deg)}100%{transform:rotateY(360deg)}}
+.bets{display:flex;gap:8px;justify-content:center}
+#modal .bets button{width:auto;padding:10px 14px;background:#ffffff17;color:var(--text)}
+#modal .bets button.on{outline:2px solid var(--gold)}
+.trio{display:flex;gap:10px;justify-content:center;perspective:900px}
+#modal .trio button{width:92px;height:136px;padding:0;font:800 30px var(--disp);color:var(--gold);background:repeating-linear-gradient(45deg,#2a1f5e 0 8px,#241a52 8px 16px);border:2px solid var(--gold);box-shadow:0 0 22px -8px var(--gold);transition:transform .5s,opacity .3s}
+#modal .trio button.open{transform:rotateY(360deg) scale(1.12);background:linear-gradient(160deg,#fff3b0,#ffb22e);color:#231500;font-size:20px;opacity:1}
+.quest{margin:14px 0}.quest small{color:var(--dim)}
 .empty{color:var(--dim);grid-column:1/-1;text-align:center;padding:34px}
 @media(prefers-reduced-motion:reduce){*{animation:none!important}}
 </style>
@@ -146,7 +158,35 @@ const tg = window.Telegram?.WebApp;
 tg?.ready(); tg?.expand();
 const $ = id => document.getElementById(id);
 const colors = {basic:"#7c8199", elita:"#38a3ff", epic:"#b05cff", legend:"#ffb02e", mythic:"#ff4d6d", divine:"#4de8ff", eternal:"#ffffff", event:"#2ee6a8"};
-let heroCard = null, packsOn = false, rank = "", offset = 0, tab = "mine", page = 1, seq = 0;
+let botSell = false, heroCard = null, packsOn = false, rank = "", offset = 0, tab = "mine", page = 1, seq = 0;
+
+// Til: botda tanlangan til. Matn tugunlari lug‘at bo‘yicha almashtiriladi.
+const DICT = {"en": {"Kartalar": "Cards", "Bozor": "Market", "Auksion": "Auction", "Reyting": "Ranking", "Profil": "Profile", "Barchasi": "All", "Kunlik sovg‘a": "Daily gift", "Tanga va yangi karta oling": "Get coins and a new card", "🎴 Karta paketlari": "🎴 Card packs", "🔍 Karta yoki anime nomi": "🔍 Card or anime name", "Yana ko‘rsatish": "Show more", "Yopish": "Close", "Sotib olish": "Buy", "Bozorga qo‘yish": "List for sale", "Narx (tanga)": "Price (coins)", "↩️ Sotuvdan olish": "↩️ Remove listing", "💖 Istaklar": "💖 Wishlist", "🔨 Stavka berish": "🔨 Place bid", "Ochish": "Open", "Yangi e’lonlar": "Newest", "↕️ Yangi e’lonlar": "↕️ Newest", "↕️ Avval arzoni": "↕️ Cheapest first", "↕️ Avval qimmati": "↕️ Priciest first", "Eng kuchli kartangiz": "Your strongest card", "Tanga": "Coins", "Band tanga": "Locked coins", "Jami karta": "Total cards", "Noyob karta": "Unique cards", "Kunlik seriya": "Daily streak", "Daraja": "Level", "Kuch": "Power", "Qiymati": "Value", "Rank": "Rank", "Anime": "Anime", "Karta kodi": "Card code", "Nusxalar": "Copies", "Ramka": "Frame", "Afzallik": "Perk", "📦 Sirli sandiq": "📦 Mystery chest", "🔔 Bildirishnomalar": "🔔 Notifications", "Bildirishnomalar": "Notifications", "To‘plamlarim": "My collections", "🏅 To‘liq": "🏅 Complete", "🔄 Qayta urinish": "🔄 Try again", "✅ Tekshirish": "✅ Check", "Kanallarga obuna bo‘ling": "Subscribe to the channels", "Avval kanallarga obuna bo‘ling.": "Please subscribe to the channels first.", "Karta sizniki! 🎉": "The card is yours! 🎉", "Bu sizning e’loningiz": "This is your listing", "Hali karta yo‘q. Kunlik sovg‘ani oling!": "No cards yet. Claim your daily gift!", "Bozorda hozircha karta yo‘q.": "The market is empty.", "Hozir faol auksion yo‘q.": "No active auctions.", "Reyting hozircha bo‘sh.": "The ranking is empty.", "Hozircha xabar yo‘q": "No messages yet", "Sandiq hozircha o‘chirilgan": "The chest is disabled", "Paketlar hozircha o‘chirilgan": "Packs are disabled", "Bugungi limit tugadi": "Today’s limit is used up", "Serverda xato, keyinroq urinib ko‘ring.": "Server error, try again later.", "🪙 Tanga tashlash": "🪙 Coin flip", "Garovni va tomonni tanlang": "Choose a bet and a side", "🦅 Gerb": "🦅 Heads", "🔢 Raqam": "🔢 Tails", "🔁 Yana o‘ynash": "🔁 Play again", "🃏 Omadli karta": "🃏 Lucky card", "Bitta kartani tanlang": "Pick one card", "⬆️ Tasdiqlash": "⬆️ Confirm", "🤖 Botga sotish": "🤖 Sell to bot", "Ha, sotaman": "Yes, sell", "❤️ Bu sevimli kartangiz": "❤️ This is your favourite", "🖼 Bu karta vitrinada": "🖼 This card is showcased", "Sotilgan karta qaytmaydi": "A sold card cannot be restored", "🎯 Vazifalar": "🎯 Quests", "Vazifalar": "Quests", "Kunlik vazifalar": "Daily quests", "Haftalik vazifalar": "Weekly quests", "Asosiy vazifalar": "Main quests", "🎁 Mukofotni olish": "🎁 Claim reward", "🎁 Sovg‘a qilish": "🎁 Send as gift", "Kimga sovg‘a qilasiz?": "Who is it for?", "@username yoki ID": "@username or ID", "🔍 Topish": "🔍 Find", "🎁 Ha, yuboraman": "🎁 Yes, send", "Yuborilgan karta qaytmaydi": "A sent card cannot be restored", "🔮 Kartalarni birlashtirish": "🔮 Merge cards", "Birlashtirish": "Merge", "Birlashtirish hozircha o‘chirilgan": "Merging is disabled", "Ha, birlashtiraman": "Yes, merge", "Berilgan kartalar qaytmaydi. Sevimli, vitrinadagi va kuchaytirilganlari olinmaydi.": "Cards used cannot be restored. Favourite, showcased and upgraded cards are kept."}, "ru": {"Kartalar": "Карты", "Bozor": "Рынок", "Auksion": "Аукцион", "Reyting": "Рейтинг", "Profil": "Профиль", "Barchasi": "Все", "Kunlik sovg‘a": "Подарок дня", "Tanga va yangi karta oling": "Монеты и новая карта", "🎴 Karta paketlari": "🎴 Наборы карт", "🔍 Karta yoki anime nomi": "🔍 Карта или аниме", "Yana ko‘rsatish": "Показать ещё", "Yopish": "Закрыть", "Sotib olish": "Купить", "Bozorga qo‘yish": "Выставить", "Narx (tanga)": "Цена (монеты)", "↩️ Sotuvdan olish": "↩️ Снять с продажи", "💖 Istaklar": "💖 Желания", "🔨 Stavka berish": "🔨 Сделать ставку", "Ochish": "Открыть", "Yangi e’lonlar": "Новые", "↕️ Yangi e’lonlar": "↕️ Новые", "↕️ Avval arzoni": "↕️ Сначала дешёвые", "↕️ Avval qimmati": "↕️ Сначала дорогие", "Eng kuchli kartangiz": "Ваша сильнейшая карта", "Tanga": "Монеты", "Band tanga": "Замороженные", "Jami karta": "Всего карт", "Noyob karta": "Уникальные", "Kunlik seriya": "Серия дней", "Daraja": "Уровень", "Kuch": "Сила", "Qiymati": "Стоимость", "Rank": "Ранг", "Anime": "Аниме", "Karta kodi": "Код карты", "Nusxalar": "Копии", "Ramka": "Рамка", "Afzallik": "Бонус", "📦 Sirli sandiq": "📦 Тайный сундук", "🔔 Bildirishnomalar": "🔔 Уведомления", "Bildirishnomalar": "Уведомления", "To‘plamlarim": "Мои коллекции", "🏅 To‘liq": "🏅 Полная", "🔄 Qayta urinish": "🔄 Повторить", "✅ Tekshirish": "✅ Проверить", "Kanallarga obuna bo‘ling": "Подпишитесь на каналы", "Avval kanallarga obuna bo‘ling.": "Сначала подпишитесь на каналы.", "Karta sizniki! 🎉": "Карта ваша! 🎉", "Bu sizning e’loningiz": "Это ваше объявление", "Hali karta yo‘q. Kunlik sovg‘ani oling!": "Карт пока нет. Заберите подарок дня!", "Bozorda hozircha karta yo‘q.": "На рынке пока пусто.", "Hozir faol auksion yo‘q.": "Активных аукционов нет.", "Reyting hozircha bo‘sh.": "Рейтинг пока пуст.", "Hozircha xabar yo‘q": "Сообщений пока нет", "Sandiq hozircha o‘chirilgan": "Сундук отключён", "Paketlar hozircha o‘chirilgan": "Наборы отключены", "Bugungi limit tugadi": "Лимит на сегодня исчерпан", "Serverda xato, keyinroq urinib ko‘ring.": "Ошибка сервера, попробуйте позже.", "🪙 Tanga tashlash": "🪙 Орёл и решка", "Garovni va tomonni tanlang": "Выберите ставку и сторону", "🦅 Gerb": "🦅 Орёл", "🔢 Raqam": "🔢 Решка", "🔁 Yana o‘ynash": "🔁 Ещё раз", "🃏 Omadli karta": "🃏 Счастливая карта", "Bitta kartani tanlang": "Выберите карту", "⬆️ Tasdiqlash": "⬆️ Подтвердить", "🤖 Botga sotish": "🤖 Продать боту", "Ha, sotaman": "Да, продать", "❤️ Bu sevimli kartangiz": "❤️ Это избранная карта", "🖼 Bu karta vitrinada": "🖼 Карта на витрине", "Sotilgan karta qaytmaydi": "Проданную карту не вернуть", "🎯 Vazifalar": "🎯 Задания", "Vazifalar": "Задания", "Kunlik vazifalar": "Ежедневные задания", "Haftalik vazifalar": "Еженедельные задания", "Asosiy vazifalar": "Основные задания", "🎁 Mukofotni olish": "🎁 Забрать награду", "🎁 Sovg‘a qilish": "🎁 Подарить", "Kimga sovg‘a qilasiz?": "Кому подарить?", "@username yoki ID": "@username или ID", "🔍 Topish": "🔍 Найти", "🎁 Ha, yuboraman": "🎁 Да, отправить", "Yuborilgan karta qaytmaydi": "Отправленную карту не вернуть", "🔮 Kartalarni birlashtirish": "🔮 Объединить карты", "Birlashtirish": "Объединение", "Birlashtirish hozircha o‘chirilgan": "Объединение отключено", "Ha, birlashtiraman": "Да, объединить", "Berilgan kartalar qaytmaydi. Sevimli, vitrinadagi va kuchaytirilganlari olinmaydi.": "Карты не вернуть. Избранные, витринные и улучшенные не используются."}};
+const PATTERNS = [["(\\d+)-daraja( VIP)?$", "Level $1$2", "Уровень $1$2"], ["(\\d+) lvl$", "$1 lvl", "$1 ур."], ["Bugun yana (\\d+) ta$", "$1 left today", "Осталось сегодня: $1"], ["(.*) tangaga ochish$", "Open for $1 coins", "Открыть за $1 монет"], ["(.*, )(\\d+/\\d+) daraja$", "$1level $2", "$1уровень $2"], ["⬆️ (.*) tangaga kuchaytirish$", "⬆️ Upgrade for $1 coins", "⬆️ Улучшить за $1 монет"], ["(.*) tanga sarflanadi$", "Costs $1 coins", "Будет потрачено: $1 монет"], ["(\\d[\\d.,\\s]*) tanga$", "$1 coins", "$1 монет"]].map(([re, en, ru]) => [new RegExp("^" + re), {en, ru}]);
+let lang = "uz";
+function translate(node) {
+  if (lang === "uz") return;
+  if (node.nodeType === 3) {
+    const text = node.nodeValue;
+    let next = DICT[lang][text];
+    if (next === undefined) {
+      const hit = PATTERNS.find(([re]) => re.test(text));
+      if (hit) next = text.replace(hit[0], hit[1][lang]);
+    }
+    if (next !== undefined && next !== text) node.nodeValue = next;
+    return;
+  }
+  if (node.placeholder) node.placeholder = DICT[lang][node.placeholder] ?? node.placeholder;
+  node.childNodes?.forEach(translate);
+}
+function setLang(value) {
+  if (!window.MutationObserver || lang !== "uz" || !DICT[value]) return;
+  lang = value;
+  document.documentElement.lang = value;
+  translate(document.body);
+  new MutationObserver(changes => changes.forEach(c => c.type === "childList" ? c.addedNodes.forEach(translate) : translate(c.target)))
+    .observe(document.body, {childList: true, characterData: true, subtree: true});
+}
 
 function el(tag, cls, text) {
   const e = document.createElement(tag);
@@ -171,7 +211,7 @@ function cardEl(c) {
   img.src = c.img; img.alt = c.name; img.loading = "lazy";
   img.onerror = () => img.remove();
   art.append(img);
-  info.append(el("b", "", c.name + (c.count > 1 ? ` ×${c.count}` : "")), el("small", "", c.anime));
+  info.append(el("b", "", c.name), el("small", "", c.anime));
   box.append(art, el("span", "rank", raw), info);
   if (c.price !== undefined) {
     box.dataset.price = c.price;
@@ -210,7 +250,7 @@ function details(c) {
   bar.append(fill);
   box.append(el("h2", "", c.title), bar);
   for (const [k, v] of [["Daraja", `${c.level}/${c.max}`], ["Kuch", c.power.toLocaleString("uz")], ["Qiymati", `${c.value.toLocaleString("uz")} tanga`],
-    ["Rank", c.rarity], ["Anime", c.anime], ["Karta kodi", c.code], ["Nusxalar", c.count], ["Ramka", c.frame], ["Afzallik", c.perk]]) {
+    ["Rank", c.rarity], ["Anime", c.anime], ["Karta kodi", c.code], ["Ramka", c.frame], ["Afzallik", c.perk]]) {
     if (v === undefined) continue;
     const line = el("p", "", k);
     line.append(el("b", "", v));
@@ -324,7 +364,20 @@ function burst() {
 
 function openCard(c) {
   show([cardEl(c)], "");
+  if (c.up) {
+    const up = el("button", "", `⬆️ ${c.cost.toLocaleString("uz")} tangaga kuchaytirish`);
+    up.onclick = () => confirmUpgrade(c);
+    $("modal").lastChild.before(up);
+  }
   if (!c.uc) return;
+  const give = el("button", "", "🎁 Sovg‘a qilish");
+  give.onclick = () => openGift(c);
+  $("modal").lastChild.before(give);
+  if (botSell) {
+    const toBot = el("button", "", "🤖 Botga sotish");
+    toBot.onclick = () => confirmBotSell(c);
+    $("modal").lastChild.before(toBot);
+  }
   const price = el("input"), sell = el("button", "", "Bozorga qo‘yish");
   price.type = "number"; price.inputMode = "numeric"; price.placeholder = "Narx (tanga)";
   price.style.maxWidth = "260px";
@@ -338,6 +391,128 @@ function openCard(c) {
     } catch (e) { show([], e.message); }
   };
   $("modal").lastChild.before(price, sell);
+}
+
+function openGift(c) {
+  show([cardEl(c)], "Kimga sovg‘a qilasiz?");
+  const to = el("input"), find = el("button", "", "🔍 Topish");
+  to.placeholder = "@username yoki ID"; to.style.maxWidth = "290px";
+  find.onclick = async () => {
+    const name = to.value.trim();
+    if (!name) return to.focus();
+    find.disabled = true;
+    try {
+      const who = await api(`/api/gift/${c.uc}`, "POST", {to: name});
+      if (!who.ok) return show([], who.message);
+      show([cardEl(c)], `${who.name}${who.username ? " (@" + who.username + ")" : ""}`);
+      const go = el("button", "", "🎁 Ha, yuboraman");
+      go.onclick = async () => {
+        go.disabled = true;
+        try {
+          const r = await api(`/api/gift/${c.uc}`, "POST", {to: name, confirm: true});
+          if (r.ok) { burst(); tg?.HapticFeedback?.notificationOccurred("success"); await load(true); }
+          show([], r.message);
+        } catch (e) { show([], e.message); }
+      };
+      $("modal").lastChild.before(el("div", "", "Yuborilgan karta qaytmaydi"), go);
+    } catch (e) { show([], e.message); }
+  };
+  $("modal").lastChild.before(to, find);
+}
+
+async function confirmBotSell(c) {
+  try {
+    const q = await api(`/api/botsell/${c.uc}`);
+    if (!q.ok) return show([], q.message);
+    show([cardEl(c)], `+${q.price.toLocaleString("uz")} tanga`);
+    const warn = [q.favorite && "❤️ Bu sevimli kartangiz", q.showcased && "🖼 Bu karta vitrinada", "Sotilgan karta qaytmaydi"].filter(Boolean);
+    const go = el("button", "", "Ha, sotaman");
+    go.onclick = async () => {
+      go.disabled = true;
+      try {
+        const r = await api(`/api/botsell/${c.uc}`, "POST");
+        if (r.ok) await load(true);
+        show([], r.message);
+      } catch (e) { show([], e.message); }
+    };
+    $("modal").lastChild.before(...warn.map(t => el("div", "", t)), go);
+  } catch (e) { show([], e.message); }
+}
+
+async function openMerge() {
+  try {
+    const {options, left} = await api("/api/merge");
+    if (!options.length) return show([], "Birlashtirish hozircha o‘chirilgan");
+    show(options.map(o => {
+      const b = el("button", "", `${o.need} × ${o.from} → 1 ${o.to} (${o.have}/${o.need})`);
+      b.disabled = o.have < o.need || left === 0;
+      b.onclick = () => confirmMerge(o);
+      return b;
+    }), left === 0 ? "Bugungi limit tugadi" : "Birlashtirish");
+  } catch (e) { show([], e.message); }
+}
+
+function confirmMerge(o) {
+  const orb = el("div", "chest", "🔮"), go = el("button", "", "Ha, birlashtiraman");
+  show([orb], `${o.need} × ${o.from} → 1 ${o.to}`);
+  go.onclick = async () => {
+    go.disabled = true; $("modal").lastChild.disabled = true; orb.classList.add("shake");
+    try {
+      const [r] = await Promise.all([api(`/api/merge/${o.order}`, "POST"), new Promise(done => setTimeout(done, 1500))]);
+      if (!r.ok) return show([], r.message);
+      show([cardEl(r.card)], "🎉");
+      burst(); tg?.HapticFeedback?.notificationOccurred("success");
+      await loadMe();
+    } catch (e) { show([], e.message); }
+  };
+  $("modal").lastChild.before(el("div", "", "Berilgan kartalar qaytmaydi. Sevimli, vitrinadagi va kuchaytirilganlari olinmaydi."), go);
+}
+
+async function openQuests() {
+  try {
+    const {groups} = await api("/api/quests");
+    show(groups.map(g => {
+      const box = el("div", "details");
+      box.append(el("h2", "", g.title), ...g.items.map(q => {
+        const item = el("div", "quest"), line = el("p", "", q.title), bar = el("div", "bar"), fill = el("i");
+        line.append(el("b", "", q.claimed ? "✅" : `+${q.reward} 🪙`));
+        fill.style.width = `${Math.min(100, q.current / q.target * 100)}%`;
+        bar.append(fill);
+        item.append(line, bar, el("small", "", `${q.current}/${q.target}`));
+        return item;
+      }));
+      if (g.ready) {
+        const get = el("button", "", "🎁 Mukofotni olish");
+        get.onclick = async () => {
+          get.disabled = true;
+          try {
+            const r = await api(`/api/quests/${g.kind}`, "POST");
+            if (r.ok) { burst(); tg?.HapticFeedback?.notificationOccurred("success"); await loadMe(); await openQuests(); }
+            else show([], r.message);
+          } catch (e) { show([], e.message); }
+        };
+        box.append(get);
+      }
+      return box;
+    }), "Vazifalar");
+  } catch (e) { show([], e.message); }
+}
+
+function confirmUpgrade(c) {
+  show([cardEl(c)], `${c.cost.toLocaleString("uz")} tanga sarflanadi`);
+  const go = el("button", "", "⬆️ Tasdiqlash");
+  go.onclick = async () => {
+    go.disabled = true;
+    try {
+      const r = await api(`/api/upgrade/${c.up}`, "POST");
+      if (!r.ok) return show([], r.message);
+      await load(true);
+      show([], r.message);
+      burst();
+      tg?.HapticFeedback?.notificationOccurred("success");
+    } catch (e) { show([], e.message); }
+  };
+  $("modal").lastChild.before(go);
 }
 
 function subscribe(channels) {
@@ -470,6 +645,19 @@ function confirmPack(p) {
   };
 }
 
+async function openNotes() {
+  try {
+    const {items} = await api("/api/notifications");
+    if (!items.length) return show([], "Hozircha xabar yo‘q");
+    show(items.map(n => {
+      const note = el("div", n.new ? "note new" : "note");
+      note.style.cssText = "width:100%;max-width:330px";
+      note.append(el("b", "", n.title), el("span", "", n.body));
+      return note;
+    }), "Bildirishnomalar");
+  } catch (e) { show([], e.message); }
+}
+
 async function loadAlbums(box) {
   try {
     const {albums} = await api("/api/albums");
@@ -487,10 +675,64 @@ async function loadAlbums(box) {
   } catch (e) { /* profilning qolgan qismi ishlayveradi */ }
 }
 
+function openLucky() {
+  const trio = el("div", "trio");
+  const cards = [1, 2, 3].map(slot => {
+    const b = el("button", "", "?");
+    b.onclick = async () => {
+      cards.forEach(c => (c.disabled = true));
+      try {
+        const r = await api("/api/lucky", "POST", {slot});
+        if (!r.ok) return show([], r.message);
+        b.classList.add("open");
+        b.textContent = `+${r.coins}`;
+        const text = el("div", "", r.message);
+        text.style.whiteSpace = "pre-line";
+        $("modal").lastChild.before(text);
+        burst();
+        tg?.HapticFeedback?.notificationOccurred("success");
+        await loadMe();
+      } catch (e) { show([], e.message); }
+    };
+    return b;
+  });
+  trio.append(...cards);
+  show([trio], "Bitta kartani tanlang");
+}
+
+function openFlip() {
+  const coin = el("div", "flip", "🪙"), bets = el("div", "bets");
+  let bet = 50;
+  for (const value of [50, 100, 250, 500]) {
+    const b = el("button", value === bet ? "on" : "", String(value));
+    b.onclick = () => { bet = value; bets.querySelector(".on").classList.remove("on"); b.classList.add("on"); };
+    bets.append(b);
+  }
+  show([coin, bets], "Garovni va tomonni tanlang");
+  const sides = [["heads", "🦅 Gerb"], ["tails", "🔢 Raqam"]].map(([choice, label]) => {
+    const b = el("button", "", label);
+    b.onclick = async () => {
+      sides.forEach(s => (s.disabled = true));
+      coin.classList.add("spin");
+      try {
+        const [r] = await Promise.all([api("/api/flip", "POST", {choice, bet}), new Promise(done => setTimeout(done, 1200))]);
+        const text = el("div", "", r.message), again = el("button", "", "🔁 Yana o‘ynash");
+        text.style.whiteSpace = "pre-line";
+        again.onclick = openFlip;
+        show([el("div", "flip", r.ok ? (r.won ? "🎉" : "😔") : "🪙"), text, again], "");
+        if (r.won) { burst(); tg?.HapticFeedback?.notificationOccurred("success"); }
+        if (r.ok) await loadMe();
+      } catch (e) { show([], e.message); }
+    };
+    return b;
+  });
+  $("modal").lastChild.before(...sides);
+}
+
 async function loadMe() {
   const id = ++seq;
   try {
-    const {user: u, chest} = await api("/api/me");
+    const {user: u, chest, flip, lucky, merge} = await api("/api/me");
     if (id !== seq || tab !== "me") return;
     const box = el("div", "profile"), ring = el("div", "ring");
     ring.style.setProperty("--p", `${(u.xp % 250) / 2.5}%`);
@@ -505,7 +747,33 @@ async function loadMe() {
     header(u);
     const open = el("button", "", "📦 Sirli sandiq");
     open.onclick = openChest;
+    const tasks = el("button", "", "🎯 Vazifalar");
+    tasks.style.marginBottom = "10px";
+    tasks.onclick = openQuests;
+    box.append(tasks);
+    if (merge) {
+      const forge = el("button", "", "🔮 Kartalarni birlashtirish");
+      forge.style.marginBottom = "10px";
+      forge.onclick = openMerge;
+      box.append(forge);
+    }
     if (chest) box.append(open);
+    if (lucky) {
+      const pick = el("button", "", "🃏 Omadli karta");
+      pick.style.marginTop = "10px";
+      pick.onclick = openLucky;
+      box.append(pick);
+    }
+    if (flip) {
+      const coin = el("button", "", "🪙 Tanga tashlash");
+      coin.style.marginTop = "10px";
+      coin.onclick = openFlip;
+      box.append(coin);
+    }
+    const notes = el("button", "", "🔔 Bildirishnomalar");
+    notes.style.marginTop = "10px";
+    notes.onclick = openNotes;
+    box.append(notes);
     $("grid").replaceChildren(box);
     await loadAlbums(box);
   } catch (e) {
@@ -577,7 +845,9 @@ async function load(reset) {
     const u = data.user;
     document.body.classList.toggle("vip", u.vip);
     header(u);
+    setLang(u.lang);
     packsOn = data.packs;
+    botSell = data.botsell;
     $("packs").hidden = !packsOn || tab !== "mine";
     if (tab !== "mine" || id !== seq) return;
     if (reset) {

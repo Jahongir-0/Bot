@@ -18,6 +18,7 @@ from database.session import get_session
 from handlers.games import _user_game_lock
 from handlers.pack import _pack_lock
 from utils.constants import get_pack_configs
+from utils.constants import get_rank_name_by_order
 from utils.constants import sync_runtime_ranks
 from models.card import Card
 from models.user import User
@@ -25,7 +26,9 @@ from models.user_card import UserCard
 from services.auction_wishlist_service import AuctionWishlistService
 from services.card_level_service import CardLevelService
 from services.community_service import CommunityService
+from services.daily_quest_service import DailyQuestService
 from services.daily_service import DailyService
+from services.quest_service import QuestService
 from services.extra_games_service import ExtraGamesService
 from services.gameplay_service import GameplayService
 from services.hub_service import HubService
@@ -33,8 +36,10 @@ from services.market_service import MarketService
 from services.pack_service import PackService
 from services.ranking_service import RankingService
 from services.settings_service import SettingsService
-from services.user_service import InsufficientCoinsError
+from services.transfer_service import TransferService
+from services.user_service import InsufficientCoinsError, UserService
 from models.base import ensure_utc
+from utils.translator import set_current_lang, tr
 from webapp.auth import sign, too_fast, verify_init_data
 
 logger = logging.getLogger(__name__)
@@ -64,8 +69,8 @@ def _details(card: Card, level: int, cfg: dict) -> dict:
     top_level = int(cfg.get("max_level", 10))
     frame, perk = CardLevelService.level_frame_and_perk(level, top_level)
     return {
-        "level": level, "max": top_level, "title": CardLevelService.title_text(level),
-        "frame": frame, "perk": perk, "power": CardLevelService.power(card, level, cfg),
+        "level": level, "max": top_level, "title": tr(CardLevelService.title_text(level)),
+        "frame": tr(frame), "perk": tr(perk), "power": CardLevelService.power(card, level, cfg),
         "value": CardLevelService.rank_value_for_card(card, cfg.get("_rcfg") or {}),
         "code": card.card_code,
     }
@@ -78,12 +83,13 @@ async def _current_user(request: web.Request, session) -> User:
     user = (await session.execute(select(User).where(User.telegram_id == tg["id"]))).scalar_one_or_none()
     if user is None:
         raise web.HTTPNotFound(text="Avval botda /start bosing.")
+    set_current_lang(user.language)  # xizmat xabarlari ham shu tilda qaytadi
     until = ensure_utc(user.ban_until) if user.ban_until else None
     if user.is_frozen or (user.is_banned and (until is None or until > datetime.now(timezone.utc))):
-        raise web.HTTPForbidden(text="Hisobingiz bloklangan.")
+        raise web.HTTPForbidden(text=tr("Hisobingiz bloklangan."))
     maint = await SettingsService.get_value(session, "maintenance", {"enabled": False})
     if isinstance(maint, dict) and maint.get("enabled"):
-        raise web.HTTPForbidden(text="Texnik ishlar ketmoqda, keyinroq kiring.")
+        raise web.HTTPForbidden(text=tr("Texnik ishlar ketmoqda, keyinroq kiring."))
     ok, missing = await CommunityService.check_user_subscriptions(request.app[BOT], session, user, tg["id"])
     await session.commit()
     if not ok:
@@ -122,10 +128,10 @@ async def buy(request: web.Request) -> web.Response:
             res = await MarketService.buy_listing(session, listing_id, user.id)
         except InsufficientCoinsError:
             await session.rollback()
-            return web.json_response({"ok": False, "message": "Tangangiz yetarli emas."})
+            return web.json_response({"ok": False, "message": tr("Tangangiz yetarli emas.")})
         if not res.success:
             await session.rollback()
-            return web.json_response({"ok": False, "message": res.message})
+            return web.json_response({"ok": False, "message": tr(res.message)})
         seller_tg = res.seller.telegram_id if res.seller else None
         card = _card(res.card, request.app[TOKEN])
         payout = max(1, res.price_paid - res.fee_coins)
@@ -137,14 +143,14 @@ async def buy(request: web.Request) -> web.Response:
                 parse_mode=None)
         except Exception:
             logger.info("Sotuvchiga xabar yuborilmadi: %s", seller_tg)
-    return web.json_response({"ok": True, "message": res.message, "card": card})
+    return web.json_response({"ok": True, "message": tr(res.message), "card": card})
 
 
 async def sell(request: web.Request) -> web.Response:
     try:
         price = int((await request.json())["price"])
     except (ValueError, TypeError, KeyError, OverflowError):
-        return web.json_response({"ok": False, "message": "Narxni butun son bilan yozing."})
+        return web.json_response({"ok": False, "message": tr("Narxni butun son bilan yozing.")})
     async with get_session() as session:
         user = await _current_user(request, session)
         res = await MarketService.list_card(session, user.id, int(request.match_info["uc_id"]), price)
@@ -152,7 +158,7 @@ async def sell(request: web.Request) -> web.Response:
             await session.commit()
         else:
             await session.rollback()
-    return web.json_response({"ok": res.success, "message": res.message})
+    return web.json_response({"ok": res.success, "message": tr(res.message)})
 
 
 async def cancel(request: web.Request) -> web.Response:
@@ -163,7 +169,7 @@ async def cancel(request: web.Request) -> web.Response:
             await session.commit()
         else:
             await session.rollback()
-    return web.json_response({"ok": res.success, "message": res.message})
+    return web.json_response({"ok": res.success, "message": tr(res.message)})
 
 
 async def auctions(request: web.Request) -> web.Response:
@@ -185,19 +191,19 @@ async def bid(request: web.Request) -> web.Response:
     try:
         amount = int((await request.json())["amount"])
     except (ValueError, TypeError, KeyError, OverflowError):
-        return web.json_response({"ok": False, "message": "Stavkani butun son bilan yozing."})
+        return web.json_response({"ok": False, "message": tr("Stavkani butun son bilan yozing.")})
     async with get_session() as session:
         user = await _current_user(request, session)
         allowed, why = await HubService.scope_allows(
             session, request.app[BOT], user.telegram_id, "auction", auction_id)
         if not allowed:
-            return web.json_response({"ok": False, "message": why})
+            return web.json_response({"ok": False, "message": tr(why)})
         ok, message = await AuctionWishlistService.place_bid(session, auction_id, user, amount)
         if ok:
             await session.commit()
         else:
             await session.rollback()
-    return web.json_response({"ok": ok, "message": message})
+    return web.json_response({"ok": ok, "message": tr(message)})
 
 
 async def chest(request: web.Request) -> web.Response:
@@ -215,7 +221,7 @@ async def chest(request: web.Request) -> web.Response:
         enabled, used, limit = await ExtraGamesService.status(session, uid, "chest")
         cfg = await GameplayService.get_game_config(session)
         return web.json_response({
-            "ok": ok, "message": re.sub(r"<[^>]+>", "", message), "enabled": enabled,
+            "ok": ok, "message": tr(re.sub(r"<[^>]+>", "", message)), "enabled": enabled,
             "left": max(0, limit - used), "cost": max(1, int(cfg.get("chest_cost", 100)))})
 
 
@@ -224,10 +230,10 @@ async def wish(request: web.Request) -> web.Response:
         user = await _current_user(request, session)
         card = await session.get(Card, int(request.match_info["card_id"]))
         if card is None or card.is_deleted:
-            raise web.HTTPNotFound(text="Karta topilmadi.")
+            raise web.HTTPNotFound(text=tr("Karta topilmadi."))
         _added, message = await AuctionWishlistService.toggle_wishlist(session, user.id, card.id)
         await session.commit()
-    return web.json_response({"message": message})
+    return web.json_response({"message": tr(message)})
 
 
 async def packs(request: web.Request) -> web.Response:
@@ -237,7 +243,7 @@ async def packs(request: web.Request) -> web.Response:
         enabled, used, limit = await PackService.get_daily_pack_status(session, user.id)
         return web.json_response({
             "enabled": enabled, "left": max(0, limit - used),
-            "packs": [{"tier": k, "name": c["name"], "emoji": c["emoji"], "price": int(c["price"]), "desc": c["desc"]}
+            "packs": [{"tier": k, "name": tr(c["name"]), "emoji": c["emoji"], "price": int(c["price"]), "desc": tr(c["desc"])}
                       for k, c in get_pack_configs().items()]})
 
 
@@ -250,13 +256,13 @@ async def open_pack(request: web.Request) -> web.Response:
                 res = await PackService.open_pack(session, uid, request.match_info["tier"])
             except InsufficientCoinsError:
                 await session.rollback()
-                return web.json_response({"ok": False, "message": "Tangangiz yetarli emas."})
+                return web.json_response({"ok": False, "message": tr("Tangangiz yetarli emas.")})
             if res.success:
                 await session.commit()
             else:
                 await session.rollback()
         return web.json_response({
-            "ok": res.success, "message": html.unescape(re.sub(r"<[^>]+>", "", res.message)),
+            "ok": res.success, "message": tr(html.unescape(re.sub(r"<[^>]+>", "", res.message))),
             "card": _card(res.card, request.app[TOKEN]) if res.success and res.card else None})
 
 
@@ -274,6 +280,174 @@ async def albums(request: web.Request) -> web.Response:
             .limit(PAGE)
         )).all()
     return web.json_response({"albums": [{"anime": a, "have": h, "total": n} for a, h, n in rows]})
+
+
+async def notifications(request: web.Request) -> web.Response:
+    async with get_session() as session:
+        user = await _current_user(request, session)
+        notes, _total = await CommunityService.list_notifications(session, user.id, page=1, page_size=12)
+        return web.json_response({"items": [{"title": n.title, "body": n.body, "new": not n.is_read} for n in notes]})
+
+
+async def flip(request: web.Request) -> web.Response:
+    """Tanga tashlash: garov, limit va yutuq botdagi bilan bir xil."""
+    try:
+        data = await request.json()
+        choice, bet = str(data["choice"]), int(data["bet"])
+    except (ValueError, TypeError, KeyError, OverflowError):
+        return web.json_response({"ok": False, "message": tr("Noto‘g‘ri tanlov.")})
+    async with get_session() as session:
+        uid = (await _current_user(request, session)).id
+        async with _user_game_lock(uid):
+            ok, message, won, _net = await GameplayService.play_coin_flip(session, uid, choice, bet)
+            if ok:
+                await session.commit()
+            else:
+                await session.rollback()
+    return web.json_response({"ok": ok, "won": won, "message": tr(re.sub(r"<[^>]+>", "", message))})
+
+
+async def lucky(request: web.Request) -> web.Response:
+    """Omadli karta: 3 kartadan biri (bepul, limit botdagi bilan bir xil)."""
+    try:
+        slot = int((await request.json())["slot"])
+    except (ValueError, TypeError, KeyError, OverflowError):
+        return web.json_response({"ok": False, "message": tr("1 dan 3 gacha karta tanlang.")})
+    async with get_session() as session:
+        uid = (await _current_user(request, session)).id
+        async with _user_game_lock(uid):
+            ok, message, coins = await GameplayService.play_lucky_card(session, uid, slot)
+            if ok:
+                await session.commit()
+            else:
+                await session.rollback()
+    return web.json_response({"ok": ok, "coins": coins, "message": tr(re.sub(r"<[^>]+>", "", message))})
+
+
+async def upgrade(request: web.Request) -> web.Response:
+    """Kartani tanga bilan bir daraja kuchaytiradi (botdagi narx va qoida)."""
+    async with get_session() as session:
+        uid = (await _current_user(request, session)).id
+        async with _user_game_lock(uid):  # ikki marta bosilsa ikki marta yechilmasin
+            res = await CardLevelService.upgrade_with_coins(session, uid, int(request.match_info["uc_id"]))
+            if res.success:
+                await session.commit()
+            else:
+                await session.rollback()
+    message = f"🎉 {tr(CardLevelService.title_text(res.new_level))}" if res.success else tr(res.message)
+    return web.json_response({"ok": res.success, "level": res.new_level, "message": message})
+
+
+async def bot_sell(request: web.Request) -> web.Response:
+    """GET: botga sotish narxi. POST: sotish (narx va qoidalar botdagidek)."""
+    uc_id = int(request.match_info["uc_id"])
+    async with get_session() as session:
+        uid = (await _current_user(request, session)).id
+        if request.method == "GET":
+            ok, message, quote = await MarketService.get_bot_sell_quote(session, uid, uc_id)
+            return web.json_response({
+                "ok": ok, "message": tr(message), "price": quote.total_price if ok else 0,
+                "favorite": bool(ok and quote.is_favorite), "showcased": bool(ok and quote.is_showcased)})
+        async with _user_game_lock(uid):
+            res = await MarketService.sell_to_bot(session, uid, uc_id)
+            if res.success:
+                await session.commit()
+            else:
+                await session.rollback()
+    message = f"+{res.price_paid} 🪙" if res.success else tr(res.message)
+    return web.json_response({"ok": res.success, "message": message})
+
+
+async def quests(request: web.Request) -> web.Response:
+    async with get_session() as session:
+        user = await _current_user(request, session)
+        groups = []
+        for kind, title in (("d", "Kunlik vazifalar"), ("w", "Haftalik vazifalar"), ("main", "Asosiy vazifalar")):
+            if kind == "main":
+                items, bonus = await QuestService.get_user_quests(session, user), False
+            else:
+                items, all_done, bonus_taken, _ = await DailyQuestService.get(session, user, kind)
+                bonus = all_done and not bonus_taken
+            groups.append({
+                "kind": kind, "title": title,
+                "ready": bonus or any(q.completed and not q.claimed for q in items),
+                "items": [{"title": tr(q.title), "current": q.current, "target": q.target,
+                           "reward": q.reward, "claimed": q.claimed} for q in items]})
+    return web.json_response({"groups": groups})
+
+
+async def claim_quests(request: web.Request) -> web.Response:
+    kind = request.match_info["kind"]
+    async with get_session() as session:
+        uid = (await _current_user(request, session)).id
+        async with _user_game_lock(uid):  # mukofot ikki marta berilmasin
+            if kind == "main":
+                coins, _titles = await QuestService.claim_all_quests(session, uid)
+            else:
+                coins, _count = await DailyQuestService.claim(session, uid, kind)
+            if coins > 0:
+                await session.commit()
+            else:
+                await session.rollback()
+    return web.json_response({"ok": coins > 0, "message": f"+{coins} 🪙"})
+
+
+async def gift(request: web.Request) -> web.Response:
+    """Bepul sovg'a. confirm=false: faqat qabul qiluvchini ko'rsatadi, hech narsa o'zgarmaydi."""
+    try:
+        data = await request.json()
+        query, confirm = str(data["to"])[:64], data.get("confirm") is True
+    except (ValueError, TypeError, KeyError, AttributeError):
+        return web.json_response({"ok": False, "message": tr("Username yoki ID yozing.")})
+    async with get_session() as session:
+        user = await _current_user(request, session)
+        other = await UserService.find_user(session, query)
+        if other is None or other.id == user.id or other.is_banned:
+            return web.json_response({"ok": False, "message": tr("Bunday foydalanuvchi topilmadi.")})
+        if not confirm:
+            return web.json_response({"ok": True, "name": other.first_name, "username": other.username or ""})
+        async with _user_game_lock(user.id):
+            res = await TransferService.create_pending_transfer(
+                session, user.id, other.id, int(request.match_info["uc_id"]))
+            if res.success:
+                res = await TransferService.confirm_transfer(session, res.transfer.id, user.id)
+            if not res.success:
+                await session.rollback()
+                return web.json_response({"ok": False, "message": tr(res.message)})
+            card_name, sender, receiver_tg = res.card.character_name, user.first_name, other.telegram_id
+            await CommunityService.notify_user(
+                session, other.id, "transfer", "🎁 Sizga karta sovg‘a qilindi!", f"{sender}: {card_name}")
+            await session.commit()
+    try:
+        await request.app[BOT].send_message(
+            receiver_tg, f"🎁 {sender} sizga karta sovg‘a qildi: {card_name}", parse_mode=None)
+    except Exception:
+        logger.info("Sovg'a xabari yuborilmadi: %s", receiver_tg)
+    return web.json_response({"ok": True, "message": "🎁 ✅"})
+
+
+async def merge(request: web.Request) -> web.Response:
+    """GET: birlashtirish variantlari. POST: kartalarni topshirib, yuqori rankli bitta karta olish."""
+    async with get_session() as session:
+        uid = (await _current_user(request, session)).id
+        sync_runtime_ranks(await GameplayService.get_rank_definitions(session))
+        if request.method == "POST":
+            async with _user_game_lock(uid):
+                ok, message, card = await CardLevelService.merge(session, uid, int(request.match_info["order"]))
+                if ok:
+                    await session.commit()
+                else:
+                    await session.rollback()
+            return web.json_response({
+                "ok": ok, "message": "" if ok else tr(re.sub(r"<[^>]+>", "", message)),
+                "card": _card(card, request.app[TOKEN]) if ok else None})
+        cfg = await CardLevelService.get_config(session)
+        limit = max(0, int(cfg.get("merge_daily_limit", 1)))
+        used = await CardLevelService.merge_used_today(session, uid) if limit else 0
+        options = [{"order": order, "need": need, "have": await CardLevelService.count_spare(session, uid, order),
+                    "from": get_rank_name_by_order(order), "to": get_rank_name_by_order(order + 1)}
+                   for order, need in CardLevelService.merge_options(cfg)]
+    return web.json_response({"options": options, "left": max(0, limit - used) if limit else None})
 
 
 async def top(request: web.Request) -> web.Response:
@@ -303,6 +477,11 @@ async def health(_: web.Request) -> web.Response:
     return web.json_response({"ok": True})
 
 
+async def _can_sell_to_bot(session) -> bool:
+    cfg = await SettingsService.get_bot_store_config(session)
+    return bool(cfg.get("enabled", True) and cfg.get("sell_enabled", True))
+
+
 async def me(request: web.Request) -> web.Response:
     try:
         offset = max(0, int(request.query.get("offset", 0)))
@@ -312,28 +491,39 @@ async def me(request: web.Request) -> web.Response:
         user = await _current_user(request, session)
         rows = (
             await session.execute(
-                select(Card, func.count(UserCard.id), func.max(UserCard.level),
-                       func.max(case((UserCard.is_locked.is_(False), UserCard.id))))
+                # bitta odamda har kartadan bitta nusxa bo'ladi (uq_user_cards_user_card)
+                select(Card, UserCard.id, UserCard.level, UserCard.is_locked)
                 .join(UserCard, UserCard.card_id == Card.id)
                 .where(UserCard.user_id == user.id, UserCard.card_state == "OWNED")
-                .group_by(Card.id)
                 .order_by(Card.base_value.desc(), Card.id)
                 .offset(offset)
                 .limit(PAGE + 1)
             )
         ).all()
         cfg = await CardLevelService.get_config(session)
+        def mine(card, uc_id, level, locked):
+            data = _details(card, level, cfg)
+            if not locked:
+                data["uc"] = uc_id
+            if data["level"] < data["max"]:
+                data.update(up=uc_id, cost=CardLevelService.upgrade_cost(data["value"], data["level"], cfg))
+            return _card(card, request.app[TOKEN], **data)
+
         vip = bool(user.vip_until and ensure_utc(user.vip_until) > datetime.now(timezone.utc))
         packs_on, _used, limit = await PackService.get_daily_pack_status(session, user.id)
         chest_on, _used, chest_limit = await ExtraGamesService.status(session, user.id, "chest")
         return web.json_response({
             "chest": chest_on and chest_limit > 0,
+            "botsell": await _can_sell_to_bot(session),
+            "merge": bool(cfg.get("merge_enabled", True)),
+            "lucky": bool((await GameplayService.get_game_config(session)).get("lucky_enabled", True)),
+            "flip": bool((await GameplayService.get_game_config(session)).get("coinflip_enabled", True)),
             "packs": packs_on and limit > 0,
-            "user": {"name": user.first_name, "coins": user.coins, "level": user.level,
+            "user": {"lang": user.language, "name": user.first_name, "coins": user.coins, "level": user.level,
                      "streak": user.daily_streak, "cards": user.total_cards, "vip": vip,
                      "xp": int(user.xp or 0), "unique": user.unique_cards, "username": user.username or "",
                      "locked": int(user.locked_coins or 0)},
-            "cards": [_card(c, request.app[TOKEN], count=n, uc=uc, **_details(c, lv, cfg)) for c, n, lv, uc in rows[:PAGE]],
+            "cards": [mine(*row) for row in rows[:PAGE]],
             "more": len(rows) > PAGE,
         })
 
@@ -347,7 +537,7 @@ async def daily(request: web.Request) -> web.Response:
         token = request.app[TOKEN]
         return web.json_response({
             "ok": result.success,
-            "message": result.message,
+            "message": tr(result.message),
             "coins": result.coins_awarded,
             "cards": [_card(c, token) for c in (result.card_awarded, result.streak_card) if c],
         })
@@ -379,18 +569,18 @@ async def image(request: web.Request) -> web.StreamResponse:
 
 
 async def start_webapp(bot: Bot, token: str) -> Optional[web.AppRunner]:
-    """WEBAPP_URL berilgan bo'lsa serverni yoqadi. Xato botni to'xtatmaydi."""
+    """Server doim yonadi (Railway /health tekshiradi); menyu tugmasi faqat https manzil bo'lsa qo'yiladi."""
     url = os.getenv("WEBAPP_URL", "").strip().rstrip("/")
     if not url:
         railway_domain = os.getenv("RAILWAY_PUBLIC_DOMAIN", "").strip()
         if railway_domain:
             url = f"https://{railway_domain}"
-    if not url.startswith("https://"):
-        return None
     app = web.Application(middlewares=[guard])
     app[BOT], app[TOKEN] = bot, token
     app.add_routes([web.get("/", index), web.get("/health", health), web.get("/api/me", me), web.post("/api/daily", daily),
-                    web.get("/api/market", market), web.get("/api/top", top), web.get("/api/albums", albums), web.get("/api/packs", packs),
+                    web.get("/api/market", market), web.get("/api/top", top), web.get("/api/merge", merge), web.post(r"/api/merge/{order:\d+}", merge), web.post(r"/api/gift/{uc_id:\d+}", gift), web.get("/api/quests", quests),
+                    web.post(r"/api/quests/{kind:d|w|main}", claim_quests),
+                    web.get(r"/api/botsell/{uc_id:\d+}", bot_sell), web.post(r"/api/botsell/{uc_id:\d+}", bot_sell), web.post(r"/api/upgrade/{uc_id:\d+}", upgrade), web.post("/api/lucky", lucky), web.post("/api/flip", flip), web.get("/api/notifications", notifications), web.get("/api/albums", albums), web.get("/api/packs", packs),
                     web.post(r"/api/pack/{tier:\w+}", open_pack), web.post(r"/api/wish/{card_id:\d+}", wish), web.get("/api/chest", chest), web.post("/api/chest", chest), web.get("/api/auctions", auctions),
                     web.post(r"/api/bid/{auction_id:\d+}", bid), web.post(r"/api/cancel/{listing_id:\d+}", cancel),
                     web.post(r"/api/sell/{uc_id:\d+}", sell), web.post(r"/api/buy/{listing_id:\d+}", buy),
@@ -399,9 +589,13 @@ async def start_webapp(bot: Bot, token: str) -> Optional[web.AppRunner]:
     try:
         await runner.setup()
         await web.TCPSite(runner, "0.0.0.0", int(os.getenv("PORT", "8080"))).start()
-        await bot.set_chat_menu_button(menu_button=MenuButtonWebApp(text="AniCollect", web_app=WebAppInfo(url=url)))
     except Exception:
         logger.exception("Web ilova ishga tushmadi")
         await runner.cleanup()
         return None
+    if url.startswith("https://"):
+        try:
+            await bot.set_chat_menu_button(menu_button=MenuButtonWebApp(text="AniCollect", web_app=WebAppInfo(url=url)))
+        except Exception:  # tugma qo'yilmasa ham server ishlayveradi
+            logger.warning("Menyu tugmasi qo'yilmadi", exc_info=True)
     return runner
