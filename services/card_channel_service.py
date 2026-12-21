@@ -179,7 +179,7 @@ async def _markup(bot, card_id: int):
     if not uname:
         return None
     return InlineKeyboardMarkup(inline_keyboard=[[
-        InlineKeyboardButton(text="✏️ Tahrirlash", url=f"https://t.me/{uname}?start=ac_{card_id}"),
+        InlineKeyboardButton(text="✏️ Tahrirlash", url=f"https://t.me/{uname}?start=ace_{card_id}"),
         InlineKeyboardButton(text="🗑 O‘chirish", url=f"https://t.me/{uname}?start=acd_{card_id}"),
     ]])
 
