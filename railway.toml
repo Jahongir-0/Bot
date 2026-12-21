@@ -6,4 +6,3 @@ dockerfilePath = "Dockerfile"
 startCommand = "sh -c 'alembic upgrade head && python -m app.main'"
 restartPolicyType = "ON_FAILURE"
 restartPolicyMaxRetries = 10
-healthcheckPath = "/health"

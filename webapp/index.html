@@ -5,80 +5,148 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>AniCollect</title>
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
+<link href="https://fonts.googleapis.com/css2?family=Manrope:wght@500;700;800&family=Unbounded:wght@600;800&display=swap" rel="stylesheet">
 <style>
-:root{--bg:#0b0a17;--panel:#17152b;--text:#f4f2ff;--dim:#9b96bd;--accent:#8b5cf6}
-body{margin:0;font:15px/1.4 system-ui,sans-serif;color:var(--text);background:radial-gradient(circle at 50% -10%,#31205c,var(--bg) 55%) fixed;padding:16px 14px calc(150px + env(safe-area-inset-bottom))}
-body.vip{--accent:#f5b942}
-h1{font-size:22px;margin:0 0 12px}
-.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-bottom:14px}
-.stats div{background:var(--panel);border-radius:14px;padding:10px 4px;text-align:center;font-size:11px;color:var(--dim)}
-.stats b{display:block;font-size:17px;color:var(--text)}
-input{box-sizing:border-box;width:100%;padding:12px 14px;border:0;border-radius:14px;background:var(--panel);color:var(--text);font:inherit;margin-bottom:12px}
-.grid{display:grid;grid-template-columns:repeat(2,1fr);gap:12px}
-.card{--r:#7c8199;position:relative;aspect-ratio:3/4;border:2px solid var(--r);border-radius:18px;overflow:hidden;background:var(--panel);box-shadow:0 0 18px -6px var(--r);animation:in .4s both;transition:transform .15s}
+:root{color-scheme:dark;--bg:#0c0920;--panel:#1a1538;--line:#ffffff17;--text:#f6f3ff;--dim:#a49dca;--accent:#9d6bff;--accent2:#4fd8ff;--gold:#ffc857;--disp:Unbounded,system-ui,sans-serif}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+body{margin:0;font:500 15px/1.4 Manrope,system-ui,sans-serif;color:var(--text);background:radial-gradient(90% 40% at 0 0,#4a2a9c66,transparent),radial-gradient(80% 35% at 100% 8%,#1273a855,transparent),var(--bg);background-attachment:fixed;padding:14px 14px calc(96px + env(safe-area-inset-bottom))}
+body.vip{--accent:#ffc857;--accent2:#ff8a5c}
+h1,h2{font-family:var(--disp);margin:0;letter-spacing:-.02em}
+h1{font-size:19px}h2{font-size:17px}
+button{border:0;border-radius:16px;padding:14px 20px;font:800 15px Manrope,system-ui,sans-serif;color:#fff;background:linear-gradient(135deg,var(--accent),#6c4cff);cursor:pointer;transition:transform .12s}
+body.vip button{color:#231500;background:linear-gradient(135deg,#ffe29a,#ffb22e)}
+button:active{transform:scale(.96)}button:disabled{opacity:.5}
+button:focus-visible,input:focus-visible{outline:2px solid var(--accent2);outline-offset:2px}
+input{width:100%;padding:13px 16px;border:1px solid var(--line);border-radius:16px;background:#ffffff0d;color:var(--text);font:500 16px Manrope,system-ui,sans-serif;margin-bottom:12px}
+#top{display:flex;align-items:center;gap:12px;margin-bottom:16px}
+.ava{flex:none;width:52px;height:52px;border-radius:18px;display:grid;place-items:center;font:800 22px var(--disp);color:#120c28;background:linear-gradient(135deg,var(--accent),var(--accent2))}
+.who{flex:1;min-width:0}.who h1{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.who small{color:var(--dim)}
+.album .bar{display:block;margin-top:8px}
+.bar{height:6px;border-radius:6px;background:#ffffff14;overflow:hidden;margin-top:5px}
+.bar i{display:block;height:100%;border-radius:6px;background:linear-gradient(90deg,var(--accent),var(--accent2))}
+.money{display:flex;align-items:center;gap:6px;padding:9px 12px;border-radius:14px;background:#ffffff0f;border:1px solid var(--line);font-weight:800}
+.coin{display:inline-block;width:15px;height:15px;border-radius:50%;background:radial-gradient(circle at 35% 30%,#fff3b0,#ffbe2e 55%,#b97400);box-shadow:0 0 8px #ffbe2e99;vertical-align:-2px;margin-right:5px}
+#daily{display:flex;align-items:center;gap:14px;width:100%;text-align:left;margin-bottom:14px;padding:16px;border-radius:22px;box-shadow:0 14px 30px -16px var(--accent)}
+#daily b{display:block;font:600 14px var(--disp)}#daily small{opacity:.8}#daily i{font-size:34px;font-style:normal}
+#chips{display:flex;gap:8px;overflow-x:auto;margin:0 -14px 14px;padding:2px 14px;scrollbar-width:none}
+#chips button{flex:none;padding:8px 15px;font-size:13px;background:#ffffff0d;border:1px solid var(--line)}
+#chips button.on{border-color:currentColor;background:#ffffff1f}
+body.vip #chips button{background:#ffffff0d;color:var(--text)}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:13px}
+.card{--r:#8d92ad;position:relative;aspect-ratio:2/3;padding:3px;border-radius:20px;background:linear-gradient(160deg,var(--r),#ffffff26 30%,var(--r) 55%,#0006 75%,var(--r));box-shadow:0 12px 26px -14px var(--r);transition:transform .2s}
 .card:active{transform:scale(.96)}
-.card img{width:100%;height:100%;object-fit:cover}
-.card span{position:absolute;inset:auto 0 0;padding:28px 10px 9px;background:linear-gradient(transparent,#000d);color:#fff;font-weight:700;font-size:13px}
-.card small{display:block;font-weight:400;opacity:.75}
-.card::after{content:"";position:absolute;inset:0;background:linear-gradient(115deg,transparent 40%,#fff4 50%,transparent 60%) 200% 0/250% 100%;animation:shine 3.5s infinite;pointer-events:none}
-button{border:0;border-radius:16px;padding:15px;font:700 16px system-ui,sans-serif;color:#fff;background:var(--accent);cursor:pointer}
-button:disabled{opacity:.5}
-#daily{position:fixed;left:14px;right:14px;bottom:calc(82px + env(safe-area-inset-bottom));z-index:2;box-shadow:0 8px 30px -8px var(--accent)}
+.art{position:absolute;inset:3px;border-radius:17px;overflow:hidden;background:var(--panel)}
+.art::before{content:attr(data-initial);position:absolute;inset:0;display:grid;place-items:center;font:800 60px var(--disp);color:var(--r);opacity:.5}
+.art img{position:relative;width:100%;height:100%;object-fit:cover;display:block}
+.art::after{content:"";position:absolute;inset:0;background:linear-gradient(transparent 45%,#0a0618d9 78%,#0a0618)}
+.info{position:absolute;left:12px;right:10px;bottom:11px;z-index:1;color:#fff}
+.info b{display:block;font:600 12.5px/1.3 var(--disp)}
+.info small{display:block;color:#c9c3e6;font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rank,.price{position:absolute;z-index:1;top:10px;padding:4px 9px;border-radius:10px;font-size:11px;font-weight:800;background:#0a0618cc;backdrop-filter:blur(8px)}
+.rank{left:10px;color:var(--r)}.price{right:10px;top:auto;bottom:58px;color:#ffe29a;font-size:13px}
+.card.foil::after{content:"";position:absolute;inset:3px;border-radius:17px;pointer-events:none;background:linear-gradient(115deg,transparent 35%,#ff7ad94d 45%,#ffffff66 50%,#59e0ff4d 55%,transparent 65%) 0 0/300% 100%;mix-blend-mode:screen;animation:foil 4.5s ease-in-out infinite}
+@keyframes foil{0%,35%{background-position:100% 0}80%,100%{background-position:0 0}}
+nav{position:fixed;left:10px;right:10px;bottom:calc(10px + env(safe-area-inset-bottom));z-index:2;display:flex;padding:6px;border-radius:24px;background:#1b1540e6;backdrop-filter:blur(18px);border:1px solid var(--line);box-shadow:0 14px 34px -10px #000}
+nav button,body.vip nav button{flex:1;padding:8px 0 6px;border-radius:18px;background:none;color:var(--dim);font-size:10.5px}
+nav svg{display:block;margin:0 auto 3px;width:23px;height:23px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
+nav button.on,body.vip nav button.on{color:var(--accent);background:#ffffff12}
 #more{width:100%;margin-top:14px}
-#modal{position:fixed;inset:0;z-index:3;background:#05040cee;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;padding:24px;text-align:center;color:#fff}
-#modal .card{width:min(72vw,300px);animation:flip .9s cubic-bezier(.2,.8,.2,1) both}
-[hidden]{display:none!important}
-nav{position:fixed;inset:auto 0 0;z-index:2;display:flex;padding:8px 8px calc(8px + env(safe-area-inset-bottom));background:#141226f2;backdrop-filter:blur(14px);border-top:1px solid #ffffff14}
-nav button{flex:1;padding:6px 0;background:none;color:var(--dim);font-size:11px;transition:color .2s}
-nav b{display:block;font-size:21px;transition:transform .25s}
-nav button.on{color:var(--accent)}
-nav button.on b{transform:translateY(-3px) scale(1.18)}
-.profile{grid-column:1/-1;display:flex;flex-direction:column;align-items:center;gap:12px;animation:in .4s both}
-.ring{width:128px;height:128px;border-radius:50%;display:grid;place-items:center;background:conic-gradient(var(--accent) var(--p),var(--panel) 0);box-shadow:0 0 36px -10px var(--accent)}
-.ring b{width:108px;height:108px;border-radius:50%;background:var(--bg);display:grid;place-items:center;font-size:42px}
-.profile .row{width:100%;box-sizing:border-box}
-.price{position:absolute;top:8px;right:8px;padding:4px 9px!important;inset:8px 8px auto auto!important;border-radius:10px;background:#000b!important}
+#modal{position:fixed;inset:0;z-index:3;overflow-y:auto;background:radial-gradient(circle at 50% 35%,#3b2479,#07050f 70%);display:flex;flex-direction:column;align-items:center;justify-content:safe center;gap:14px;padding:24px;text-align:center}
+#modal .card{flex:none;width:min(70vw,290px);animation:flip .85s cubic-bezier(.2,.8,.2,1) both;box-shadow:0 0 60px -8px var(--r)}
+#modal input,#modal button{max-width:290px;width:100%;margin:0}
+.profile{grid-column:1/-1;text-align:center;animation:in .35s both}
+.ring{width:132px;height:132px;margin:4px auto 14px;border-radius:46px;padding:5px;background:conic-gradient(var(--accent) var(--p),#ffffff17 0);box-shadow:0 0 44px -12px var(--accent)}
+.ring b{height:100%;border-radius:42px;background:var(--bg);display:grid;place-items:center;font:800 46px var(--disp)}
+.tiles{display:grid;grid-template-columns:1fr 1fr;gap:11px;margin:18px 0;text-align:left}
+.tile{padding:16px;border-radius:20px;background:linear-gradient(150deg,#ffffff14,#ffffff05);border:1px solid var(--line)}
+.tile b{display:block;font:600 21px var(--disp)}.tile small{color:var(--dim)}
+.profile button{width:100%}
+.profile .album div.bar{display:block}
+.row{grid-column:1/-1;display:flex;align-items:center;gap:12px;padding:15px 16px;border-radius:18px;background:#ffffff0d;border:1px solid var(--line)}
+.row span{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.row.me{border-color:var(--accent)}
+a.link{color:#fff;background:var(--panel);padding:13px 20px;border-radius:14px;text-decoration:none}
+.skeleton{aspect-ratio:2/3;border-radius:20px;background:linear-gradient(100deg,var(--panel) 40%,#322a63 50%,var(--panel) 60%) 0 0/250% 100%;animation:load 1.2s linear infinite}
+@keyframes load{to{background-position:-150% 0}}
 .spark{position:fixed;left:50%;top:45%;z-index:4;font-size:22px;pointer-events:none;animation:burst 1.1s ease-out forwards}
 @keyframes burst{to{transform:translate(var(--x),var(--y)) scale(.3) rotate(200deg);opacity:0}}
-.row{grid-column:1/-1;display:flex;gap:12px;background:var(--panel);border-radius:14px;padding:13px 14px;border:2px solid transparent;animation:in .4s both}
-.row.me{border-color:var(--accent)}
-.row span{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-a.link{color:#fff;background:var(--panel);padding:13px 20px;border-radius:14px;text-decoration:none}
-#chips{display:flex;gap:8px;overflow-x:auto;margin-bottom:12px}
-#chips button{flex:none;padding:7px 13px;font-size:12px;background:var(--panel);border:1px solid transparent}
-#chips button.on{border-color:var(--accent)}
-.chest{font-size:96px;animation:bob 2s ease-in-out infinite}
-.chest.shake{animation:shake .25s linear infinite}
+.chest{font-size:96px;animation:bob 2s ease-in-out infinite}.chest.shake{animation:shake .25s linear infinite}
 @keyframes bob{50%{transform:translateY(-10px)}}
 @keyframes shake{25%{transform:rotate(-12deg)}75%{transform:rotate(12deg)}}
-.skeleton{aspect-ratio:3/4;border-radius:18px;background:linear-gradient(100deg,var(--panel) 40%,#2a2648 50%,var(--panel) 60%) 0 0/250% 100%;animation:load 1.2s linear infinite}
-@keyframes load{to{background-position:-150% 0}}
-.card::before{content:attr(data-initial);position:absolute;inset:0;display:grid;place-items:center;font-size:64px;font-weight:800;color:var(--r);opacity:.55}
-.card img{position:relative;z-index:1}
-.card span,.card::after{z-index:2}
-.empty{color:var(--dim);grid-column:1/-1;text-align:center;padding:30px}
-@keyframes in{from{opacity:0;transform:translateY(14px)}}
-@keyframes flip{from{opacity:0;transform:perspective(900px) rotateY(180deg) scale(.4)}}
-@keyframes shine{60%,100%{background-position:-100% 0}}
+@keyframes in{from{opacity:0;transform:translateY(10px)}}
+@keyframes flip{from{opacity:0;transform:perspective(900px) rotateY(180deg) scale(.5)}}
+[hidden]{display:none!important}
+.podium{grid-column:1/-1;display:grid;grid-template-columns:1fr 1.15fr 1fr;align-items:end;gap:9px;margin:6px 0 8px;text-align:center}
+.pod{--c:#c9d4ee;min-width:0;animation:in .45s both}
+.pod .face{width:58px;height:58px;margin:0 auto 6px;border-radius:21px;display:grid;place-items:center;font:800 22px var(--disp);color:#120c28;background:var(--c);box-shadow:0 0 26px -4px var(--c)}
+.pod span{display:block;font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pod .step{margin-top:7px;height:58px;border-radius:16px 16px 6px 6px;background:linear-gradient(var(--c),#ffffff08);display:grid;place-items:center;color:#120c28;font:800 22px var(--disp)}
+.pod.p1{--c:#ffc857}.pod.p1 .face{width:74px;height:74px;font-size:28px}.pod.p1 .step{height:88px}
+.pod.p3{--c:#e59a63}
+.pod.me span{color:var(--accent);font-weight:800}
+.glow{position:absolute;width:420px;height:420px;border-radius:50%;background:repeating-conic-gradient(var(--r) 0 6deg,transparent 6deg 24deg);mask:radial-gradient(#000 20%,transparent 68%);-webkit-mask:radial-gradient(#000 20%,transparent 68%);opacity:.3;animation:spin 18s linear infinite;pointer-events:none}
+#modal>:not(.glow){position:relative}
+@keyframes spin{to{transform:rotate(360deg)}}
+#packs{width:100%;margin-bottom:14px}
+#modal .pack{display:flex;align-items:center;gap:14px;text-align:left;padding:18px;border-radius:22px}
+.pack i{font-size:36px;font-style:normal}.pack span{flex:1}.pack b{display:block;font:600 14px var(--disp)}.pack small{display:block;opacity:.85;font-weight:500}
+#sort,body.vip #sort{margin-bottom:12px;padding:9px 15px;font-size:13px;background:#ffffff0f;border:1px solid var(--line);color:var(--text)}
+.album{display:block;margin-bottom:10px;padding:14px 16px;border-radius:18px;background:#ffffff0d;border:1px solid var(--line);text-align:left}
+.album div{display:flex;justify-content:space-between;gap:10px;font-weight:700}
+.album.full{border-color:var(--gold);background:linear-gradient(100deg,#ffc85738,#ffffff0a)}
+.lvl{position:absolute;z-index:1;top:10px;right:10px;padding:4px 8px;border-radius:10px;font:800 11px var(--disp);background:#0a0618d9}
+.card.lv2{background:linear-gradient(160deg,#8dffb0,#1f8a4c 45%,#8dffb0 75%,#14592f);box-shadow:0 0 20px -6px #3fe07f}
+.card.lv4{background:linear-gradient(0deg,#ff3d00,#ffb300 35%,#ff5e1a 65%,#7a1500) 0 0/100% 200%;box-shadow:0 0 26px -4px #ff6a1a;animation:fire 2.4s ease-in-out infinite alternate}
+.card.lv7{padding:4px;background:linear-gradient(135deg,#e8fbff,#4fd8ff 25%,#b59bff 50%,#e8fbff 70%,#4fd8ff);box-shadow:0 0 30px -3px #6fdcff}
+@property --a{syntax:"<angle>";inherits:false;initial-value:0deg}
+.card.lv10{padding:5px;background:conic-gradient(from var(--a),#7a4d00,#ffd65a,#fff8d6,#ffb300,#7a4d00,#ffd65a,#fff8d6,#ffb300,#7a4d00);box-shadow:0 0 38px 0 #ffc23d99;animation:gold 3.5s linear infinite}
+.card.lv10 .art,.card.lv10::after{inset:5px}
+.card.lv10 .lvl{color:#231500;background:linear-gradient(135deg,#fff3b0,#ffb22e)}
+.card.lv10::before{content:"👑";position:absolute;z-index:3;top:-13px;left:50%;transform:translateX(-50%);font-size:24px;filter:drop-shadow(0 0 8px #ffc23d)}
+@keyframes gold{to{--a:360deg}}
+@keyframes fire{to{background-position:0 100%}}
+#modal .card.lv4{animation:flip .85s both,fire 2.4s ease-in-out infinite alternate}
+#modal .card.lv10{animation:flip .85s both,gold 3.5s linear infinite}
+.details{width:100%;max-width:330px;padding:16px;border-radius:22px;background:#ffffff0f;border:1px solid var(--line);text-align:left}
+.details h2{margin-bottom:10px;text-align:center}
+.details p{display:flex;justify-content:space-between;gap:12px;margin:7px 0;color:var(--dim)}
+.details p b{color:var(--text);text-align:right}
+.details .bar{margin:4px 0 10px;height:9px}
+#hero{position:relative;overflow:hidden;display:flex;align-items:center;gap:16px;margin-bottom:14px;padding:16px;border-radius:26px;border:1px solid var(--line);background:#140f2e;cursor:pointer}
+#hero .back{position:absolute;inset:-30px;width:calc(100% + 60px);height:calc(100% + 60px);object-fit:cover;filter:blur(26px) saturate(1.6);opacity:.55}
+#hero>:not(.back){position:relative}
+#hero .card{flex:none;width:118px}
+#hero .card .info,#hero .card .rank,#hero .card .lvl{display:none}
+#hero h2{line-height:1.3}
+#hero p{margin:6px 0 0;color:#e4dfff;font-size:13px}
+#hero .power{margin-top:10px;font:800 28px var(--disp);color:var(--gold);text-shadow:0 0 18px #ffc85780}
+.star{position:absolute;z-index:3;color:#fff6c2;font-size:12px;pointer-events:none;text-shadow:0 0 8px #ffc23d;animation:twinkle 2.2s ease-in-out infinite}
+@keyframes twinkle{0%,100%{opacity:0;transform:scale(.3)}50%{opacity:1;transform:scale(1.2) rotate(90deg)}}
+.off,.off::before,.off::after,.off *{animation-play-state:paused!important}
+body.hidden-app *{animation-play-state:paused!important}
+.empty{color:var(--dim);grid-column:1/-1;text-align:center;padding:34px}
 @media(prefers-reduced-motion:reduce){*{animation:none!important}}
 </style>
 </head>
 <body>
-<h1 id="hello">AniCollect</h1>
-<div class="stats" id="stats"></div>
+<header id="top"></header>
+<button id="daily"><i>🎁</i><span><b>Kunlik sovg‘a</b><small>Tanga va yangi karta oling</small></span></button>
+<div id="hero" hidden></div>
+<button id="packs" hidden>🎴 Karta paketlari</button>
 <input id="search" placeholder="🔍 Karta yoki anime nomi">
 <div id="chips"></div>
+<button id="sort" hidden>↕️ Yangi e’lonlar</button>
 <div class="grid" id="grid"></div>
 <button id="more" hidden>Yana ko‘rsatish</button>
-<button id="daily">🎁 Kunlik sovg‘ani olish</button>
-<nav><button data-tab="mine" class="on"><b>🃏</b>Kartalar</button><button data-tab="shop"><b>🛒</b>Bozor</button><button data-tab="auc"><b>🔨</b>Auksion</button><button data-tab="top"><b>🏆</b>Reyting</button><button data-tab="me"><b>👤</b>Profil</button></nav>
+<nav><button data-tab="mine" class="on"><svg viewBox="0 0 24 24"><rect x="8" y="3" width="11" height="16" rx="2.5"/><path d="M5 6.5v11A3.5 3.5 0 0 0 8.5 21H14"/></svg>Kartalar</button><button data-tab="shop"><svg viewBox="0 0 24 24"><path d="M4 9h16l-1.2 10a2 2 0 0 1-2 2H7.2a2 2 0 0 1-2-2z"/><path d="M8.5 9V7a3.5 3.5 0 0 1 7 0v2"/></svg>Bozor</button><button data-tab="auc"><svg viewBox="0 0 24 24"><path d="m13 4 7 7M10 7l7 7M15 6l-5 5M12.5 11.5 4 20"/></svg>Auksion</button><button data-tab="top"><svg viewBox="0 0 24 24"><path d="M8 4h8v5a4 4 0 0 1-8 0zM8 6H4v1a4 4 0 0 0 4 4m8-5h4v1a4 4 0 0 1-4 4m-4 2v4m-4 3h8"/></svg>Reyting</button><button data-tab="me"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4.5 20.5a7.5 7.5 0 0 1 15 0"/></svg>Profil</button></nav>
 <div id="modal" hidden></div>
 <script>
 const tg = window.Telegram?.WebApp;
 tg?.ready(); tg?.expand();
 const $ = id => document.getElementById(id);
 const colors = {basic:"#7c8199", elita:"#38a3ff", epic:"#b05cff", legend:"#ffb02e", mythic:"#ff4d6d", divine:"#4de8ff", eternal:"#ffffff", event:"#2ee6a8"};
-let rank = "", offset = 0, tab = "mine", page = 1, seq = 0;
+let heroCard = null, packsOn = false, rank = "", offset = 0, tab = "mine", page = 1, seq = 0;
 
 function el(tag, cls, text) {
   const e = document.createElement(tag);
@@ -87,28 +155,91 @@ function el(tag, cls, text) {
   return e;
 }
 
+// Ekranda ko'rinmayotgan kartalarning animatsiyasi to'xtaydi (batareya va silliqlik uchun)
+const watcher = window.IntersectionObserver && new IntersectionObserver(
+  entries => entries.forEach(e => e.target.classList.toggle("off", !e.isIntersecting)), {rootMargin: "80px"});
+document.onvisibilitychange = () => document.body.classList.toggle("hidden-app", document.hidden);
+
 function cardEl(c) {
-  const box = el("div", "card");
-  box.style.setProperty("--r", colors[String(c.rarity).toLowerCase()] || "#8b5cf6");
+  const raw = String(c.rarity), key = raw.toLowerCase() === "elite" ? "elita" : raw.toLowerCase();
+  const box = el("div", ["legend", "mythic", "divine", "eternal", "event"].includes(key) ? "card foil" : "card");
+  box.style.setProperty("--r", colors[key] || "#9d6bff");
   box.dataset.q = `${c.name} ${c.anime}`.toLowerCase();
-  box.dataset.r = String(c.rarity).toLowerCase();
-  box.dataset.initial = c.name.charAt(0).toUpperCase();
-  const img = el("img");
+  box.dataset.r = key;
+  const art = el("div", "art"), img = el("img"), info = el("div", "info");
+  art.dataset.initial = c.name.charAt(0).toUpperCase();
   img.src = c.img; img.alt = c.name; img.loading = "lazy";
   img.onerror = () => img.remove();
-  const label = el("span", "", c.name + (c.count > 1 ? ` ×${c.count}` : ""));
-  label.append(el("small", "", `${c.rarity} · ${c.anime}`));
-  box.append(img, label);
-  if (c.price !== undefined) box.append(el("span", "price", `🪙 ${c.price.toLocaleString("uz")}`));
+  art.append(img);
+  info.append(el("b", "", c.name + (c.count > 1 ? ` ×${c.count}` : "")), el("small", "", c.anime));
+  box.append(art, el("span", "rank", raw), info);
+  if (c.price !== undefined) {
+    box.dataset.price = c.price;
+    const price = el("span", "price", c.price.toLocaleString("uz"));
+    price.prepend(el("i", "coin"));
+    box.append(price);
+  }
+  box.info = c;
+  watcher?.observe(box);
+  if (c.level) {
+    const tier = c.level >= c.max ? "lv10" : c.level >= 7 ? "lv7" : c.level >= 4 ? "lv4" : c.level >= 2 ? "lv2" : "";
+    if (tier) box.classList.add(tier);
+    if (tier === "lv10") [[12, 22], [82, 34], [20, 58], [74, 70], [50, 12]].forEach(([x, y], i) => {
+      const star = el("i", "star", "✦");
+      star.style.cssText = `left:${x}%;top:${y}%;animation-delay:${i * .4}s`;
+      box.append(star);
+    });
+    box.append(el("span", "lvl", `${c.level} lvl`));
+  }
   box.onclick = () => c.auction ? openAuction(c) : c.listing ? confirmBuy(c) : openCard(c);
+  return box;
+}
+
+function header(u) {
+  const who = el("div", "who"), bar = el("div", "bar"), fill = el("i"), money = el("div", "money", u.coins.toLocaleString("uz"));
+  fill.style.width = `${(u.xp % 250) / 2.5}%`;
+  bar.append(fill);
+  who.append(el("h1", "", u.name), el("small", "", `${u.level}-daraja${u.vip ? " VIP" : ""}`), bar);
+  money.prepend(el("i", "coin"));
+  $("top").replaceChildren(el("div", "ava", u.name.charAt(0).toUpperCase()), who, money);
+}
+
+function details(c) {
+  const box = el("div", "details"), bar = el("div", "bar"), fill = el("i");
+  fill.style.width = `${Math.min(100, c.level / c.max * 100)}%`;
+  bar.append(fill);
+  box.append(el("h2", "", c.title), bar);
+  for (const [k, v] of [["Daraja", `${c.level}/${c.max}`], ["Kuch", c.power.toLocaleString("uz")], ["Qiymati", `${c.value.toLocaleString("uz")} tanga`],
+    ["Rank", c.rarity], ["Anime", c.anime], ["Karta kodi", c.code], ["Nusxalar", c.count], ["Ramka", c.frame], ["Afzallik", c.perk]]) {
+    if (v === undefined) continue;
+    const line = el("p", "", k);
+    line.append(el("b", "", v));
+    box.append(line);
+  }
   return box;
 }
 
 function show(nodes, title) {
   const close = el("button", "", "Yopish");
   close.onclick = () => ($("modal").hidden = true);
-  nodes.forEach(n => (n.onclick = null));
+  nodes.forEach(n => { if (n.classList.contains("card")) n.onclick = null; });
   $("modal").replaceChildren(el("h1", "", title), ...nodes, close);
+  const card = nodes.find(n => n.classList?.contains("card"));
+  if (card) {
+    const glow = el("div", "glow");
+    glow.style.setProperty("--r", card.style.getPropertyValue("--r"));
+    $("modal").prepend(glow);
+    card.style.touchAction = "none";
+    card.onanimationend = e => { if (e.animationName === "flip" && !/lv(4|10)/.test(card.className)) card.style.animation = "none"; };
+    card.onpointermove = e => {
+      const box = card.getBoundingClientRect();
+      const x = (e.clientX - box.left) / box.width - .5, y = (e.clientY - box.top) / box.height - .5;
+      card.style.transform = `perspective(900px) rotateY(${x * 22}deg) rotateX(${-y * 22}deg)`;
+    };
+    card.onpointerleave = card.onpointercancel = () => (card.style.transform = "");
+  }
+  if (card?.info?.level) $("modal").lastChild.before(details(card.info));
+  $("modal").scrollTop = 0;
   $("modal").hidden = false;
   tg?.HapticFeedback?.impactOccurred("medium");
 }
@@ -192,7 +323,7 @@ function burst() {
 }
 
 function openCard(c) {
-  show([cardEl(c)], c.level ? `Daraja ${c.level}` : "");
+  show([cardEl(c)], "");
   if (!c.uc) return;
   const price = el("input"), sell = el("button", "", "Bozorga qo‘yish");
   price.type = "number"; price.inputMode = "numeric"; price.placeholder = "Narx (tanga)";
@@ -227,10 +358,17 @@ async function loadTop() {
   try {
     const {top} = await api("/api/top");
     if (id !== seq || tab !== "top") return;
-    $("grid").replaceChildren(...top.map(u => {
+    const podium = el("div", "podium");
+    for (const u of [top[1], top[0], top[2]]) {
+      if (!u) { podium.append(el("div")); continue; }
+      const pod = el("div", `pod p${u.rank}${u.me ? " me" : ""}`);
+      pod.append(el("div", "face", u.name.charAt(0).toUpperCase()), el("span", "", u.name),
+        el("span", "", u.score.toLocaleString("uz")), el("div", "step", u.rank));
+      podium.append(pod);
+    }
+    $("grid").replaceChildren(...(top.length ? [podium] : []), ...top.slice(3).map(u => {
       const row = el("div", u.me ? "row me" : "row");
-      row.append(el("b", "", ["🥇", "🥈", "🥉"][u.rank - 1] || u.rank), el("span", "", u.name),
-        el("b", "", u.score.toLocaleString("uz")));
+      row.append(el("b", "", u.rank), el("span", "", u.name), el("b", "", u.score.toLocaleString("uz")));
       return row;
     }));
     if (!top.length) $("grid").append(el("div", "empty", "Reyting hozircha bo‘sh."));
@@ -300,24 +438,76 @@ async function openChest() {
   } catch (e) { show([], e.message); }
 }
 
+async function openPacks() {
+  try {
+    const s = await api("/api/packs");
+    if (!s.enabled) return show([], "Paketlar hozircha o‘chirilgan");
+    show(s.packs.map(p => {
+      const b = el("button", "pack"), text = el("span");
+      text.append(el("b", "", p.name), el("small", "", p.desc), el("small", "", `${p.price.toLocaleString("uz")} tanga`));
+      b.append(el("i", "", p.emoji), text);
+      b.disabled = !s.left;
+      b.onclick = () => confirmPack(p);
+      return b;
+    }), s.left ? `Bugun yana ${s.left} ta` : "Bugungi limit tugadi");
+  } catch (e) { show([], e.message); }
+}
+
+function confirmPack(p) {
+  const box = el("div", "chest", p.emoji), go = el("button", "", `${p.price.toLocaleString("uz")} tangaga ochish`);
+  show([box], p.name);
+  $("modal").lastChild.before(go);
+  go.onclick = async () => {
+    go.disabled = true; $("modal").lastChild.disabled = true; box.classList.add("shake");
+    try {
+      const [r] = await Promise.all([api(`/api/pack/${p.tier}`, "POST"), new Promise(done => setTimeout(done, 1400))]);
+      const text = el("div", "", r.message);
+      text.style.whiteSpace = "pre-line";
+      show(r.card ? [cardEl(r.card), text] : [text], "");
+      $("modal").querySelector(".card")?.style.setProperty("animation-duration", "1.2s");
+      if (r.ok) { burst(); tg?.HapticFeedback?.notificationOccurred("success"); await load(true); }
+    } catch (e) { show([], e.message); }
+  };
+}
+
+async function loadAlbums(box) {
+  try {
+    const {albums} = await api("/api/albums");
+    if (!albums.length) return;
+    const title = el("h2", "", "To‘plamlarim");
+    title.style.margin = "22px 0 12px";
+    box.append(title, ...albums.map(a => {
+      const item = el("div", a.have === a.total ? "album full" : "album"), line = el("div"), bar = el("div", "bar"), fill = el("i");
+      line.append(el("span", "", a.anime), el("span", "", a.have === a.total ? "🏅 To‘liq" : `${a.have}/${a.total}`));
+      fill.style.width = `${a.have / a.total * 100}%`;
+      bar.append(fill);
+      item.append(line, bar);
+      return item;
+    }));
+  } catch (e) { /* profilning qolgan qismi ishlayveradi */ }
+}
+
 async function loadMe() {
   const id = ++seq;
   try {
-    const {user: u} = await api("/api/me");
+    const {user: u, chest} = await api("/api/me");
     if (id !== seq || tab !== "me") return;
     const box = el("div", "profile"), ring = el("div", "ring");
     ring.style.setProperty("--p", `${(u.xp % 250) / 2.5}%`);
-    ring.append(el("b", "", u.vip ? "👑" : "🧑‍🎤"));
-    box.append(ring, el("h1", "", u.name), el("div", "", `${u.username ? "@" + u.username + " · " : ""}${u.level}-daraja · ${u.xp % 250}/250 XP`));
-    for (const [k, v] of [["🪙 Tanga", u.coins], ["🔒 Band tanga", u.locked], ["🃏 Jami karta", u.cards], ["✨ Noyob karta", u.unique], ["🔥 Kunlik seriya", u.streak]]) {
-      const row = el("div", "row");
-      row.append(el("span", "", k), el("b", "", v.toLocaleString("uz")));
-      box.append(row);
+    ring.append(el("b", "", u.name.charAt(0).toUpperCase()));
+    const tiles = el("div", "tiles");
+    for (const [k, v] of [["Tanga", u.coins], ["Band tanga", u.locked], ["Jami karta", u.cards], ["Noyob karta", u.unique], ["Kunlik seriya", u.streak], ["Daraja", u.level]]) {
+      const tile = el("div", "tile");
+      tile.append(el("b", "", v.toLocaleString("uz")), el("small", "", k));
+      tiles.append(tile);
     }
+    box.append(ring, el("h2", "", u.name), el("div", "", `${u.username ? "@" + u.username + ", " : ""}${u.xp % 250}/250 XP`), tiles);
+    header(u);
     const open = el("button", "", "📦 Sirli sandiq");
     open.onclick = openChest;
-    box.append(open);
+    if (chest) box.append(open);
     $("grid").replaceChildren(box);
+    await loadAlbums(box);
   } catch (e) {
     if (id === seq) failed(e.message);
   }
@@ -326,10 +516,25 @@ async function loadMe() {
 function openTab(name) {
   tab = name; seq++;
   $("search").value = ""; $("search").hidden = name !== "mine" && name !== "shop";
-  $("stats").hidden = name === "me";
+  $("top").hidden = name === "me";
+  $("daily").hidden = name !== "mine";
+  $("hero").hidden = !heroCard || name !== "mine";
+  $("packs").hidden = !packsOn || name !== "mine";
   $("chips").hidden = name !== "mine";
+  $("sort").hidden = name !== "shop";
   $("more").hidden = true; skeletons();
   ({mine: () => load(true), shop: () => loadShop(true), top: loadTop, me: loadMe, auc: loadAuc})[name]();
+}
+
+const SORTS = [["", "Yangi e’lonlar"], ["asc", "Avval arzoni"], ["desc", "Avval qimmati"]];
+let sort = 0;
+
+// Yuklangan e’lonlarni joyida tartiblaydi
+function applySort() {
+  const dir = SORTS[sort][0];
+  $("grid").querySelectorAll(".card").forEach(card => {
+    card.style.order = dir ? (dir === "asc" ? 1 : -1) * Number(card.dataset.price) : "";
+  });
 }
 
 async function loadShop(reset) {
@@ -343,10 +548,24 @@ async function loadShop(reset) {
     $("grid").append(...data.cards.map(cardEl));
     if (!$("grid").children.length) $("grid").append(el("div", "empty", "Bozorda hozircha karta yo‘q."));
     page++;
+    applySort();
     $("more").hidden = !data.more;
   } catch (e) {
     if (id === seq) failed(e.message);
   }
+}
+
+function hero(c) {
+  const box = $("hero");
+  box.hidden = !c || tab !== "mine";
+  heroCard = c;
+  if (!c) return;
+  const back = el("img", "back"), mini = cardEl(c), text = el("div");
+  back.src = c.img; back.alt = ""; back.onerror = () => back.remove();
+  mini.onclick = null;
+  text.append(el("h2", "", c.name), el("p", "", `${c.rarity}, ${c.level}/${c.max} daraja`), el("div", "power", `⚡ ${c.power.toLocaleString("uz")}`), el("p", "", "Eng kuchli kartangiz"));
+  box.replaceChildren(back, mini, text);
+  box.onclick = () => openCard(c);
 }
 
 async function load(reset) {
@@ -357,12 +576,14 @@ async function load(reset) {
     const data = await api(`/api/me?offset=${offset}`);
     const u = data.user;
     document.body.classList.toggle("vip", u.vip);
-    $("hello").textContent = `${u.vip ? "👑" : "✨"} ${u.name}`;
-    $("stats").replaceChildren(...[["Tanga", u.coins], ["Daraja", u.level], ["Seriya", u.streak], ["Karta", u.cards]].map(([k, v]) => {
-      const d = el("div", "", k); d.prepend(el("b", "", v.toLocaleString("uz"))); return d;
-    }));
+    header(u);
+    packsOn = data.packs;
+    $("packs").hidden = !packsOn || tab !== "mine";
     if (tab !== "mine" || id !== seq) return;
-    if (reset) $("grid").replaceChildren();
+    if (reset) {
+      $("grid").replaceChildren();
+      hero([...data.cards].sort((a, b) => b.power - a.power)[0]);  // birinchi sahifadagi eng kuchlisi
+    }
     $("grid").append(...data.cards.map(cardEl));
     if (!$("grid").children.length) $("grid").append(el("div", "empty", "Hali karta yo‘q. Kunlik sovg‘ani oling!"));
     offset += data.cards.length;
@@ -393,6 +614,12 @@ for (const name of ["", ...Object.keys(colors)]) {
 $("search").oninput = () => {
   clearTimeout(timer);
   if (tab === "mine") filter(); else timer = setTimeout(() => loadShop(true), 350);
+};
+$("packs").onclick = openPacks;
+$("sort").onclick = () => {
+  sort = (sort + 1) % SORTS.length;
+  $("sort").textContent = `↕️ ${SORTS[sort][1]}`;
+  applySort();
 };
 $("more").onclick = async () => {
   $("more").disabled = true;  // ikki marta bosilsa kartalar takrorlanmasin

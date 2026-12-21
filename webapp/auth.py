@@ -26,3 +26,17 @@ def verify_init_data(init_data: str, bot_token: str, max_age: int = 86400) -> Op
 
 def sign(card_id: int, bot_token: str) -> str:
     return hmac.new(bot_token.encode(), f"img:{card_id}".encode(), hashlib.sha256).hexdigest()[:24]
+
+
+_LAST: dict[str, float] = {}
+
+
+def too_fast(key: str, now: float, gap: float = 0.7) -> bool:
+    """Bitta foydalanuvchi so'rovlari orasida kamida `gap` soniya bo'lishi kerak."""
+    if now - _LAST.get(key, float("-inf")) < gap:
+        return True
+    if len(_LAST) > 5000:  # xotira o'smasligi uchun eskilarini tozalaymiz
+        for old in [k for k, seen in _LAST.items() if now - seen >= gap]:
+            del _LAST[old]
+    _LAST[key] = now
+    return False
