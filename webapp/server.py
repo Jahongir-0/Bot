@@ -170,6 +170,10 @@ async def image(request: web.Request) -> web.StreamResponse:
 async def start_webapp(bot: Bot, token: str) -> Optional[web.AppRunner]:
     """WEBAPP_URL berilgan bo'lsa serverni yoqadi. Xato botni to'xtatmaydi."""
     url = os.getenv("WEBAPP_URL", "").strip().rstrip("/")
+    if not url:
+        railway_domain = os.getenv("RAILWAY_PUBLIC_DOMAIN", "").strip()
+        if railway_domain:
+            url = f"https://{railway_domain}"
     if not url.startswith("https://"):
         return None
     app = web.Application()
