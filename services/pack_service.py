@@ -1,3 +1,4 @@
+from utils.formatting import esc
 import random
 from dataclasses import dataclass
 from datetime import datetime
@@ -202,7 +203,7 @@ class PackService:
                         )
                     msg = (
                         f"🔁 <b>Dublikat karta tushdi!</b>\n"
-                        f"<b>{card.character_name}</b> sizda bor edi — <b>daraja ko‘tarildi:</b> "
+                        f"<b>{esc(card.character_name)}</b> sizda bor edi — <b>daraja ko‘tarildi:</b> "
                         f"{dup.level_before} → <b>{dup.level_after}</b> · {CardLevelService.title_text(dup.level_after)}\n"
                         f"🪙 +{cashback:,} keshbek · "
                         f"⚡ +10 XP"
@@ -220,7 +221,7 @@ class PackService:
                     success=True,
                     message=(
                         f"🔁 <b>Dublikat karta tushdi!</b>\n"
-                        f"<b>{card.character_name}</b> allaqachon eng yuqori darajada — "
+                        f"<b>{esc(card.character_name)}</b> allaqachon eng yuqori darajada — "
                         f"<b>+{refund:,} 🪙</b> qaytarildi · ⚡ +10 XP"
                     ),
                     card=card,

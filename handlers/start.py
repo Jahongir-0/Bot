@@ -23,7 +23,7 @@ from services.settings_service import SettingsService
 from services.user_service import UserService
 from utils.callback_data import NavCb
 from utils.constants import get_rank_name_by_order, get_rarity_meta, sync_runtime_ranks
-from utils.formatting import esc, fmt_coins, format_card_block, header
+from utils.formatting import LINE, esc, fmt_coins, format_card_block, header
 from utils.tg_helpers import append_private_ad, edit_or_answer, is_admin_user, send_card_message
 
 logger = logging.getLogger(__name__)
@@ -83,12 +83,18 @@ HELP_TOPICS = {
 
 
 def _home_text(db_user: User, welcome: str = WELCOME_TEXT) -> str:
+    xp = int(db_user.xp or 0) % 250  # har 250 XP = 1 daraja
+    filled = xp // 25
+    bar = "▰" * filled + "▱" * (10 - filled)
     return (
-        "🏠 <b>BOSH MENU</b>\n\n"
-        f"👋 <b>{esc(db_user.display_name)}</b>\n"
+        "🏠 <b>BOSH MENU</b>\n"
+        f"{LINE}\n"
+        f"👋 <b>{esc(db_user.display_name)}</b>\n\n"
         f"<blockquote>🪙 Coin: <b>{fmt_coins(db_user.coins)}</b>\n"
         f"🎴 Kartalar: <b>{db_user.total_cards}</b>\n"
-        f"⚡ Daraja: <b>{db_user.level}</b></blockquote>\n"
+        f"🔥 Seriya: <b>{int(db_user.daily_streak or 0)}</b>\n"
+        f"⚡ Daraja: <b>{db_user.level}</b>\n"
+        f"{bar} <b>{xp}/250</b> XP</blockquote>\n"
         f"{welcome}\n\n"
         "👇 <b>Bo‘limni tanlang:</b>"
     )

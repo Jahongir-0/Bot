@@ -1,4 +1,5 @@
 """Bot bilan bitta jarayonda ishlaydigan Mini App serveri (aiohttp aiogram bilan keladi)."""
+import json
 import logging
 import os
 from datetime import datetime, timezone
@@ -8,14 +9,16 @@ from typing import Optional
 from aiogram import Bot
 from aiogram.types import MenuButtonWebApp, WebAppInfo
 from aiohttp import web
-from sqlalchemy import func, select
+from sqlalchemy import case, func, select
 
 from database.session import get_session
 from models.card import Card
 from models.user import User
 from models.user_card import UserCard
+from services.community_service import CommunityService
 from services.daily_service import DailyService
 from services.market_service import MarketService
+from services.ranking_service import RankingService
 from services.settings_service import SettingsService
 from services.user_service import InsufficientCoinsError
 from models.base import ensure_utc
@@ -51,6 +54,12 @@ async def _current_user(request: web.Request, session) -> User:
     maint = await SettingsService.get_value(session, "maintenance", {"enabled": False})
     if isinstance(maint, dict) and maint.get("enabled"):
         raise web.HTTPForbidden(text="Texnik ishlar ketmoqda, keyinroq kiring.")
+    ok, missing = await CommunityService.check_user_subscriptions(request.app[BOT], session, user, tg["id"])
+    await session.commit()
+    if not ok:
+        channels = [{"title": c.title, "url": c.invite_link or (f"https://t.me/{c.username}" if c.username else "")}
+                    for c in missing]
+        raise web.HTTPForbidden(text=json.dumps({"channels": channels}), content_type="application/json")
     return user
 
 
@@ -97,6 +106,30 @@ async def buy(request: web.Request) -> web.Response:
     return web.json_response({"ok": True, "message": res.message, "card": card})
 
 
+async def sell(request: web.Request) -> web.Response:
+    try:
+        price = int((await request.json())["price"])
+    except (ValueError, TypeError, KeyError):
+        return web.json_response({"ok": False, "message": "Narxni butun son bilan yozing."})
+    async with get_session() as session:
+        user = await _current_user(request, session)
+        res = await MarketService.list_card(session, user.id, int(request.match_info["uc_id"]), price)
+        if res.success:
+            await session.commit()
+        else:
+            await session.rollback()
+    return web.json_response({"ok": res.success, "message": res.message})
+
+
+async def top(request: web.Request) -> web.Response:
+    async with get_session() as session:
+        user = await _current_user(request, session)
+        entries = await RankingService.get_global_top(session, limit=20)
+        return web.json_response({"top": [
+            {"rank": e.rank, "name": e.user.first_name, "score": e.score, "cards": e.total_cards,
+             "me": e.user.id == user.id} for e in entries]})
+
+
 async def index(_: web.Request) -> web.FileResponse:
     return web.FileResponse(INDEX)
 
@@ -114,7 +147,8 @@ async def me(request: web.Request) -> web.Response:
         user = await _current_user(request, session)
         rows = (
             await session.execute(
-                select(Card, func.count(UserCard.id), func.max(UserCard.level))
+                select(Card, func.count(UserCard.id), func.max(UserCard.level),
+                       func.max(case((UserCard.is_locked.is_(False), UserCard.id))))
                 .join(UserCard, UserCard.card_id == Card.id)
                 .where(UserCard.user_id == user.id, UserCard.card_state == "OWNED")
                 .group_by(Card.id)
@@ -127,7 +161,7 @@ async def me(request: web.Request) -> web.Response:
         return web.json_response({
             "user": {"name": user.first_name, "coins": user.coins, "level": user.level,
                      "streak": user.daily_streak, "cards": user.total_cards, "vip": vip},
-            "cards": [_card(c, request.app[TOKEN], count=n, level=lv) for c, n, lv in rows[:PAGE]],
+            "cards": [_card(c, request.app[TOKEN], count=n, level=lv, uc=uc) for c, n, lv, uc in rows[:PAGE]],
             "more": len(rows) > PAGE,
         })
 
@@ -180,7 +214,8 @@ async def start_webapp(bot: Bot, token: str) -> Optional[web.AppRunner]:
     app[BOT], app[TOKEN] = bot, token
     app.add_routes([web.get("/", index), web.get("/health", health), web.get("/api/me", me),
                     web.post("/api/daily", daily),
-                    web.get("/api/market", market), web.post(r"/api/buy/{listing_id:\d+}", buy),
+                    web.get("/api/market", market), web.get("/api/top", top),
+                    web.post(r"/api/sell/{uc_id:\d+}", sell), web.post(r"/api/buy/{listing_id:\d+}", buy),
                     web.get(r"/img/{card_id:\d+}", image)])
     runner = web.AppRunner(app)
     try:

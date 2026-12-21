@@ -265,7 +265,7 @@ async def _handle_event_payment(message: Message, db_user: User) -> None:
 
     if res.success:
         await message.answer(
-            f"🎉 To‘lov qabul qilindi! <b>{res.card.character_name}</b> event kartasi kolleksiyangizga qo‘shildi "
+            f"🎉 To‘lov qabul qilindi! <b>{esc(res.card.character_name)}</b> event kartasi kolleksiyangizga qo‘shildi "
             f"({res.event.sold_count}/{res.event.total_copies})."
         )
         return

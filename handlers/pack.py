@@ -1,3 +1,4 @@
+import html
 import asyncio
 
 from aiogram import F, Router
@@ -104,7 +105,7 @@ async def cb_pack_open(callback: CallbackQuery, callback_data: PackCb, db_user: 
             enabled, used_now, limit_now = await PackService.get_daily_pack_status(session, db_user.id)
 
     if not res.success:
-        plain = res.message.replace("<b>", "").replace("</b>", "")
+        plain = html.unescape(res.message.replace("<b>", "").replace("</b>", ""))
         await callback.answer(plain[:190], show_alert=True)
         if not enabled or limit_now <= 0 or used_now >= limit_now:
             await _show_packs(callback, callback.from_user.id, db_user)
