@@ -299,6 +299,10 @@ async def index(_: web.Request) -> web.FileResponse:
     return web.FileResponse(INDEX)
 
 
+async def health(_: web.Request) -> web.Response:
+    return web.json_response({"ok": True})
+
+
 async def me(request: web.Request) -> web.Response:
     try:
         offset = max(0, int(request.query.get("offset", 0)))
@@ -376,12 +380,16 @@ async def image(request: web.Request) -> web.StreamResponse:
 
 async def start_webapp(bot: Bot, token: str) -> Optional[web.AppRunner]:
     """WEBAPP_URL berilgan bo'lsa serverni yoqadi. Xato botni to'xtatmaydi."""
-    url = os.getenv("WEBAPP_URL", "").strip()
+    url = os.getenv("WEBAPP_URL", "").strip().rstrip("/")
+    if not url:
+        railway_domain = os.getenv("RAILWAY_PUBLIC_DOMAIN", "").strip()
+        if railway_domain:
+            url = f"https://{railway_domain}"
     if not url.startswith("https://"):
         return None
     app = web.Application(middlewares=[guard])
     app[BOT], app[TOKEN] = bot, token
-    app.add_routes([web.get("/", index), web.get("/api/me", me), web.post("/api/daily", daily),
+    app.add_routes([web.get("/", index), web.get("/health", health), web.get("/api/me", me), web.post("/api/daily", daily),
                     web.get("/api/market", market), web.get("/api/top", top), web.get("/api/albums", albums), web.get("/api/packs", packs),
                     web.post(r"/api/pack/{tier:\w+}", open_pack), web.post(r"/api/wish/{card_id:\d+}", wish), web.get("/api/chest", chest), web.post("/api/chest", chest), web.get("/api/auctions", auctions),
                     web.post(r"/api/bid/{auction_id:\d+}", bid), web.post(r"/api/cancel/{listing_id:\d+}", cancel),
