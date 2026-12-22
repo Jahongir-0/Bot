@@ -47,6 +47,7 @@ from webapp.auth import sign, too_fast, verify_init_data
 logger = logging.getLogger(__name__)
 INDEX = Path(__file__).with_name("index.html")
 PAGE = 30
+_EXTENDED = {"coins", "xp", "quiz", "games", "trades", "auction", "refs", "rare", "mythic", "divine"}
 _AVATARS: dict[int, tuple[float, bytes]] = {}  # telegram_id -> (vaqt, jpeg); bo'sh bayt = rasm yo'q
 _AVATAR_TTL = 6 * 3600
 # Telegram'dan yuklangan rasmlar: har ochilishda qayta yuklamaslik uchun
@@ -609,12 +610,27 @@ async def answer_offer(request: web.Request) -> web.Response:
 
 
 async def top(request: web.Request) -> web.Response:
+    """Reyting: scope=global|power|coins|xp|quiz|games|trades|auction|refs|rare|mythic|divine, period=all|weekly|monthly."""
+    scope = request.query.get("scope", "global")
+    period = request.query.get("period", "all")
+    if period not in ("all", "weekly", "monthly"):
+        period = "all"
     async with get_session() as session:
         user = await _current_user(request, session)
-        entries = await RankingService.get_global_top(session, limit=20)
-        return web.json_response({"top": [
-            {"rank": e.rank, "avatar": _avatar(e.user.telegram_id, request.app[TOKEN]), "name": e.user.first_name, "score": e.score, "cards": e.total_cards,
-             "me": e.user.id == user.id} for e in entries]})
+        sync_runtime_ranks(await GameplayService.get_rank_definitions(session))
+        token = request.app[TOKEN]
+        if scope == "global":
+            pairs = [(e.user, e.score) for e in await RankingService.get_global_top(session, limit=20)]
+            mine, _group = await RankingService.get_user_ranks(session, user.id)
+        elif scope == "power":
+            pairs, mine = await CardLevelService.top_power(session, limit=20), 0
+        elif scope in _EXTENDED:
+            pairs, mine = await RankingService.get_extended_top(session, scope, period=period, limit=20), 0
+        else:
+            raise web.HTTPBadRequest(text="Noma'lum reyting.")
+        return web.json_response({"mine": mine, "top": [
+            {"rank": i, "avatar": _avatar(u.telegram_id, token), "name": u.first_name,
+             "score": int(value), "me": u.id == user.id} for i, (u, value) in enumerate(pairs, 1)]})
 
 
 @web.middleware
@@ -677,6 +693,7 @@ async def me(request: web.Request) -> web.Response:
             "lucky": bool((await GameplayService.get_game_config(session)).get("lucky_enabled", True)),
             "flip": bool((await GameplayService.get_game_config(session)).get("coinflip_enabled", True)),
             "packs": packs_on and limit > 0,
+            "rank": (await RankingService.get_user_ranks(session, user.id))[0],
             "user": {"avatar": _avatar(user.telegram_id, request.app[TOKEN]), "lang": user.language, "name": user.first_name, "coins": user.coins, "level": user.level,
                      "streak": user.daily_streak, "cards": user.total_cards, "vip": vip,
                      "xp": int(user.xp or 0), "unique": user.unique_cards, "username": user.username or "",
