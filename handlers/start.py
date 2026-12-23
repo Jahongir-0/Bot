@@ -253,8 +253,8 @@ async def cmd_start(
                     )
                 except Exception:
                     pass
-            else:
-                await session.rollback()
+            # Referal qo'llanmagan bo'lsa hech narsa yozilmagan: rollback() qilinmaydi, chunki u sessiyadagi
+            # fresh_user ni "eskirgan" qiladi va sessiya yopilgach DetachedInstanceError chiqadi.
         elif args.startswith("ad_") and args[3:].isdigit():
             clicked_ad = await CommunityService.record_ad_click(session, int(args[3:]))
             if clicked_ad is not None:

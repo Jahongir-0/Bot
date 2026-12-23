@@ -15,6 +15,7 @@ SUB_PERMISSIONS: Dict[str, List[Tuple[str, str]]] = {
         ("cards.add", "➕ Karta qo‘shish"),
         ("cards.edit", "✏️ Tahrirlash"),
         ("cards.level", "⭐ Daraja / tur"),
+        ("cards.power", "💪 Kuchni o‘zgartirish"),
         ("cards.delete", "🗑 O‘chirish / tiklash"),
         ("cards.give", "🎁 Userga berish"),
         ("cards.event", "🎯 Eventga qo‘shish"),

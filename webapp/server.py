@@ -36,6 +36,7 @@ from services.market_service import MarketService
 from services.pack_service import PackService
 from services.ranking_service import RankingService
 from services.admin_service import AdminService
+from services.coin_gift_service import CoinGiftService
 from services.offer_service import OfferService
 from services.settings_service import SettingsService
 from services.transfer_service import TransferService
@@ -83,6 +84,15 @@ def _details(card: Card, level: int, cfg: dict) -> dict:
         "value": CardLevelService.rank_value_for_card(card, cfg.get("_rcfg") or {}),
         "code": card.card_code,
     }
+
+
+async def _tier(session, user: User) -> Optional[dict]:
+    """Faol VIP bo'lsa: {key, name, emoji}. Obunasi yo'q yoki muddati tugagan bo'lsa None."""
+    if not CommunityService.is_vip_active(user):
+        return None
+    tiers = (await CommunityService.get_vip_config(session)).get("tiers") or {}
+    info = tiers.get(user.vip_tier) or {}
+    return {"key": str(user.vip_tier).lower(), "name": info.get("name", "VIP"), "emoji": info.get("emoji", "👑")}
 
 
 async def _current_user(request: web.Request, session) -> User:
@@ -405,12 +415,13 @@ async def gift(request: web.Request) -> web.Response:
     """Bepul sovg'a. confirm=false: faqat qabul qiluvchini ko'rsatadi, hech narsa o'zgarmaydi."""
     try:
         data = await request.json()
-        query, confirm = str(data["to"])[:64], data.get("confirm") is True
+        query, confirm = str(data.get("to", ""))[:64], data.get("confirm") is True
+        target_uid = int(data["uid"]) if data.get("uid") else None
     except (ValueError, TypeError, KeyError, AttributeError):
         return web.json_response({"ok": False, "message": tr("Username yoki ID yozing.")})
     async with get_session() as session:
         user = await _current_user(request, session)
-        other = await UserService.find_user(session, query)
+        other = await session.get(User, target_uid) if target_uid else await UserService.find_user(session, query)
         if other is None or other.id == user.id or other.is_banned:
             return web.json_response({"ok": False, "message": tr("Bunday foydalanuvchi topilmadi.")})
         if not confirm:
@@ -496,7 +507,7 @@ async def find(request: web.Request) -> web.Response:
         if kind == "players":
             found = await UserService.search_users_list(session, query, exclude_user_id=user.id, limit=12)
             return web.json_response({"players": [
-                {"name": u.first_name, "username": u.username or "", "level": u.level, "cards": u.total_cards,
+                {"uid": u.id, "name": u.first_name, "username": u.username or "", "level": u.level, "cards": u.total_cards,
                  "avatar": _avatar(u.telegram_id, token)} for u in found]})
         cfg = await CardLevelService.get_config(session)
         like = lambda col: func.lower(col).contains(query.lower(), autoescape=True)
@@ -532,7 +543,7 @@ async def owners(request: web.Request) -> web.Response:
             .order_by(UserCard.level.desc(), UserCard.id).limit(20))).all()
         token = request.app[TOKEN]
         return web.json_response({"owners": [
-            {"uc": uc, "level": lv or 1, "locked": bool(lk), "name": u.first_name,
+            {"uc": uc, "uid": u.id, "level": lv or 1, "locked": bool(lk), "name": u.first_name,
              "username": u.username or "", "avatar": _avatar(u.telegram_id, token)} for uc, lv, lk, u in rows]})
 
 
@@ -609,6 +620,61 @@ async def answer_offer(request: web.Request) -> web.Response:
     return web.json_response({"ok": True, "message": "✅"})
 
 
+async def player(request: web.Request) -> web.Response:
+    """Boshqa foydalanuvchining ochiq profili. Ko'rinishi uning VIP darajasiga qarab farq qiladi."""
+    async with get_session() as session:
+        viewer = await _current_user(request, session)
+        other = await session.get(User, int(request.match_info["uid"]))
+        hidden = await AdminService.get_excluded_admin_user_ids(session)
+        if other is None or other.is_banned or other.id in hidden:
+            raise web.HTTPNotFound(text=tr("Foydalanuvchi topilmadi."))
+        token = request.app[TOKEN]
+        cfg = await CardLevelService.get_config(session)
+        rows = (await session.execute(
+            select(Card, UserCard.id, UserCard.level, UserCard.is_locked, UserCard.is_favorite)
+            .join(UserCard, UserCard.card_id == Card.id)
+            .where(UserCard.user_id == other.id, UserCard.card_state == "OWNED")
+            .order_by(UserCard.is_favorite.desc(), Card.base_value.desc(), Card.id).limit(PAGE))).all()
+
+        def pack(row):
+            card, uc_id, level, locked, fav = row
+            return _card(card, token, favorite=bool(fav), **({} if locked else {"uc": uc_id}), **_details(card, level, cfg))
+        mine = other.id == viewer.id
+        rank = (await RankingService.get_user_ranks(session, other.id))[0]
+        return web.json_response({
+            "uid": other.id, "me": mine, "name": other.first_name, "username": other.username or "",
+            "avatar": _avatar(other.telegram_id, token), "level": other.level, "xp": int(other.xp or 0),
+            "coins": other.coins, "cards": other.total_cards, "unique": other.unique_cards, "rank": rank,
+            "streak": other.daily_streak, "tier": await _tier(session, other),
+            "favorites": [pack(r) for r in rows if r[4]][:6], "collection": [pack(r) for r in rows]})
+
+
+async def send_coins(request: web.Request) -> web.Response:
+    """Boshqa foydalanuvchiga coin yuborish (limit, komissiya va qoidalar botdagidek)."""
+    try:
+        amount = int((await request.json())["amount"])
+    except (ValueError, TypeError, KeyError, OverflowError):
+        return web.json_response({"ok": False, "message": tr("Miqdorni butun son bilan yozing.")})
+    async with get_session() as session:
+        user = await _current_user(request, session)
+        other_id = int(request.match_info["uid"])
+        async with _user_game_lock(user.id):
+            ok, message, received, _balance = await CoinGiftService.send_coins(session, user.id, other_id, amount)
+            if not ok:
+                await session.rollback()
+                return web.json_response({"ok": False, "message": tr(message)})
+            other = await session.get(User, other_id)
+            sender, receiver_tg = user.first_name, other.telegram_id
+            await CommunityService.notify_user(
+                session, other_id, "coins", "🪙 Sizga coin yuborildi!", f"{sender}: +{received:,} 🪙")
+            await session.commit()
+    try:
+        await request.app[BOT].send_message(receiver_tg, f"🪙 {sender} sizga {received:,} coin yubordi!", parse_mode=None)
+    except Exception:
+        logger.info("Coin xabari yuborilmadi: %s", receiver_tg)
+    return web.json_response({"ok": True, "message": f"✅ {received:,} 🪙"})
+
+
 async def top(request: web.Request) -> web.Response:
     """Reyting: scope=global|power|coins|xp|quiz|games|trades|auction|refs|rare|mythic|divine, period=all|weekly|monthly."""
     scope = request.query.get("scope", "global")
@@ -629,7 +695,7 @@ async def top(request: web.Request) -> web.Response:
         else:
             raise web.HTTPBadRequest(text="Noma'lum reyting.")
         return web.json_response({"mine": mine, "top": [
-            {"rank": i, "avatar": _avatar(u.telegram_id, token), "name": u.first_name,
+            {"rank": i, "uid": u.id, "avatar": _avatar(u.telegram_id, token), "name": u.first_name,
              "score": int(value), "me": u.id == user.id} for i, (u, value) in enumerate(pairs, 1)]})
 
 
@@ -694,7 +760,7 @@ async def me(request: web.Request) -> web.Response:
             "flip": bool((await GameplayService.get_game_config(session)).get("coinflip_enabled", True)),
             "packs": packs_on and limit > 0,
             "rank": (await RankingService.get_user_ranks(session, user.id))[0],
-            "user": {"avatar": _avatar(user.telegram_id, request.app[TOKEN]), "lang": user.language, "name": user.first_name, "coins": user.coins, "level": user.level,
+            "user": {"tier": await _tier(session, user), "avatar": _avatar(user.telegram_id, request.app[TOKEN]), "lang": user.language, "name": user.first_name, "coins": user.coins, "level": user.level,
                      "streak": user.daily_streak, "cards": user.total_cards, "vip": vip,
                      "xp": int(user.xp or 0), "unique": user.unique_cards, "username": user.username or "",
                      "locked": int(user.locked_coins or 0)},
@@ -753,7 +819,7 @@ async def start_webapp(bot: Bot, token: str) -> Optional[web.AppRunner]:
     app = web.Application(middlewares=[guard])
     app[BOT], app[TOKEN] = bot, token
     app.add_routes([web.get("/", index), web.get("/health", health), web.get("/api/me", me), web.post("/api/daily", daily),
-                    web.get("/api/market", market), web.get("/api/top", top), web.get(r"/api/owners/{card_id:\d+}", owners),
+                    web.get("/api/market", market), web.get("/api/top", top), web.get(r"/api/player/{uid:\d+}", player), web.post(r"/api/coins/{uid:\d+}", send_coins), web.get(r"/api/owners/{card_id:\d+}", owners),
                     web.post(r"/api/offer/{uc_id:\d+}", send_offer), web.get("/api/offers", offers),
                     web.post(r"/api/offers/{offer_id:\d+}/{action:accept|reject}", answer_offer), web.get("/api/find", find), web.get(r"/avatar/{tg_id:\d+}", avatar), web.get("/api/merge", merge), web.post(r"/api/merge/{order:\d+}", merge), web.post(r"/api/gift/{uc_id:\d+}", gift), web.get("/api/quests", quests),
                     web.post(r"/api/quests/{kind:d|w|main}", claim_quests),

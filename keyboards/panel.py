@@ -77,6 +77,7 @@ PANEL: Dict[str, dict] = {
         "parent": "cards_evt",
         "items": [
             ("📈 Daraja va narx", _v2("crules", ext="level"), "cards"),
+            ("💪 Kuch sozlamalari", _v2("crules", ext="power"), "cards.power"),
             ("🎬 Anime bo‘limi", _v2("cards", "titles_start", ext="anime", p=1), "cards"),
             ("📖 Manga bo‘limi", _v2("cards", "titles_start", ext="manga", p=1), "cards"),
             ("♻️ O‘chirilgan kartalar", _v2("cards", "view_start", ext="deleted", p=1), "cards"),
