@@ -12,6 +12,7 @@ from aiogram.utils.keyboard import InlineKeyboardBuilder
 from sqlalchemy import select
 
 from admin.filters import resolve_admin_perms, IsAdminFilter, has_admin_perm
+from admin.permissions import perm_ok
 from admin.v2.common import AdminV2States, _cancel_kb, _deny_if_no_perm
 from database.session import get_session
 from keyboards.panel import panel_text
@@ -1438,6 +1439,34 @@ async def cb_v2_edit_field_start(callback: CallbackQuery, callback_data: AdmV2Cb
         return
     field = callback_data.ext
     cid = callback_data.tid
+    if field == "power":
+        if not perm_ok(admin_perms, "cards.power", is_super_admin(callback.from_user)):
+            await callback.answer("⛔ Kuchni o‘zgartirish ruxsati sizda yo‘q. Bosh adminga murojaat qiling.", show_alert=True)
+            return
+        async with get_session() as session:
+            card = await session.get(Card, cid)
+            cfg = await CardLevelService.get_config(session)
+        if card is None:
+            await callback.answer("Karta topilmadi.", show_alert=True)
+            return
+        manual = str(cid) in cfg.get("_power_over", {})
+        auto = CardLevelService.power(card, 1, {**cfg, "_power_over": {}})
+        now = CardLevelService.power(card, 1, cfg)
+        await state.set_state(AdminV2States.waiting_card_edit_val)
+        await state.update_data(owner_tg_id=callback.from_user.id, edit_card_id=cid, edit_field="power")
+        await edit_or_answer(
+            callback,
+            f"💪 <b>{esc(card.character_name)}</b> kuchi (1-daraja)\n\n"
+            f"Hozir: <b>{now:,}</b> {'(qo‘lda belgilangan)' if manual else '(formula bo‘yicha)'}\n"
+            f"Formula bo‘yicha: <b>{auto:,}</b>\n\n"
+            "Yangi kuchni yozing (butun son). Har bir daraja shu kuchni umumiy foizga oshiradi.\n"
+            "Formulaga qaytarish uchun <code>0</code> yozing.\n<i>Bekor: /cancel</i>",
+            reply_markup=InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(
+                text="❌ Bekor (kartaga qaytish)",
+                callback_data=AdmV2Cb(owner_id=callback.from_user.id, sec="cards", act="edit_pick", tid=cid).pack(),
+            )]]),
+        )
+        return
     if field == "mtype":
         b = InlineKeyboardBuilder()
         for i in range(0, len(MEDIA_TYPES), 3):
@@ -1593,8 +1622,18 @@ async def fsm_v2_edit_card_val(message: Message, state: FSMContext) -> None:
                 await message.answer("⚠️ Musbat butun son kiriting.")
                 return
             card.base_value = int(raw)
+        elif field == "power":
+            raw = (message.text or "").strip().replace(" ", "").replace(",", "")
+            if not raw.isdigit():
+                await message.answer("⚠️ Butun son kiriting (formulaga qaytarish uchun 0).")
+                return
+            try:
+                await CardLevelService.set_card_power(session, cid, int(raw) or None)
+            except ValueError as exc:
+                await message.answer(f"⚠️ {esc(str(exc))}")
+                return
         _labels = {"img": "rasmi", "char": "personaj ismi", "anime": "media nomi", "desc": "ma’lumoti", "alias": "aliaslari",
-                   "limit": "drop limiti", "value": "narxi", "tr_en": "inglizcha tarjimasi", "tr_ru": "ruscha tarjimasi"}
+                   "limit": "drop limiti", "value": "narxi", "power": "kuchi", "tr_en": "inglizcha tarjimasi", "tr_ru": "ruscha tarjimasi"}
         await CommunityService.log_audit(
             session, message.from_user.id, "edit_card", "card", str(card.id), new_value={"field": field},
             details={"character": card.character_name, "code": card.card_code, "field": field,

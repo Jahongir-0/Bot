@@ -211,7 +211,7 @@ body.vip .chipbar button.on{background:linear-gradient(135deg,#ffe29a,#ffb22e);c
 .pprofile.paid .pav{box-shadow:0 0 44px -4px var(--t2)}
 .pprofile.tier-diamond .cover{background:linear-gradient(120deg,#79f2ff,#b273ff,#79f2ff) 0 0/200% 100%;animation:shimmer 4s linear infinite}
 @keyframes shimmer{to{background-position:-200% 0}}
-.tierbadge{display:inline-block;margin:6px 0;padding:5px 14px;border-radius:14px;font:800 12px var(--disp);color:#161126;background:linear-gradient(135deg,var(--t1),var(--t2))}
+.tierbadge{display:inline-block;margin:6px 0;padding:5px 14px;border-radius:14px;font:800 12px var(--disp);color:#161126;background:linear-gradient(135deg,var(--t1,#ffe29a),var(--t2,#ffa81f))}
 .plain{color:var(--dim);font-size:12px;margin:6px 0}
 .pprofile h3{margin:22px 0 10px;font:600 15px var(--disp);text-align:left}
 .hscroll{display:flex;gap:12px;overflow-x:auto;padding:18px 8px 14px;margin:-8px -8px 0;scrollbar-width:none}
@@ -221,6 +221,13 @@ body.vip .chipbar button.on{background:linear-gradient(135deg,#ffe29a,#ffb22e);c
 .pprofile .tiles{margin:14px 0}
 .pactions{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:14px 0 4px}
 #modal .pactions button,#modal .pactions input{max-width:none;margin:0}
+.reflink{margin:12px 0;padding:12px;border-radius:14px;background:#0006;border:1px dashed var(--line);font:600 12px ui-monospace,monospace;word-break:break-all;color:var(--accent2)}
+.vipcard{width:100%;max-width:340px;padding:18px;border-radius:24px;text-align:left;background:linear-gradient(150deg,var(--t1),var(--t2));color:#17112b;--t1:#ffe29a;--t2:#ffa81f}
+.vipcard.tier-silver{--t1:#eef2fa;--t2:#9aa8c4}.vipcard.tier-diamond{--t1:#8ff3ff;--t2:#b98cff}
+.vipcard h2{margin-bottom:8px}.vipcard p{margin:5px 0;font-weight:700}
+.vipcard .actionbar{margin-top:12px;grid-template-columns:1fr 1fr}.vipcard .actionbar button:only-child{grid-column:1/-1}
+body .vipcard button,body.vip .vipcard button{background:#17112b;color:#fff;border:0}
+body .vipcard .ghost,body.vip .vipcard .ghost{background:#ffffff66;color:#17112b}
 .empty{color:var(--dim);grid-column:1/-1;text-align:center;padding:34px}
 @media(prefers-reduced-motion:reduce){*{animation:none!important}}
 </style>
@@ -254,7 +261,7 @@ const RANKINGS = [["global", "🏆", "Umumiy", "ball"], ["power", "💪", "Kuch"
 let scope = "global", period = "all", flags = {}, sub = "shop", kind = "cards", botSell = false, heroCard = null, packsOn = false, rank = "", offset = 0, tab = "home", page = 1, seq = 0;
 
 // Til: botda tanlangan til. Matn tugunlari lug‘at bo‘yicha almashtiriladi.
-const DICT = {"en": {"Kartalar": "Cards", "Bozor": "Market", "Auksion": "Auction", "Reyting": "Ranking", "Profil": "Profile", "Barchasi": "All", "Kunlik sovg‘a": "Daily gift", "Tanga va yangi karta oling": "Get coins and a new card", "🎴 Karta paketlari": "🎴 Card packs", "🔍 Karta yoki anime nomi": "🔍 Card or anime name", "Yana ko‘rsatish": "Show more", "Yopish": "Close", "Sotib olish": "Buy", "Bozorga qo‘yish": "List for sale", "Narx (tanga)": "Price (coins)", "↩️ Sotuvdan olish": "↩️ Remove listing", "💖 Istaklar": "💖 Wishlist", "🔨 Stavka berish": "🔨 Place bid", "Ochish": "Open", "Yangi e’lonlar": "Newest", "↕️ Yangi e’lonlar": "↕️ Newest", "↕️ Avval arzoni": "↕️ Cheapest first", "↕️ Avval qimmati": "↕️ Priciest first", "Eng kuchli kartangiz": "Your strongest card", "Tanga": "Coins", "Band tanga": "Locked coins", "Jami karta": "Total cards", "Noyob karta": "Unique cards", "Kunlik seriya": "Daily streak", "Daraja": "Level", "Kuch": "Power", "Qiymati": "Value", "Rank": "Rank", "Anime": "Anime", "Karta kodi": "Card code", "Nusxalar": "Copies", "Ramka": "Frame", "Afzallik": "Perk", "📦 Sirli sandiq": "📦 Mystery chest", "🔔 Bildirishnomalar": "🔔 Notifications", "Bildirishnomalar": "Notifications", "To‘plamlarim": "My collections", "🏅 To‘liq": "🏅 Complete", "🔄 Qayta urinish": "🔄 Try again", "✅ Tekshirish": "✅ Check", "Kanallarga obuna bo‘ling": "Subscribe to the channels", "Avval kanallarga obuna bo‘ling.": "Please subscribe to the channels first.", "Karta sizniki! 🎉": "The card is yours! 🎉", "Bu sizning e’loningiz": "This is your listing", "Hali karta yo‘q. Kunlik sovg‘ani oling!": "No cards yet. Claim your daily gift!", "Bozorda hozircha karta yo‘q.": "The market is empty.", "Hozir faol auksion yo‘q.": "No active auctions.", "Reyting hozircha bo‘sh.": "The ranking is empty.", "Hozircha xabar yo‘q": "No messages yet", "Sandiq hozircha o‘chirilgan": "The chest is disabled", "Paketlar hozircha o‘chirilgan": "Packs are disabled", "Bugungi limit tugadi": "Today’s limit is used up", "Serverda xato, keyinroq urinib ko‘ring.": "Server error, try again later.", "🪙 Tanga tashlash": "🪙 Coin flip", "Garovni va tomonni tanlang": "Choose a bet and a side", "🦅 Gerb": "🦅 Heads", "🔢 Raqam": "🔢 Tails", "🔁 Yana o‘ynash": "🔁 Play again", "🃏 Omadli karta": "🃏 Lucky card", "Bitta kartani tanlang": "Pick one card", "⬆️ Tasdiqlash": "⬆️ Confirm", "🤖 Botga sotish": "🤖 Sell to bot", "Ha, sotaman": "Yes, sell", "❤️ Bu sevimli kartangiz": "❤️ This is your favourite", "🖼 Bu karta vitrinada": "🖼 This card is showcased", "Sotilgan karta qaytmaydi": "A sold card cannot be restored", "🎯 Vazifalar": "🎯 Quests", "Vazifalar": "Quests", "Kunlik vazifalar": "Daily quests", "Haftalik vazifalar": "Weekly quests", "Asosiy vazifalar": "Main quests", "🎁 Mukofotni olish": "🎁 Claim reward", "🎁 Sovg‘a qilish": "🎁 Send as gift", "Kimga sovg‘a qilasiz?": "Who is it for?", "@username yoki ID": "@username or ID", "🔍 Topish": "🔍 Find", "🎁 Ha, yuboraman": "🎁 Yes, send", "Yuborilgan karta qaytmaydi": "A sent card cannot be restored", "🔮 Kartalarni birlashtirish": "🔮 Merge cards", "Birlashtirish": "Merge", "Birlashtirish hozircha o‘chirilgan": "Merging is disabled", "Ha, birlashtiraman": "Yes, merge", "Berilgan kartalar qaytmaydi. Sevimli, vitrinadagi va kuchaytirilganlari olinmaydi.": "Cards used cannot be restored. Favourite, showcased and upgraded cards are kept.", "Bosh": "Home", "🛒 Bozor": "🛒 Market", "🔨 Auksion": "🔨 Auction", "🔍 Qidiruv": "🔍 Search", "🃏 Kartalar": "🃏 Cards", "👥 O‘yinchilar": "👥 Players", "🔍 Ism yoki @username": "🔍 Name or @username", "🔒 Sizda yo‘q": "🔒 Not owned", "Sirli sandiq": "Mystery chest", "Omadli karta": "Lucky card", "Tanga tashlash": "Coin flip", "Xabarlar": "Messages", "Username": "Username", "Karta yoki anime nomini yozing (kamida 2 harf).": "Type a card or anime name (at least 2 letters).", "Ism yoki @username yozing.": "Type a name or @username.", "Hech narsa topilmadi.": "Nothing found.", "👑 VIP": "👑 VIP", "👥 Egalari": "👥 Owners", "Egalari": "Owners", "Takliflar": "Offers", "📩 Kelgan takliflar": "📩 Incoming offers", "📤 Yuborganlarim": "📤 Sent by me", "🪙 Coin taklif qilish": "🪙 Offer coins", "🎴 Karta almashish": "🎴 Swap a card", "Qaysi kartangizni berasiz?": "Which card will you give?", "✅ Taklif yuborildi": "✅ Offer sent", "Hozircha yo‘q": "None yet", "Bu kartaning boshqa egasi yo‘q": "Nobody else owns this card", "Almashish uchun bo‘sh kartangiz yo‘q": "You have no free card to swap", "Barcha vaqt": "All time", "Shu hafta": "This week", "Shu oy": "This month", "🏆 Umumiy": "🏆 Overall", "🏆 Reyting": "🏆 Ranking", "💪 Kuch": "💪 Power", "🪙 Boylik": "🪙 Wealth", "⚡ Daraja": "⚡ Level", "🧠 Viktorina": "🧠 Quiz", "🎲 O‘yinlar": "🎲 Games", "🤝 Savdo": "🤝 Trading", "👥 Do‘stlar": "👥 Friends", "⭐ Yuqori rank": "⭐ High rank", "Umumiy": "Overall", "Boylik": "Wealth", "Viktorina": "Quiz", "O‘yinlar": "Games", "Savdo": "Trading", "Do‘stlar": "Friends", "Yuqori rank": "High rank", "ball": "pts", "kuch": "power", "tanga": "coins", "g‘alaba": "wins", "yutuq": "wins", "kishi": "people", "do‘st": "friends", "karta": "cards", "Reytingdagi o‘rnim": "My ranking", "Sizning o‘rningiz: ": "Your position: ", "🪙 Coin yuborish": "🪙 Send coins", "🎁 Karta yuborish": "🎁 Send a card", "Yuborish": "Send", "Miqdor (tanga)": "Amount (coins)", "⭐ Sevimli kartalar": "⭐ Favourite cards", "Oddiy foydalanuvchi": "Regular user", "👤 Mening profilim": "👤 My profile", "Qaysi kartani yuborasiz?": "Which card will you send?", "Hozircha karta yo‘q": "No cards yet", "Yuborish uchun bo‘sh kartangiz yo‘q": "You have no free card to send", "Foydalanuvchi topilmadi.": "User not found."}, "ru": {"Kartalar": "Карты", "Bozor": "Рынок", "Auksion": "Аукцион", "Reyting": "Рейтинг", "Profil": "Профиль", "Barchasi": "Все", "Kunlik sovg‘a": "Подарок дня", "Tanga va yangi karta oling": "Монеты и новая карта", "🎴 Karta paketlari": "🎴 Наборы карт", "🔍 Karta yoki anime nomi": "🔍 Карта или аниме", "Yana ko‘rsatish": "Показать ещё", "Yopish": "Закрыть", "Sotib olish": "Купить", "Bozorga qo‘yish": "Выставить", "Narx (tanga)": "Цена (монеты)", "↩️ Sotuvdan olish": "↩️ Снять с продажи", "💖 Istaklar": "💖 Желания", "🔨 Stavka berish": "🔨 Сделать ставку", "Ochish": "Открыть", "Yangi e’lonlar": "Новые", "↕️ Yangi e’lonlar": "↕️ Новые", "↕️ Avval arzoni": "↕️ Сначала дешёвые", "↕️ Avval qimmati": "↕️ Сначала дорогие", "Eng kuchli kartangiz": "Ваша сильнейшая карта", "Tanga": "Монеты", "Band tanga": "Замороженные", "Jami karta": "Всего карт", "Noyob karta": "Уникальные", "Kunlik seriya": "Серия дней", "Daraja": "Уровень", "Kuch": "Сила", "Qiymati": "Стоимость", "Rank": "Ранг", "Anime": "Аниме", "Karta kodi": "Код карты", "Nusxalar": "Копии", "Ramka": "Рамка", "Afzallik": "Бонус", "📦 Sirli sandiq": "📦 Тайный сундук", "🔔 Bildirishnomalar": "🔔 Уведомления", "Bildirishnomalar": "Уведомления", "To‘plamlarim": "Мои коллекции", "🏅 To‘liq": "🏅 Полная", "🔄 Qayta urinish": "🔄 Повторить", "✅ Tekshirish": "✅ Проверить", "Kanallarga obuna bo‘ling": "Подпишитесь на каналы", "Avval kanallarga obuna bo‘ling.": "Сначала подпишитесь на каналы.", "Karta sizniki! 🎉": "Карта ваша! 🎉", "Bu sizning e’loningiz": "Это ваше объявление", "Hali karta yo‘q. Kunlik sovg‘ani oling!": "Карт пока нет. Заберите подарок дня!", "Bozorda hozircha karta yo‘q.": "На рынке пока пусто.", "Hozir faol auksion yo‘q.": "Активных аукционов нет.", "Reyting hozircha bo‘sh.": "Рейтинг пока пуст.", "Hozircha xabar yo‘q": "Сообщений пока нет", "Sandiq hozircha o‘chirilgan": "Сундук отключён", "Paketlar hozircha o‘chirilgan": "Наборы отключены", "Bugungi limit tugadi": "Лимит на сегодня исчерпан", "Serverda xato, keyinroq urinib ko‘ring.": "Ошибка сервера, попробуйте позже.", "🪙 Tanga tashlash": "🪙 Орёл и решка", "Garovni va tomonni tanlang": "Выберите ставку и сторону", "🦅 Gerb": "🦅 Орёл", "🔢 Raqam": "🔢 Решка", "🔁 Yana o‘ynash": "🔁 Ещё раз", "🃏 Omadli karta": "🃏 Счастливая карта", "Bitta kartani tanlang": "Выберите карту", "⬆️ Tasdiqlash": "⬆️ Подтвердить", "🤖 Botga sotish": "🤖 Продать боту", "Ha, sotaman": "Да, продать", "❤️ Bu sevimli kartangiz": "❤️ Это избранная карта", "🖼 Bu karta vitrinada": "🖼 Карта на витрине", "Sotilgan karta qaytmaydi": "Проданную карту не вернуть", "🎯 Vazifalar": "🎯 Задания", "Vazifalar": "Задания", "Kunlik vazifalar": "Ежедневные задания", "Haftalik vazifalar": "Еженедельные задания", "Asosiy vazifalar": "Основные задания", "🎁 Mukofotni olish": "🎁 Забрать награду", "🎁 Sovg‘a qilish": "🎁 Подарить", "Kimga sovg‘a qilasiz?": "Кому подарить?", "@username yoki ID": "@username или ID", "🔍 Topish": "🔍 Найти", "🎁 Ha, yuboraman": "🎁 Да, отправить", "Yuborilgan karta qaytmaydi": "Отправленную карту не вернуть", "🔮 Kartalarni birlashtirish": "🔮 Объединить карты", "Birlashtirish": "Объединение", "Birlashtirish hozircha o‘chirilgan": "Объединение отключено", "Ha, birlashtiraman": "Да, объединить", "Berilgan kartalar qaytmaydi. Sevimli, vitrinadagi va kuchaytirilganlari olinmaydi.": "Карты не вернуть. Избранные, витринные и улучшенные не используются.", "Bosh": "Главная", "🛒 Bozor": "🛒 Рынок", "🔨 Auksion": "🔨 Аукцион", "🔍 Qidiruv": "🔍 Поиск", "🃏 Kartalar": "🃏 Карты", "👥 O‘yinchilar": "👥 Игроки", "🔍 Ism yoki @username": "🔍 Имя или @username", "🔒 Sizda yo‘q": "🔒 Нет у вас", "Sirli sandiq": "Тайный сундук", "Omadli karta": "Счастливая карта", "Tanga tashlash": "Орёл и решка", "Xabarlar": "Сообщения", "Username": "Username", "Karta yoki anime nomini yozing (kamida 2 harf).": "Введите карту или аниме (минимум 2 буквы).", "Ism yoki @username yozing.": "Введите имя или @username.", "Hech narsa topilmadi.": "Ничего не найдено.", "👑 VIP": "👑 VIP", "👥 Egalari": "👥 Владельцы", "Egalari": "Владельцы", "Takliflar": "Предложения", "📩 Kelgan takliflar": "📩 Входящие предложения", "📤 Yuborganlarim": "📤 Отправленные", "🪙 Coin taklif qilish": "🪙 Предложить монеты", "🎴 Karta almashish": "🎴 Обменять карту", "Qaysi kartangizni berasiz?": "Какую карту отдадите?", "✅ Taklif yuborildi": "✅ Предложение отправлено", "Hozircha yo‘q": "Пока нет", "Bu kartaning boshqa egasi yo‘q": "Других владельцев нет", "Almashish uchun bo‘sh kartangiz yo‘q": "Нет свободных карт для обмена", "Barcha vaqt": "За всё время", "Shu hafta": "На этой неделе", "Shu oy": "В этом месяце", "🏆 Umumiy": "🏆 Общий", "🏆 Reyting": "🏆 Рейтинг", "💪 Kuch": "💪 Сила", "🪙 Boylik": "🪙 Богатство", "⚡ Daraja": "⚡ Уровень", "🧠 Viktorina": "🧠 Викторина", "🎲 O‘yinlar": "🎲 Игры", "🤝 Savdo": "🤝 Торговля", "👥 Do‘stlar": "👥 Друзья", "⭐ Yuqori rank": "⭐ Высокий ранг", "Umumiy": "Общий", "Boylik": "Богатство", "Viktorina": "Викторина", "O‘yinlar": "Игры", "Savdo": "Торговля", "Do‘stlar": "Друзья", "Yuqori rank": "Высокий ранг", "ball": "баллов", "kuch": "сила", "tanga": "монет", "g‘alaba": "побед", "yutuq": "побед", "kishi": "чел.", "do‘st": "друзей", "karta": "карт", "Reytingdagi o‘rnim": "Моё место в рейтинге", "Sizning o‘rningiz: ": "Ваше место: ", "🪙 Coin yuborish": "🪙 Отправить монеты", "🎁 Karta yuborish": "🎁 Отправить карту", "Yuborish": "Отправить", "Miqdor (tanga)": "Сумма (монеты)", "⭐ Sevimli kartalar": "⭐ Избранные карты", "Oddiy foydalanuvchi": "Обычный пользователь", "👤 Mening profilim": "👤 Мой профиль", "Qaysi kartani yuborasiz?": "Какую карту отправить?", "Hozircha karta yo‘q": "Карт пока нет", "Yuborish uchun bo‘sh kartangiz yo‘q": "Нет свободных карт для отправки", "Foydalanuvchi topilmadi.": "Пользователь не найден."}};
+const DICT = {"en": {"Kartalar": "Cards", "Bozor": "Market", "Auksion": "Auction", "Reyting": "Ranking", "Profil": "Profile", "Barchasi": "All", "Kunlik sovg‘a": "Daily gift", "Tanga va yangi karta oling": "Get coins and a new card", "🎴 Karta paketlari": "🎴 Card packs", "🔍 Karta yoki anime nomi": "🔍 Card or anime name", "Yana ko‘rsatish": "Show more", "Yopish": "Close", "Sotib olish": "Buy", "Bozorga qo‘yish": "List for sale", "Narx (tanga)": "Price (coins)", "↩️ Sotuvdan olish": "↩️ Remove listing", "💖 Istaklar": "💖 Wishlist", "🔨 Stavka berish": "🔨 Place bid", "Ochish": "Open", "Yangi e’lonlar": "Newest", "↕️ Yangi e’lonlar": "↕️ Newest", "↕️ Avval arzoni": "↕️ Cheapest first", "↕️ Avval qimmati": "↕️ Priciest first", "Eng kuchli kartangiz": "Your strongest card", "Tanga": "Coins", "Band tanga": "Locked coins", "Jami karta": "Total cards", "Noyob karta": "Unique cards", "Kunlik seriya": "Daily streak", "Daraja": "Level", "Kuch": "Power", "Qiymati": "Value", "Rank": "Rank", "Anime": "Anime", "Karta kodi": "Card code", "Nusxalar": "Copies", "Ramka": "Frame", "Afzallik": "Perk", "📦 Sirli sandiq": "📦 Mystery chest", "🔔 Bildirishnomalar": "🔔 Notifications", "Bildirishnomalar": "Notifications", "To‘plamlarim": "My collections", "🏅 To‘liq": "🏅 Complete", "🔄 Qayta urinish": "🔄 Try again", "✅ Tekshirish": "✅ Check", "Kanallarga obuna bo‘ling": "Subscribe to the channels", "Avval kanallarga obuna bo‘ling.": "Please subscribe to the channels first.", "Karta sizniki! 🎉": "The card is yours! 🎉", "Bu sizning e’loningiz": "This is your listing", "Hali karta yo‘q. Kunlik sovg‘ani oling!": "No cards yet. Claim your daily gift!", "Bozorda hozircha karta yo‘q.": "The market is empty.", "Hozir faol auksion yo‘q.": "No active auctions.", "Reyting hozircha bo‘sh.": "The ranking is empty.", "Hozircha xabar yo‘q": "No messages yet", "Sandiq hozircha o‘chirilgan": "The chest is disabled", "Paketlar hozircha o‘chirilgan": "Packs are disabled", "Bugungi limit tugadi": "Today’s limit is used up", "Serverda xato, keyinroq urinib ko‘ring.": "Server error, try again later.", "🪙 Tanga tashlash": "🪙 Coin flip", "Garovni va tomonni tanlang": "Choose a bet and a side", "🦅 Gerb": "🦅 Heads", "🔢 Raqam": "🔢 Tails", "🔁 Yana o‘ynash": "🔁 Play again", "🃏 Omadli karta": "🃏 Lucky card", "Bitta kartani tanlang": "Pick one card", "⬆️ Tasdiqlash": "⬆️ Confirm", "🤖 Botga sotish": "🤖 Sell to bot", "Ha, sotaman": "Yes, sell", "❤️ Bu sevimli kartangiz": "❤️ This is your favourite", "🖼 Bu karta vitrinada": "🖼 This card is showcased", "Sotilgan karta qaytmaydi": "A sold card cannot be restored", "🎯 Vazifalar": "🎯 Quests", "Vazifalar": "Quests", "Kunlik vazifalar": "Daily quests", "Haftalik vazifalar": "Weekly quests", "Asosiy vazifalar": "Main quests", "🎁 Mukofotni olish": "🎁 Claim reward", "🎁 Sovg‘a qilish": "🎁 Send as gift", "Kimga sovg‘a qilasiz?": "Who is it for?", "@username yoki ID": "@username or ID", "🔍 Topish": "🔍 Find", "🎁 Ha, yuboraman": "🎁 Yes, send", "Yuborilgan karta qaytmaydi": "A sent card cannot be restored", "🔮 Kartalarni birlashtirish": "🔮 Merge cards", "Birlashtirish": "Merge", "Birlashtirish hozircha o‘chirilgan": "Merging is disabled", "Ha, birlashtiraman": "Yes, merge", "Berilgan kartalar qaytmaydi. Sevimli, vitrinadagi va kuchaytirilganlari olinmaydi.": "Cards used cannot be restored. Favourite, showcased and upgraded cards are kept.", "Bosh": "Home", "🛒 Bozor": "🛒 Market", "🔨 Auksion": "🔨 Auction", "🔍 Qidiruv": "🔍 Search", "🃏 Kartalar": "🃏 Cards", "👥 O‘yinchilar": "👥 Players", "🔍 Ism yoki @username": "🔍 Name or @username", "🔒 Sizda yo‘q": "🔒 Not owned", "Sirli sandiq": "Mystery chest", "Omadli karta": "Lucky card", "Tanga tashlash": "Coin flip", "Xabarlar": "Messages", "Username": "Username", "Karta yoki anime nomini yozing (kamida 2 harf).": "Type a card or anime name (at least 2 letters).", "Ism yoki @username yozing.": "Type a name or @username.", "Hech narsa topilmadi.": "Nothing found.", "👑 VIP": "👑 VIP", "👥 Egalari": "👥 Owners", "Egalari": "Owners", "Takliflar": "Offers", "📩 Kelgan takliflar": "📩 Incoming offers", "📤 Yuborganlarim": "📤 Sent by me", "🪙 Coin taklif qilish": "🪙 Offer coins", "🎴 Karta almashish": "🎴 Swap a card", "Qaysi kartangizni berasiz?": "Which card will you give?", "✅ Taklif yuborildi": "✅ Offer sent", "Hozircha yo‘q": "None yet", "Bu kartaning boshqa egasi yo‘q": "Nobody else owns this card", "Almashish uchun bo‘sh kartangiz yo‘q": "You have no free card to swap", "Barcha vaqt": "All time", "Shu hafta": "This week", "Shu oy": "This month", "🏆 Umumiy": "🏆 Overall", "🏆 Reyting": "🏆 Ranking", "💪 Kuch": "💪 Power", "🪙 Boylik": "🪙 Wealth", "⚡ Daraja": "⚡ Level", "🧠 Viktorina": "🧠 Quiz", "🎲 O‘yinlar": "🎲 Games", "🤝 Savdo": "🤝 Trading", "👥 Do‘stlar": "👥 Friends", "⭐ Yuqori rank": "⭐ High rank", "Umumiy": "Overall", "Boylik": "Wealth", "Viktorina": "Quiz", "O‘yinlar": "Games", "Savdo": "Trading", "Do‘stlar": "Friends", "Yuqori rank": "High rank", "ball": "pts", "kuch": "power", "tanga": "coins", "g‘alaba": "wins", "yutuq": "wins", "kishi": "people", "do‘st": "friends", "karta": "cards", "Reytingdagi o‘rnim": "My ranking", "Sizning o‘rningiz: ": "Your position: ", "🪙 Coin yuborish": "🪙 Send coins", "🎁 Karta yuborish": "🎁 Send a card", "Yuborish": "Send", "Miqdor (tanga)": "Amount (coins)", "⭐ Sevimli kartalar": "⭐ Favourite cards", "Oddiy foydalanuvchi": "Regular user", "👤 Mening profilim": "👤 My profile", "Qaysi kartani yuborasiz?": "Which card will you send?", "Hozircha karta yo‘q": "No cards yet", "Yuborish uchun bo‘sh kartangiz yo‘q": "You have no free card to send", "Foydalanuvchi topilmadi.": "User not found.", "❤️ Sevimli": "❤️ Favourite", "💔 Sevimlidan olish": "💔 Remove favourite", "🖼 Vitrinaga": "🖼 Showcase", "🖼 Vitrinadan olish": "🖼 Remove from showcase", "👥 Do‘stlarni taklif qiling": "👥 Invite friends", "Do‘stlarni taklif qilish": "Invite friends", "Siz olasiz": "You get", "Do‘stingiz oladi": "Your friend gets", "Taklif qilganlar": "Invited", "📤 Telegram’da ulashish": "📤 Share on Telegram", "📋 Havolani nusxalash": "📋 Copy link", "✅ Nusxalandi": "✅ Copied", "Istaklar ro‘yxati": "Wishlist", "Istaklar ro‘yxati bo‘sh. Qidiruvdan kartani toping va 💖 bosing.": "Your wishlist is empty. Find a card in Search and tap 💖.", "VIP obuna": "VIP subscription", "💎 VIP": "💎 VIP", "VIP": "VIP", "Hozircha oddiy status": "Regular status for now", "🎁 Kunlik bonus": "🎁 Daily bonus", "🚫 Reklamasiz": "🚫 No ads", "🔓 Majburiy obunalardan ozod": "🔓 No forced subscriptions", "VIP hozircha o‘chirilgan": "VIP is disabled for now", "Til / Language": "Language"}, "ru": {"Kartalar": "Карты", "Bozor": "Рынок", "Auksion": "Аукцион", "Reyting": "Рейтинг", "Profil": "Профиль", "Barchasi": "Все", "Kunlik sovg‘a": "Подарок дня", "Tanga va yangi karta oling": "Монеты и новая карта", "🎴 Karta paketlari": "🎴 Наборы карт", "🔍 Karta yoki anime nomi": "🔍 Карта или аниме", "Yana ko‘rsatish": "Показать ещё", "Yopish": "Закрыть", "Sotib olish": "Купить", "Bozorga qo‘yish": "Выставить", "Narx (tanga)": "Цена (монеты)", "↩️ Sotuvdan olish": "↩️ Снять с продажи", "💖 Istaklar": "💖 Желания", "🔨 Stavka berish": "🔨 Сделать ставку", "Ochish": "Открыть", "Yangi e’lonlar": "Новые", "↕️ Yangi e’lonlar": "↕️ Новые", "↕️ Avval arzoni": "↕️ Сначала дешёвые", "↕️ Avval qimmati": "↕️ Сначала дорогие", "Eng kuchli kartangiz": "Ваша сильнейшая карта", "Tanga": "Монеты", "Band tanga": "Замороженные", "Jami karta": "Всего карт", "Noyob karta": "Уникальные", "Kunlik seriya": "Серия дней", "Daraja": "Уровень", "Kuch": "Сила", "Qiymati": "Стоимость", "Rank": "Ранг", "Anime": "Аниме", "Karta kodi": "Код карты", "Nusxalar": "Копии", "Ramka": "Рамка", "Afzallik": "Бонус", "📦 Sirli sandiq": "📦 Тайный сундук", "🔔 Bildirishnomalar": "🔔 Уведомления", "Bildirishnomalar": "Уведомления", "To‘plamlarim": "Мои коллекции", "🏅 To‘liq": "🏅 Полная", "🔄 Qayta urinish": "🔄 Повторить", "✅ Tekshirish": "✅ Проверить", "Kanallarga obuna bo‘ling": "Подпишитесь на каналы", "Avval kanallarga obuna bo‘ling.": "Сначала подпишитесь на каналы.", "Karta sizniki! 🎉": "Карта ваша! 🎉", "Bu sizning e’loningiz": "Это ваше объявление", "Hali karta yo‘q. Kunlik sovg‘ani oling!": "Карт пока нет. Заберите подарок дня!", "Bozorda hozircha karta yo‘q.": "На рынке пока пусто.", "Hozir faol auksion yo‘q.": "Активных аукционов нет.", "Reyting hozircha bo‘sh.": "Рейтинг пока пуст.", "Hozircha xabar yo‘q": "Сообщений пока нет", "Sandiq hozircha o‘chirilgan": "Сундук отключён", "Paketlar hozircha o‘chirilgan": "Наборы отключены", "Bugungi limit tugadi": "Лимит на сегодня исчерпан", "Serverda xato, keyinroq urinib ko‘ring.": "Ошибка сервера, попробуйте позже.", "🪙 Tanga tashlash": "🪙 Орёл и решка", "Garovni va tomonni tanlang": "Выберите ставку и сторону", "🦅 Gerb": "🦅 Орёл", "🔢 Raqam": "🔢 Решка", "🔁 Yana o‘ynash": "🔁 Ещё раз", "🃏 Omadli karta": "🃏 Счастливая карта", "Bitta kartani tanlang": "Выберите карту", "⬆️ Tasdiqlash": "⬆️ Подтвердить", "🤖 Botga sotish": "🤖 Продать боту", "Ha, sotaman": "Да, продать", "❤️ Bu sevimli kartangiz": "❤️ Это избранная карта", "🖼 Bu karta vitrinada": "🖼 Карта на витрине", "Sotilgan karta qaytmaydi": "Проданную карту не вернуть", "🎯 Vazifalar": "🎯 Задания", "Vazifalar": "Задания", "Kunlik vazifalar": "Ежедневные задания", "Haftalik vazifalar": "Еженедельные задания", "Asosiy vazifalar": "Основные задания", "🎁 Mukofotni olish": "🎁 Забрать награду", "🎁 Sovg‘a qilish": "🎁 Подарить", "Kimga sovg‘a qilasiz?": "Кому подарить?", "@username yoki ID": "@username или ID", "🔍 Topish": "🔍 Найти", "🎁 Ha, yuboraman": "🎁 Да, отправить", "Yuborilgan karta qaytmaydi": "Отправленную карту не вернуть", "🔮 Kartalarni birlashtirish": "🔮 Объединить карты", "Birlashtirish": "Объединение", "Birlashtirish hozircha o‘chirilgan": "Объединение отключено", "Ha, birlashtiraman": "Да, объединить", "Berilgan kartalar qaytmaydi. Sevimli, vitrinadagi va kuchaytirilganlari olinmaydi.": "Карты не вернуть. Избранные, витринные и улучшенные не используются.", "Bosh": "Главная", "🛒 Bozor": "🛒 Рынок", "🔨 Auksion": "🔨 Аукцион", "🔍 Qidiruv": "🔍 Поиск", "🃏 Kartalar": "🃏 Карты", "👥 O‘yinchilar": "👥 Игроки", "🔍 Ism yoki @username": "🔍 Имя или @username", "🔒 Sizda yo‘q": "🔒 Нет у вас", "Sirli sandiq": "Тайный сундук", "Omadli karta": "Счастливая карта", "Tanga tashlash": "Орёл и решка", "Xabarlar": "Сообщения", "Username": "Username", "Karta yoki anime nomini yozing (kamida 2 harf).": "Введите карту или аниме (минимум 2 буквы).", "Ism yoki @username yozing.": "Введите имя или @username.", "Hech narsa topilmadi.": "Ничего не найдено.", "👑 VIP": "👑 VIP", "👥 Egalari": "👥 Владельцы", "Egalari": "Владельцы", "Takliflar": "Предложения", "📩 Kelgan takliflar": "📩 Входящие предложения", "📤 Yuborganlarim": "📤 Отправленные", "🪙 Coin taklif qilish": "🪙 Предложить монеты", "🎴 Karta almashish": "🎴 Обменять карту", "Qaysi kartangizni berasiz?": "Какую карту отдадите?", "✅ Taklif yuborildi": "✅ Предложение отправлено", "Hozircha yo‘q": "Пока нет", "Bu kartaning boshqa egasi yo‘q": "Других владельцев нет", "Almashish uchun bo‘sh kartangiz yo‘q": "Нет свободных карт для обмена", "Barcha vaqt": "За всё время", "Shu hafta": "На этой неделе", "Shu oy": "В этом месяце", "🏆 Umumiy": "🏆 Общий", "🏆 Reyting": "🏆 Рейтинг", "💪 Kuch": "💪 Сила", "🪙 Boylik": "🪙 Богатство", "⚡ Daraja": "⚡ Уровень", "🧠 Viktorina": "🧠 Викторина", "🎲 O‘yinlar": "🎲 Игры", "🤝 Savdo": "🤝 Торговля", "👥 Do‘stlar": "👥 Друзья", "⭐ Yuqori rank": "⭐ Высокий ранг", "Umumiy": "Общий", "Boylik": "Богатство", "Viktorina": "Викторина", "O‘yinlar": "Игры", "Savdo": "Торговля", "Do‘stlar": "Друзья", "Yuqori rank": "Высокий ранг", "ball": "баллов", "kuch": "сила", "tanga": "монет", "g‘alaba": "побед", "yutuq": "побед", "kishi": "чел.", "do‘st": "друзей", "karta": "карт", "Reytingdagi o‘rnim": "Моё место в рейтинге", "Sizning o‘rningiz: ": "Ваше место: ", "🪙 Coin yuborish": "🪙 Отправить монеты", "🎁 Karta yuborish": "🎁 Отправить карту", "Yuborish": "Отправить", "Miqdor (tanga)": "Сумма (монеты)", "⭐ Sevimli kartalar": "⭐ Избранные карты", "Oddiy foydalanuvchi": "Обычный пользователь", "👤 Mening profilim": "👤 Мой профиль", "Qaysi kartani yuborasiz?": "Какую карту отправить?", "Hozircha karta yo‘q": "Карт пока нет", "Yuborish uchun bo‘sh kartangiz yo‘q": "Нет свободных карт для отправки", "Foydalanuvchi topilmadi.": "Пользователь не найден.", "❤️ Sevimli": "❤️ Избранное", "💔 Sevimlidan olish": "💔 Убрать из избранного", "🖼 Vitrinaga": "🖼 На витрину", "🖼 Vitrinadan olish": "🖼 Убрать с витрины", "👥 Do‘stlarni taklif qiling": "👥 Пригласите друзей", "Do‘stlarni taklif qilish": "Пригласить друзей", "Siz olasiz": "Вы получите", "Do‘stingiz oladi": "Друг получит", "Taklif qilganlar": "Приглашено", "📤 Telegram’da ulashish": "📤 Поделиться в Telegram", "📋 Havolani nusxalash": "📋 Скопировать ссылку", "✅ Nusxalandi": "✅ Скопировано", "Istaklar ro‘yxati": "Список желаний", "Istaklar ro‘yxati bo‘sh. Qidiruvdan kartani toping va 💖 bosing.": "Список желаний пуст. Найдите карту в поиске и нажмите 💖.", "VIP obuna": "VIP-подписка", "💎 VIP": "💎 VIP", "VIP": "VIP", "Hozircha oddiy status": "Пока обычный статус", "🎁 Kunlik bonus": "🎁 Ежедневный бонус", "🚫 Reklamasiz": "🚫 Без рекламы", "🔓 Majburiy obunalardan ozod": "🔓 Без обязательных подписок", "VIP hozircha o‘chirilgan": "VIP временно отключён", "Til / Language": "Язык"}};
 const PATTERNS = [["(\\d+)-daraja( VIP)?$", "Level $1$2", "Уровень $1$2"], ["(\\d+) lvl$", "$1 lvl", "$1 ур."], ["Bugun yana (\\d+) ta$", "$1 left today", "Осталось сегодня: $1"], ["(.*) tangaga ochish$", "Open for $1 coins", "Открыть за $1 монет"], ["(.*, )(\\d+/\\d+) daraja$", "$1level $2", "$1уровень $2"], ["⬆️ (.*) tangaga kuchaytirish$", "⬆️ Upgrade for $1 coins", "⬆️ Улучшить за $1 монет"], ["(.*) tanga sarflanadi$", "Costs $1 coins", "Будет потрачено: $1 монет"], ["(\\d[\\d.,\\s]*) tanga$", "$1 coins", "$1 монет"], ["(\\d+)-daraja · (\\d+) karta$", "Level $1 · $2 cards", "Уровень $1 · $2 карт"], ["(.*) · (\\d+)-daraja · (\\d+)/250 XP$", "$1 · Level $2 · $3/250 XP", "$1 · Уровень $2 · $3/250 XP"], ["(\\d+)-daraja · (\\d+)/250 XP$", "Level $1 · $2/250 XP", "Уровень $1 · $2/250 XP"]].map(([re, en, ru]) => [new RegExp("^" + re), {en, ru}]);
 let lang = "uz";
 function translate(node) {
@@ -485,6 +492,104 @@ async function openOffer(c, o) {
   $("modal").lastChild.before(amount, coins, swap);
 }
 
+function openSettings() {
+  const names = {uz: "🇺🇿 O‘zbekcha", en: "🇬🇧 English", ru: "🇷🇺 Русский"};
+  const row = el("div", "actionbar");
+  for (const code of ["uz", "en", "ru"]) {
+    const b = el("button", code === (flags.user?.lang || "uz") ? "" : "ghost", names[code]);
+    b.classList.add("wide");
+    b.onclick = async () => {
+      b.disabled = true;
+      try { await api("/api/lang", "POST", {lang: code}); location.reload(); } catch (e) { show([], e.message); }
+    };
+    row.append(b);
+  }
+  show([row], "🌐 Til / Language");
+}
+
+async function openVip() {
+  try {
+    const v = await api("/api/vip"), f = n => n.toLocaleString("uz");
+    if (!v.enabled) return show([], "VIP hozircha o‘chirilgan");
+    const nodes = [];
+    nodes.push(el("div", v.tier ? "tierbadge" : "plain", v.tier ? `${v.tier.emoji} ${v.tier.name} · ${v.until} gacha` : "Hozircha oddiy status"));
+    for (const t of v.tiers) {
+      const card = el("div", `vipcard tier-${t.key.toLowerCase()}`);
+      card.append(el("h2", "", `${t.emoji} ${t.name}`), el("p", "", `🎁 Kunlik bonus ×${t.mult}`));
+      if (t.ads) card.append(el("p", "", "🚫 Reklamasiz"));
+      if (t.sub) card.append(el("p", "", "🔓 Majburiy obunalardan ozod"));
+      card.append(el("p", "", `⏳ ${t.days} kun`));
+      const row = el("div", "actionbar");
+      if (t.coins > 0) {
+        const coins = el("button", "", `🪙 ${f(t.coins)}`);
+        coins.onclick = async () => {
+          coins.disabled = true;
+          try {
+            const r = await api(`/api/vip/${t.key}/coins`, "POST");
+            if (r.ok) { burst(); tg?.HapticFeedback?.notificationOccurred("success"); await refreshHeader(); }
+            show([], r.message);
+          } catch (e) { show([], e.message); }
+        };
+        row.append(coins);
+      }
+      if (v.stars_on && t.stars > 0) {
+        const stars = el("button", "ghost", `⭐ ${f(t.stars)}`);
+        stars.onclick = async () => {
+          stars.disabled = true;
+          try {
+            const r = await api(`/api/vip/${t.key}/stars`, "POST");
+            if (!r.ok) return show([], r.message);
+            if (tg?.openInvoice) tg.openInvoice(r.url, async status => { if (status === "paid") { burst(); await refreshHeader(); show([], "💎 ✅"); } stars.disabled = false; });
+            else window.open(r.url, "_blank");
+          } catch (e) { show([], e.message); }
+        };
+        row.append(stars);
+      }
+      card.append(row);
+      nodes.push(card);
+    }
+    show(nodes, "💎 VIP");
+  } catch (e) { show([], e.message); }
+}
+
+async function openReferral() {
+  try {
+    const r = await api("/api/referral"), f = n => n.toLocaleString("uz");
+    const box = el("div", "details"), link = el("div", "reflink", r.link || "—");
+    box.append(el("h2", "", "👥 Do‘stlarni taklif qiling"));
+    for (const [k, v] of [["Siz olasiz", `+${f(r.inviter)} 🪙`], ["Do‘stingiz oladi", `+${f(r.invitee)} 🪙`], ["Taklif qilganlar", f(r.count)]]) {
+      const line = el("p", "", k);
+      line.append(el("b", "", v));
+      box.append(line);
+    }
+    box.append(link);
+    const send = el("button", "", "📤 Telegram’da ulashish"), copy = el("button", "ghost", "📋 Havolani nusxalash");
+    send.onclick = () => {
+      const url = `https://t.me/share/url?url=${encodeURIComponent(r.link)}&text=${encodeURIComponent("AniCollect: anime kartalarni yig‘ing! 🎴")}`;
+      tg ? tg.openTelegramLink(url) : window.open(url, "_blank");
+    };
+    copy.onclick = async () => {
+      try { await navigator.clipboard.writeText(r.link); copy.textContent = T("✅ Nusxalandi"); } catch (e) { copy.textContent = r.link; }
+    };
+    const bar = el("div", "actionbar");
+    send.classList.add("wide");
+    bar.append(send, copy);
+    copy.classList.add("wide");
+    show([box, bar], "");
+  } catch (e) { show([], e.message); }
+}
+
+async function openWishlist() {
+  try {
+    const {cards} = await api("/api/wishlist");
+    if (!cards.length) return show([], "Istaklar ro‘yxati bo‘sh. Qidiruvdan kartani toping va 💖 bosing.");
+    const grid = el("div", "pgrid");
+    grid.append(...cardRow(cards, openCard));
+    grid.style.cssText = "width:100%;max-width:360px";
+    show([grid], "💖 Istaklar");
+  } catch (e) { show([], e.message); }
+}
+
 async function openOffers() {
   try {
     const {incoming, outgoing} = await api("/api/offers");
@@ -599,6 +704,20 @@ function openCard(c) {
     const toBot = el("button", "", "🤖 Botga sotish");
     toBot.onclick = () => confirmBotSell(c);
     add(toBot, false, true);
+  }
+  for (const [key, field, on, off] of [["fav", "fav", "💔 Sevimlidan olish", "❤️ Sevimli"], ["show", "show", "🖼 Vitrinadan olish", "🖼 Vitrinaga"]]) {
+    const b = el("button", "", c[field] ? on : off);
+    b.onclick = async () => {
+      b.disabled = true;
+      try {
+        const r = await api(`/api/mark/${key}/${c.uc}`, "POST");
+        c[field] = r.state;
+        b.textContent = T(r.state ? on : off);
+        tg?.HapticFeedback?.impactOccurred("light");
+      } catch (e) { b.textContent = e.message; }
+      b.disabled = false;
+    };
+    add(b, false, true);
   }
   const price = el("input"), sell = el("button", "", "Bozorga qo‘yish");
   price.type = "number"; price.inputMode = "numeric"; price.placeholder = "Narx (tanga)";
@@ -1127,7 +1246,7 @@ async function loadMe() {
     }
     head.append(tiles);
     const links = el("div", "links");
-    for (const [icon, label, fn] of [["🎯", "Vazifalar", openQuests], ["📩", "Takliflar", openOffers], ["🔔", "Xabarlar", openNotes]]) {
+    for (const [icon, label, fn] of [["💎", "VIP obuna", openVip], ["👥", "Do‘stlarni taklif qilish", openReferral], ["💖", "Istaklar ro‘yxati", openWishlist], ["⚙️", "Til / Language", openSettings], ["🎯", "Vazifalar", openQuests], ["📩", "Takliflar", openOffers], ["🔔", "Xabarlar", openNotes]]) {
       const b = el("button", "");
       b.append(el("i", "", icon), el("span", "", label));
       b.onclick = fn;
@@ -1248,7 +1367,7 @@ async function loadHome() {
     if (id !== seq || tab !== "home") return;
     applyMe(data);
     hero([...data.cards].sort((a, b) => b.power - a.power)[0]);
-    const tiles = [["🎯", "Vazifalar", openQuests, true], ["📦", "Sirli sandiq", openChest, data.chest], ["🃏", "Omadli karta", openLucky, data.lucky],
+    const tiles = [["💎", "VIP", openVip, true], ["👥", "Do‘stlar", openReferral, true], ["🎯", "Vazifalar", openQuests, true], ["📦", "Sirli sandiq", openChest, data.chest], ["🃏", "Omadli karta", openLucky, data.lucky],
       ["🪙", "Tanga tashlash", openFlip, data.flip], ["🔮", "Birlashtirish", openMerge, data.merge], ["📩", "Takliflar", openOffers, true], ["🔔", "Xabarlar", openNotes, true]];
     $("actions").replaceChildren(...tiles.filter(x => x[3]).map(([icon, label, fn]) => {
       const b = el("button", "", label);

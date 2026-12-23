@@ -104,11 +104,39 @@ class CardLevelService:
         cfg["merge_daily_limit"] = max(0, min(50, int(cfg.get("merge_daily_limit", 1))))
         cfg["merge_enabled"] = bool(cfg.get("merge_enabled", True))
         cfg["power_per_1000"] = max(1, min(1000, int(cfg.get("power_per_1000", 10) or 10)))
+        cfg["_power_over"] = await CardLevelService.get_power_overrides(session)
         try:  # kuch hisoblash uchun rank qiymatlari (bazaga yozilmaydi)
             cfg["_rcfg"] = await SettingsService.get_rarity_config(session)
         except Exception:  # pragma: no cover
             cfg["_rcfg"] = {}
         return cfg
+
+    @staticmethod
+    async def get_power_overrides(session: AsyncSession) -> Dict[str, int]:
+        """Admin qo'lda belgilagan kartalar kuchi: {card_id: 1-darajadagi kuch}."""
+        raw = await SettingsService.get_value(session, "card_power_overrides", {})
+        out: Dict[str, int] = {}
+        if isinstance(raw, dict):
+            for key, val in raw.items():
+                try:
+                    if int(val) > 0:
+                        out[str(int(key))] = int(val)
+                except (TypeError, ValueError):
+                    continue
+        return out
+
+    @staticmethod
+    async def set_card_power(session: AsyncSession, card_id: int, value: Optional[int]) -> None:
+        """value=None bo'lsa karta yana umumiy formula bo'yicha hisoblanadi."""
+        data = await CardLevelService.get_power_overrides(session)
+        if value is None:
+            data.pop(str(int(card_id)), None)
+        else:
+            if not (1 <= int(value) <= 1_000_000_000):
+                raise ValueError("Kuch 1 dan 1 000 000 000 gacha bo‘lishi kerak")
+            data[str(int(card_id))] = int(value)
+        await SettingsService.set_value(session, "card_power_overrides", data)
+        _POWER_CACHE["ts"] = 0.0  # reyting keshini yangilaymiz
 
     @staticmethod
     async def set_config_value(session: AsyncSession, key: str, value: Any) -> None:
@@ -193,6 +221,10 @@ class CardLevelService:
         else:
             value = CardLevelService.rank_value_for_card(card_or_rarity, rcfg)
         base = max(1, int(round(int(value) * per_1000 / 1000.0)))
+        if not isinstance(card_or_rarity, str):  # shu kartaga admin qo'lda kuch bergan bo'lsa
+            override = (cfg.get("_power_over") or {}).get(str(getattr(card_or_rarity, "id", "")))
+            if override:
+                base = int(override)
         step = float(cfg.get("power_step", 0.15))
         return int(round(base * (1 + step * (max(1, int(level)) - 1))))
 

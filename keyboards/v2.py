@@ -521,6 +521,12 @@ def admin_v2_edit_fields_kb(owner_id: int, card_id: int) -> InlineKeyboardMarkup
         )
     )
     b.row(
+        InlineKeyboardButton(
+            text="💪 Kuch (shu karta)",
+            callback_data=AdmV2Cb(owner_id=owner_id, sec="cards", act="edit_f", tid=card_id, ext="power").pack(),
+        )
+    )
+    b.row(
         InlineKeyboardButton(text="⬅️ Karta", callback_data=AdmV2Cb(owner_id=owner_id, sec="cards", act="card_det", tid=card_id).pack()),
         InlineKeyboardButton(text="📋 Ro‘yxatga qaytish", callback_data=admin_nav.back_callback(owner_id)),
     )

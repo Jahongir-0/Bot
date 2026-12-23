@@ -10,10 +10,11 @@ from pathlib import Path
 from typing import Optional
 
 from aiogram import Bot
-from aiogram.types import MenuButtonWebApp, WebAppInfo
+from aiogram.types import LabeledPrice, MenuButtonWebApp, WebAppInfo
 from aiohttp import web
-from sqlalchemy import and_, case, func, or_, select
+from sqlalchemy import and_, case, func, or_, select, update
 
+from config.settings import get_settings
 from database.session import get_session
 from handlers.games import _user_game_lock
 from handlers.pack import _pack_lock
@@ -37,11 +38,14 @@ from services.pack_service import PackService
 from services.ranking_service import RankingService
 from services.admin_service import AdminService
 from services.coin_gift_service import CoinGiftService
+from services.collection_service import CollectionService
 from services.offer_service import OfferService
 from services.settings_service import SettingsService
 from services.transfer_service import TransferService
 from services.user_service import InsufficientCoinsError, UserService
 from models.base import ensure_utc
+from middlewares.i18n_mw import LANG_CACHE
+from utils.i18n import SUPPORTED_LANGS
 from utils.translator import set_current_lang, tr
 from webapp.auth import sign, too_fast, verify_init_data
 
@@ -675,6 +679,102 @@ async def send_coins(request: web.Request) -> web.Response:
     return web.json_response({"ok": True, "message": f"✅ {received:,} 🪙"})
 
 
+async def mark(request: web.Request) -> web.Response:
+    """Sevimli (fav) yoki vitrina (show) belgisini almashtiradi."""
+    kind, uc_id = request.match_info["kind"], int(request.match_info["uc_id"])
+    async with get_session() as session:
+        user = await _current_user(request, session)
+        if kind == "fav":
+            state = await CollectionService.toggle_favorite_for_card(session, user.id, uc_id)
+        else:
+            uc = await session.get(UserCard, uc_id)
+            if uc is None or uc.user_id != user.id:
+                raise web.HTTPNotFound(text=tr("Karta topilmadi."))
+            uc.is_showcased = state = not bool(uc.is_showcased)
+        await session.commit()
+    return web.json_response({"state": bool(state)})
+
+
+async def wishlist(request: web.Request) -> web.Response:
+    async with get_session() as session:
+        user = await _current_user(request, session)
+        cfg = await CardLevelService.get_config(session)
+        cards = await AuctionWishlistService.get_user_wishlist(session, user.id)
+        out = []
+        for card in cards[:PAGE]:
+            data = _details(card, 1, cfg)
+            data.update(level=0, title="", frame="", perk="")
+            out.append(_card(card, request.app[TOKEN], owned=False, **data))
+    return web.json_response({"cards": out})
+
+
+async def referral(request: web.Request) -> web.Response:
+    async with get_session() as session:
+        user = await _current_user(request, session)
+        cfg = await SettingsService.get_referral_config(session)
+        count = int(user.referral_count or 0)
+    bot_name = (await request.app[BOT].get_me()).username or ""
+    link = f"https://t.me/{bot_name}?start=ref_{user.telegram_id}" if bot_name else ""
+    return web.json_response({"link": link, "count": count, "inviter": cfg["inviter_coins"], "invitee": cfg["invitee_coins"]})
+
+
+async def vip(request: web.Request) -> web.Response:
+    async with get_session() as session:
+        user = await _current_user(request, session)
+        cfg = await CommunityService.get_vip_config(session)
+        tiers = [{"key": key, "name": tier.get("name", key), "emoji": tier.get("emoji", "👑"), "coins": int(tier.get("coins", 0)),
+                  "stars": int(tier.get("stars", 0)), "days": int(tier.get("duration_days", 30)),
+                  "mult": float(tier.get("daily_bonus_mult", 1)), "ads": bool(tier.get("no_ads")),
+                  "sub": bool(tier.get("bypass_forced_sub"))} for key, tier in (cfg.get("tiers") or {}).items()]
+        until = ensure_utc(user.vip_until).strftime("%d.%m.%Y") if CommunityService.is_vip_active(user) else ""
+        return web.json_response({"enabled": bool(cfg.get("enabled", True)), "stars_on": bool(get_settings().enable_telegram_stars),
+                                  "tier": await _tier(session, user), "until": until, "tiers": tiers})
+
+
+async def vip_buy(request: web.Request) -> web.Response:
+    """coins: coin bilan darhol. stars: Telegram Stars hisob-fakturasi havolasini qaytaradi (to'lovni bot qabul qiladi)."""
+    tier_key, how = request.match_info["tier"], request.match_info["how"]
+    async with get_session() as session:
+        user = await _current_user(request, session)
+        cfg = await CommunityService.get_vip_config(session)
+        tier = (cfg.get("tiers") or {}).get(tier_key)
+        if not cfg.get("enabled", True) or not tier:
+            return web.json_response({"ok": False, "message": tr("VIP daraja topilmadi.")})
+        if how == "coins":
+            async with _user_game_lock(user.id):
+                ok, message = await CommunityService.buy_vip_with_coins(session, user, tier_key)
+                if ok:
+                    await session.commit()
+                else:
+                    await session.rollback()
+            return web.json_response({"ok": ok, "message": tr(message)})
+        stars = int(tier.get("stars", 0))
+        if not get_settings().enable_telegram_stars or stars <= 0:
+            return web.json_response({"ok": False, "message": tr("Telegram Stars vaqtincha o‘chirilgan.")})
+        link = await request.app[BOT].create_invoice_link(
+            title=f"💎 {tier.get('name', tier_key)}", description=f"30 kunlik VIP obuna ({stars} Stars)",
+            payload=f"vip:{tier_key}:{user.telegram_id}", provider_token="", currency="XTR",
+            prices=[LabeledPrice(label="VIP Obuna", amount=stars)])
+        return web.json_response({"ok": True, "url": link})
+
+
+async def set_lang(request: web.Request) -> web.Response:
+    """Tilni almashtiradi (botdagi /lang bilan bir xil: foydalanuvchi tili saqlanadi)."""
+    try:
+        lang = str((await request.json())["lang"])
+    except (ValueError, TypeError, KeyError):
+        lang = ""
+    if lang not in SUPPORTED_LANGS:
+        return web.json_response({"ok": False})
+    async with get_session() as session:
+        user = await _current_user(request, session)
+        await session.execute(update(User).where(User.id == user.id).values(language=lang))
+        await session.commit()
+        tg_id = user.telegram_id
+    LANG_CACHE[tg_id] = lang
+    return web.json_response({"ok": True})
+
+
 async def top(request: web.Request) -> web.Response:
     """Reyting: scope=global|power|coins|xp|quiz|games|trades|auction|refs|rare|mythic|divine, period=all|weekly|monthly."""
     scope = request.query.get("scope", "global")
@@ -732,7 +832,7 @@ async def me(request: web.Request) -> web.Response:
         rows = (
             await session.execute(
                 # bitta odamda har kartadan bitta nusxa bo'ladi (uq_user_cards_user_card)
-                select(Card, UserCard.id, UserCard.level, UserCard.is_locked)
+                select(Card, UserCard.id, UserCard.level, UserCard.is_locked, UserCard.is_favorite, UserCard.is_showcased)
                 .join(UserCard, UserCard.card_id == Card.id)
                 .where(UserCard.user_id == user.id, UserCard.card_state == "OWNED")
                 .order_by(Card.base_value.desc(), Card.id)
@@ -741,8 +841,9 @@ async def me(request: web.Request) -> web.Response:
             )
         ).all()
         cfg = await CardLevelService.get_config(session)
-        def mine(card, uc_id, level, locked):
+        def mine(card, uc_id, level, locked, fav, show):
             data = _details(card, level, cfg)
+            data.update(fav=bool(fav), show=bool(show))
             if not locked:
                 data["uc"] = uc_id
             if data["level"] < data["max"]:
@@ -819,7 +920,8 @@ async def start_webapp(bot: Bot, token: str) -> Optional[web.AppRunner]:
     app = web.Application(middlewares=[guard])
     app[BOT], app[TOKEN] = bot, token
     app.add_routes([web.get("/", index), web.get("/health", health), web.get("/api/me", me), web.post("/api/daily", daily),
-                    web.get("/api/market", market), web.get("/api/top", top), web.get(r"/api/player/{uid:\d+}", player), web.post(r"/api/coins/{uid:\d+}", send_coins), web.get(r"/api/owners/{card_id:\d+}", owners),
+                    web.get("/api/market", market), web.get("/api/top", top), web.post("/api/lang", set_lang), web.get("/api/vip", vip), web.post(r"/api/vip/{tier}/{how:coins|stars}", vip_buy), web.get("/api/wishlist", wishlist), web.get("/api/referral", referral),
+                    web.post(r"/api/mark/{kind:fav|show}/{uc_id:\d+}", mark), web.get(r"/api/player/{uid:\d+}", player), web.post(r"/api/coins/{uid:\d+}", send_coins), web.get(r"/api/owners/{card_id:\d+}", owners),
                     web.post(r"/api/offer/{uc_id:\d+}", send_offer), web.get("/api/offers", offers),
                     web.post(r"/api/offers/{offer_id:\d+}/{action:accept|reject}", answer_offer), web.get("/api/find", find), web.get(r"/avatar/{tg_id:\d+}", avatar), web.get("/api/merge", merge), web.post(r"/api/merge/{order:\d+}", merge), web.post(r"/api/gift/{uc_id:\d+}", gift), web.get("/api/quests", quests),
                     web.post(r"/api/quests/{kind:d|w|main}", claim_quests),
