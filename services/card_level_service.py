@@ -9,6 +9,7 @@ from __future__ import annotations
 import logging
 import time
 from dataclasses import dataclass
+import math
 from typing import Any, Dict, Optional, Tuple
 
 from sqlalchemy import select
@@ -44,6 +45,8 @@ DEFAULT_LEVEL_CONFIG: Dict[str, Any] = {
     "max_level": 10,
     "coin_cost_factor": 0.3,   # narx = karta qiymati x omil x joriy daraja (osonroq: avval 0.5)
     "power_step": 0.15,        # har bir daraja kuchni +15% oshiradi
+    "power_max": 10000,        # kuch bundan oshmaydi (silliq cheklash); 0 = cheklovsiz
+    "power_event_pct": 35,     # Event / auksion kartalari kuchi oddiy formulaning shuncha foizi (ular qimmat bo'lgani uchun)
     "power_per_1000": 10,      # KUCH = karta qiymati (coin) ning shuncha/1000 qismi (10 → qiymatning 1%): qimmat karta kuchliroq
     "dup_refund_percent": 50,  # maksimal darajada dublikat tushsa, qiymatning necha foizi coin bo'lib qaytadi
     "stars_per_level": 15,     # Stars narxi = shu son x joriy daraja
@@ -104,6 +107,8 @@ class CardLevelService:
         cfg["merge_daily_limit"] = max(0, min(50, int(cfg.get("merge_daily_limit", 1))))
         cfg["merge_enabled"] = bool(cfg.get("merge_enabled", True))
         cfg["power_per_1000"] = max(1, min(1000, int(cfg.get("power_per_1000", 10) or 10)))
+        cfg["power_max"] = max(0, min(1_000_000_000, int(cfg.get("power_max", 10000) or 0)))
+        cfg["power_event_pct"] = max(1, min(300, int(cfg.get("power_event_pct", 35) or 35)))
         cfg["_power_over"] = await CardLevelService.get_power_overrides(session)
         try:  # kuch hisoblash uchun rank qiymatlari (bazaga yozilmaydi)
             cfg["_rcfg"] = await SettingsService.get_rarity_config(session)
@@ -221,12 +226,34 @@ class CardLevelService:
         else:
             value = CardLevelService.rank_value_for_card(card_or_rarity, rcfg)
         base = max(1, int(round(int(value) * per_1000 / 1000.0)))
-        if not isinstance(card_or_rarity, str):  # shu kartaga admin qo'lda kuch bergan bo'lsa
-            override = (cfg.get("_power_over") or {}).get(str(getattr(card_or_rarity, "id", "")))
-            if override:
-                base = int(override)
         step = float(cfg.get("power_step", 0.15))
-        return int(round(base * (1 + step * (max(1, int(level)) - 1))))
+        grow = 1 + step * (max(1, int(level)) - 1)
+        limit = int(cfg.get("power_max", 10000) or 0)
+        if not isinstance(card_or_rarity, str):
+            override = (cfg.get("_power_over") or {}).get(str(getattr(card_or_rarity, "id", "")))
+            if override:  # admin qo'lda bergan kuch: faqat qattiq chegara qo'llanadi
+                raw = int(round(int(override) * grow))
+                return min(raw, limit) if limit else raw
+            if CardLevelService.is_event_like(card_or_rarity):  # Event/auksion kartalari qimmat: kuchi kamaytiriladi
+                base = max(1, int(round(base * int(cfg.get("power_event_pct", 35)) / 100.0)))
+        raw = base * grow
+        if limit:  # silliq cheklash: kuch limitga yaqinlashadi, lekin hech qachon oshmaydi va tartib saqlanadi
+            raw = limit * math.tanh(raw / limit)
+        return max(1, int(round(raw)))
+
+    @staticmethod
+    def is_event_like(card: Card) -> bool:
+        md = card.metadata_json if isinstance(getattr(card, "metadata_json", None), dict) else {}
+        try:
+            sold_at_price = int(md.get("sale_value") or 0) > 0
+        except (TypeError, ValueError):
+            sold_at_price = False
+        return bool(
+            sold_at_price
+            or getattr(card, "is_event_card", False)
+            or getattr(card, "event_category_id", None) is not None
+            or str(getattr(card, "rarity", "") or "").strip().lower() == "event"
+        )
 
     @staticmethod
     def upgrade_cost(base_value: int, level: int, cfg: Dict[str, Any]) -> int:

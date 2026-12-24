@@ -1,6 +1,7 @@
 """🎯 Drop qoidalari va karta darajasi sozlamalari (admin)."""
 from __future__ import annotations
 
+import types
 from typing import Optional
 
 from aiogram import F, Router
@@ -42,6 +43,8 @@ CFG_FIELDS = {
     "merge_cost_4": ("🔮 Birlashtirish: 4→5 rank (karta soni)", [0, 3, 5, 8, 10], lambda v: "o‘chiq" if int(v) == 0 else f"{int(v)} ta"),
     "merge_cost_5": ("🔮 Birlashtirish: 5→6 rank (karta soni)", [0, 5, 10, 20], lambda v: "o‘chiq" if int(v) == 0 else f"{int(v)} ta"),
     "power_step": ("💪 Daraja boshiga kuch o‘sishi", [0.1, 0.15, 0.2, 0.3], lambda v: f"+{int(float(v) * 100)}%"),
+    "power_max": ("🧱 Maksimal kuch", [5000, 10000, 15000, 20000, 0], lambda v: "cheklovsiz" if int(v) == 0 else f"{int(v):,}"),
+    "power_event_pct": ("🎯 Event/auksion kartasi kuchi", [25, 35, 50, 75, 100], lambda v: f"{int(v)}%"),
     "power_per_1000": ("💪 Asosiy kuch (qiymatning ‰)", [5, 10, 15, 20, 30, 50], lambda v: f"{int(v)}‰ ({int(v) / 10:g}%)"),
 }
 
@@ -60,7 +63,7 @@ def _pct(m: float) -> str:
 _VIEW: dict = {}  # admin -> oxirgi ochilgan ko'rinish (drop | level | merge), tahrirdan keyin shunga qaytiladi
 
 LEVEL_KEYS = ("max_level", "coin_cost_factor", "dup_refund_percent", "bot_sell_level_bonus_pct", "stars_per_level", "stars_max_level")
-POWER_KEYS = ("power_per_1000", "power_step")
+POWER_KEYS = ("power_max", "power_event_pct", "power_per_1000", "power_step")
 MERGE_KEYS = ("merge_count", "merge_daily_limit", "merge_cost_4", "merge_cost_5")
 VIEW_TITLES = {
     "drop": "🎲 RANK BO‘YICHA TUSHISH",
@@ -126,6 +129,11 @@ async def _render(target, owner: int, view: Optional[str] = None) -> None:
         )
         top_level = int(cfg.get("max_level", 10))
         lines.append(f"\n<b>Misol (1-daraja → {top_level}-daraja):</b>")
+        sample = types.SimpleNamespace(rarity="Event", base_value=90000, metadata_json={}, id=None, event_category_id=None, is_event_card=True)
+        lines.append(
+            f"🎯 Event karta (90 000): <b>{CardLevelService.power(sample, 1, cfg):,}</b> → "
+            f"<b>{CardLevelService.power(sample, top_level, cfg):,}</b>"
+        )
         for r in ranks:
             lines.append(
                 f"{r.get('emoji', '⭐')} {esc(r['name'])}: <b>{CardLevelService.power(r['name'], 1, cfg):,}</b> → "
@@ -265,6 +273,8 @@ async def cb_rules_edit_prompt(
         "coin_cost_factor": "🪙 Daraja ko‘tarish narxi omilini kiriting (masalan: <code>0.5</code>, <code>1.0</code>, <code>1.5</code>):",
         "stars_per_level": "⭐ Har bir daraja uchun Stars narxini kiriting (masalan: <code>20</code>):",
         "power_per_1000": "💪 Asosiy kuchni kiriting: qiymatning necha ‰ i (1–1000). Masalan <code>10</code> = qiymatning 1%:",
+        "power_max": "🧱 Maksimal kuchni kiriting (butun son, 0 = cheklovsiz). Masalan <code>10000</code>:",
+        "power_event_pct": "🎯 Event va auksion kartalari kuchi oddiy formulaning necha foizi bo‘lsin (1–300)? Masalan <code>35</code>:",
         "power_step": "💪 Har bir daraja kuchni necha foizga oshirsin (1–100)? Masalan <code>15</code>:",
         "bot_sell_level_bonus_pct": "🤖 Botga sotishda har daraja (+1 lvl) uchun bonus foizini kiriting (0–100, masalan: <code>10</code>):",
     }
@@ -299,6 +309,14 @@ async def fsm_rules_val(message: Message, state: FSMContext) -> None:
             val = int(float(raw))
             if not (0 <= val <= 100):
                 raise ValueError("0 dan 100 gacha foiz kiriting.")
+        elif key == "power_max":
+            val = int(float(raw))
+            if not (0 <= val <= 1_000_000_000):
+                raise ValueError("0 dan 1 000 000 000 gacha butun son kiriting.")
+        elif key == "power_event_pct":
+            val = int(float(raw))
+            if not (1 <= val <= 300):
+                raise ValueError("1 dan 300 gacha foiz kiriting.")
         elif key == "power_per_1000":
             val = int(float(raw))
             if not (1 <= val <= 1000):
