@@ -18,6 +18,7 @@ from config.settings import get_settings
 from database.session import get_session
 from handlers.games import _user_game_lock
 from handlers.pack import _pack_lock
+from handlers.support import _notify_admins_support_msg
 from utils.constants import get_pack_configs
 from utils.constants import get_rank_name_by_order
 from utils.constants import sync_runtime_ranks
@@ -902,6 +903,47 @@ async def store_buy(request: web.Request) -> web.Response:
     return web.json_response({"ok": True, "message": f"🎉 {res.card.character_name}{extra}"})
 
 
+async def support(request: web.Request) -> web.Response:
+    """GET: murojaatlar ro'yxati (yoki bittasi). POST: yangi murojaat yoki mavjudiga javob (adminlarga botdagidek boradi)."""
+    tid = int(request.match_info.get("tid", 0))
+    async with get_session() as session:
+        user = await _current_user(request, session)
+        if request.method == "GET":
+            if not tid:
+                tickets = await CommunityService.list_tickets(session, user_id=user.id)
+                return web.json_response({"tickets": [{"id": x.id, "subject": x.subject, "status": x.status} for x in tickets]})
+            found = await CommunityService.get_ticket_with_messages(session, tid)
+            if found is None or found[0].user_id != user.id:
+                raise web.HTTPNotFound(text=tr("Murojaat topilmadi."))
+            ticket, msgs, _ = found
+            return web.json_response({"id": ticket.id, "subject": ticket.subject, "status": ticket.status, "messages": [
+                {"mine": m.sender_type == "user", "text": m.body, "media": m.media_type or ""} for m in msgs[-30:]]})
+        try:
+            data = await request.json()
+            body = str(data.get("body", "")).strip()[:1500]
+            subject = str(data.get("subject", "")).strip()[:100]
+        except (ValueError, TypeError, AttributeError):
+            body = subject = ""
+        if len(body) < 3 or (not tid and len(subject) < 3):
+            return web.json_response({"ok": False, "message": tr("Mavzu va xabarni to‘liq yozing.")})
+        bot, tg_id = request.app[BOT], user.telegram_id
+        if not tid:
+            open_now = await CommunityService.list_tickets(session, user_id=user.id, status="open")
+            if len(open_now) >= 5:
+                return web.json_response({"ok": False, "message": tr("Ochiq murojaatlar juda ko‘p. Avvalgilariga javob kuting.")})
+            ticket = await CommunityService.create_ticket(session, user.id, subject, body, tg_id)
+            is_new = True
+        else:
+            ticket = await CommunityService.reply_ticket(session, tid, "user", tg_id, body)
+            if ticket is None or ticket.user_id != user.id:
+                await session.rollback()
+                return web.json_response({"ok": False, "message": tr("Murojaat topilmadi.")})
+            is_new = False
+        await _notify_admins_support_msg(bot, session, ticket.id, ticket.subject, user, tg_id, body, None, None, is_new=is_new)
+        await session.commit()
+        return web.json_response({"ok": True, "id": ticket.id})
+
+
 async def top(request: web.Request) -> web.Response:
     """Reyting: scope=global|power|coins|xp|quiz|games|trades|auction|refs|rare|mythic|divine, period=all|weekly|monthly."""
     scope = request.query.get("scope", "global")
@@ -1052,7 +1094,8 @@ async def start_webapp(bot: Bot, token: str) -> Optional[web.AppRunner]:
     app = web.Application(middlewares=[guard])
     app[BOT], app[TOKEN] = bot, token
     app.add_routes([web.get("/", index), web.static("/static", STATIC, follow_symlinks=False), web.get("/health", health), web.get("/api/me", me), web.post("/api/daily", daily),
-                    web.get("/api/market", market), web.get("/api/top", top), web.get("/api/store", store), web.post(r"/api/store/{listing_id:\d+}", store_buy), web.get("/api/income", income), web.post("/api/income", income), web.get("/api/achievements", achievements), web.get("/api/events", events), web.post(r"/api/event/{event_id:\d+}/{how:coins|stars}", event_buy), web.post("/api/lang", set_lang), web.get("/api/vip", vip), web.post(r"/api/vip/{tier}/{how:coins|stars}", vip_buy), web.get("/api/wishlist", wishlist), web.get("/api/referral", referral),
+                    web.get("/api/market", market), web.get("/api/top", top), web.get("/api/support", support), web.post("/api/support", support),
+                    web.get(r"/api/support/{tid:\d+}", support), web.post(r"/api/support/{tid:\d+}", support), web.get("/api/store", store), web.post(r"/api/store/{listing_id:\d+}", store_buy), web.get("/api/income", income), web.post("/api/income", income), web.get("/api/achievements", achievements), web.get("/api/events", events), web.post(r"/api/event/{event_id:\d+}/{how:coins|stars}", event_buy), web.post("/api/lang", set_lang), web.get("/api/vip", vip), web.post(r"/api/vip/{tier}/{how:coins|stars}", vip_buy), web.get("/api/wishlist", wishlist), web.get("/api/referral", referral),
                     web.post(r"/api/mark/{kind:fav|show}/{uc_id:\d+}", mark), web.get(r"/api/player/{uid:\d+}", player), web.post(r"/api/coins/{uid:\d+}", send_coins), web.get(r"/api/owners/{card_id:\d+}", owners),
                     web.post(r"/api/offer/{uc_id:\d+}", send_offer), web.get("/api/offers", offers),
                     web.post(r"/api/offers/{offer_id:\d+}/{action:accept|reject}", answer_offer), web.get("/api/find", find), web.get(r"/avatar/{tg_id:\d+}", avatar), web.get("/api/merge", merge), web.post(r"/api/merge/{order:\d+}", merge), web.post(r"/api/gift/{uc_id:\d+}", gift), web.get("/api/quests", quests),
