@@ -54,6 +54,7 @@ from webapp.auth import sign, too_fast, verify_init_data
 
 logger = logging.getLogger(__name__)
 INDEX = Path(__file__).with_name("index.html")
+STATIC = Path(__file__).with_name("static")
 PAGE = 30
 _EXTENDED = {"coins", "xp", "quiz", "games", "trades", "auction", "refs", "rare", "mythic", "divine"}
 _AVATARS: dict[int, tuple[float, bytes]] = {}  # telegram_id -> (vaqt, jpeg); bo'sh bayt = rasm yo'q
@@ -1050,7 +1051,7 @@ async def start_webapp(bot: Bot, token: str) -> Optional[web.AppRunner]:
             url = f"https://{railway_domain}"
     app = web.Application(middlewares=[guard])
     app[BOT], app[TOKEN] = bot, token
-    app.add_routes([web.get("/", index), web.get("/health", health), web.get("/api/me", me), web.post("/api/daily", daily),
+    app.add_routes([web.get("/", index), web.static("/static", STATIC, follow_symlinks=False), web.get("/health", health), web.get("/api/me", me), web.post("/api/daily", daily),
                     web.get("/api/market", market), web.get("/api/top", top), web.get("/api/store", store), web.post(r"/api/store/{listing_id:\d+}", store_buy), web.get("/api/income", income), web.post("/api/income", income), web.get("/api/achievements", achievements), web.get("/api/events", events), web.post(r"/api/event/{event_id:\d+}/{how:coins|stars}", event_buy), web.post("/api/lang", set_lang), web.get("/api/vip", vip), web.post(r"/api/vip/{tier}/{how:coins|stars}", vip_buy), web.get("/api/wishlist", wishlist), web.get("/api/referral", referral),
                     web.post(r"/api/mark/{kind:fav|show}/{uc_id:\d+}", mark), web.get(r"/api/player/{uid:\d+}", player), web.post(r"/api/coins/{uid:\d+}", send_coins), web.get(r"/api/owners/{card_id:\d+}", owners),
                     web.post(r"/api/offer/{uc_id:\d+}", send_offer), web.get("/api/offers", offers),
