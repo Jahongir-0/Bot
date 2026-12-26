@@ -562,7 +562,7 @@
 
   const NAV = [
     ["dash", "📊", "Boshqaruv"],
-    ["studio", "⚡", "Karta Studiyasi"],
+    ["studio", "➕", "Karta qo‘shish"],
     ["cards", "🗂", "Kartalar"],
     ["users", "👥", "Foydalanuvchi"],
     ["market", "🛒", "Bozor / Event"],
@@ -678,7 +678,7 @@
       );
 
       const quick = h("div", { class: "adm-quick-grid" },
-        h("button", { class: "adm-btn gold", onclick: () => { A.view = "studio"; renderShell(); } }, "⚡ Karta qo‘shish"),
+        h("button", { class: "adm-btn gold", onclick: () => { A.view = "studio"; renderShell(); } }, "➕ Karta qo‘shish"),
         h("button", { class: "adm-btn ghost", onclick: () => { A.view = "cards"; renderShell(); } }, "🗂 Kartalar"),
         h("button", { class: "adm-btn ghost", onclick: () => { A.view = "broadcast"; renderShell(); } }, "📣 Xabar yuborish"),
         h("button", {
@@ -1319,7 +1319,7 @@
 
     main.replaceChildren(
       h("div", { class: "adm-section-head" },
-        h("div", {}, h("h3", {}, "⚡ Tezkor Karta Studiyasi"), h("p", {}, "Bitta joyda: rasm, drag-drop, Ctrl+V, URL, ZIP va JSON ketma-ket juftlash."))
+        h("div", {}, h("h3", {}, "Karta qo‘shish"), h("p", {}, "Bitta joyda rasm/ZIP/JSON yuklang; har rasmga nom, alias, media va rank tanlang."))
       ),
       topBar,
       defaultsPanel,

@@ -206,8 +206,6 @@ def required_perm(callback_data: Optional[str]) -> Optional[str]:
         sec, act = parts[2], parts[3]
         if sec == "cards":
             return _AV2_CARDS.get(act, "cards")
-        if sec == "qadd":
-            return "cards.add"
         if sec == "auction":
             return _AV2_AUCTION.get(act, "auction")
     elif prefix == "bst" and len(parts) > 2 and parts[2].startswith("adm"):

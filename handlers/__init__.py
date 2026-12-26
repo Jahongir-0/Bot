@@ -2,7 +2,6 @@ from aiogram import Dispatcher
 
 from admin.handlers import router as admin_router
 from admin.card_rules import router as admin_card_rules_router
-from admin.quick_add import router as admin_quick_add_router
 from admin.v2 import router as admin_v2_router
 from handlers.achievements import router as achievements_router
 from handlers.auction import router as auction_router
@@ -47,7 +46,6 @@ def register_all_routers(dp: Dispatcher) -> None:
     dp.include_router(puzzle_router)
     dp.include_router(group_admin_router)  # bosh admin: guruhdagi tezkor buyruqlar (reply +500, ban, karta berish)
     dp.include_router(admin_router)
-    dp.include_router(admin_quick_add_router)
     dp.include_router(admin_card_rules_router)
     dp.include_router(admin_v2_router)
     dp.include_router(premium_emoji_router)

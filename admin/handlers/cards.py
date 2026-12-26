@@ -1,12 +1,13 @@
 """Kartalarni boshqarish: qo‘shish, guruhga tashlash, o‘chirish."""
 
+import asyncio
 import logging
 
 from aiogram import F, Router
 from aiogram.fsm.context import FSMContext
 from aiogram.types import CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup, Message
 from aiogram.utils.keyboard import InlineKeyboardBuilder
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 
 from admin.filters import IsAdminFilter, has_admin_perm
 from admin.handlers.common import AdminStates, _AdminRbacCallbackMiddleware
@@ -41,6 +42,8 @@ router = Router(name="admin_cards")
 router.message.filter(IsAdminFilter())
 router.callback_query.filter(IsAdminFilter())
 router.callback_query.middleware(_AdminRbacCallbackMiddleware())
+
+_CARD_IMAGE_ALBUMS: dict[int, dict] = {}
 
 
 # ---------------------------------------------------------------------------
@@ -449,7 +452,7 @@ async def fsm_add_card_alias(message: Message, state: FSMContext) -> None:
 
 @router.callback_query(AdminCb.filter((F.section == "cards") & (F.action == "add_same")))
 async def cb_admin_add_same_character(callback: CallbackQuery, callback_data: AdminCb, state: FSMContext) -> None:
-    """⚡ Tezkor: shu personajning yana bir varianti (boshqa rank/rasm) — ism, media va ma'lumot qayta so'ralmaydi."""
+    """Shu personajning yana bir varianti (boshqa rank/rasm) — ism, media va ma'lumot qayta so'ralmaydi."""
     if not callback_data.extra.isdigit():
         await callback.answer("Karta topilmadi.", show_alert=True)
         return
@@ -506,7 +509,10 @@ async def cb_admin_add_card_event(callback: CallbackQuery, callback_data: AdminC
     await edit_or_answer(
         callback,
         f"✅ Tur: {cat.emoji} <b>EVENT · {esc(cat.name)}</b> · 💎 Qiymat: <b>{cat.value:,}</b>\n\n"
-        "<b>Karta rasmini</b> yuboring:\n• Telegram’da <b>foto</b> sifatida, yoki\n• to‘g‘ri havola: <code>https://...jpg</code> / png / webp",
+        "<b>Bitta yoki bir nechta karta rasmini</b> yuboring:\n"
+        "• Bir nechta foto yuborsangiz, har biri alohida karta bo‘ladi\n"
+        "• Telegram’da <b>foto</b> sifatida, yoki\n"
+        "• to‘g‘ri havola: <code>https://...jpg</code> / png / webp",
     )
 
 
@@ -546,10 +552,112 @@ async def cb_admin_add_card_rarity(callback: CallbackQuery, callback_data: Admin
     await edit_or_answer(
         callback,
         f"✅ Rank: {rank_obj.get('emoji', '⭐')} <b>{esc(rarity)}</b> · 🔁 Tashlash soni: <b>{rank_obj.get('drop_limit', 1)}</b> ta\n\n"
-        "<b>Karta rasmini</b> yuboring:\n"
+        "<b>Bitta yoki bir nechta karta rasmini</b> yuboring:\n"
+        "• Bir nechta foto yuborsangiz, har biri alohida karta bo‘ladi\n"
         "• Telegram’da <b>foto</b> sifatida, yoki\n"
         "• to‘g‘ri havola: <code>https://...jpg</code> / png / webp",
     )
+
+
+async def _create_manual_cards(message: Message, state: FSMContext, data: dict, items: list[tuple[str, str | None]]) -> None:
+    await state.clear()
+    created: list[Card] = []
+    duplicates = 0
+
+    async with get_session() as session:
+        cfg_all = await SettingsService.get_rarity_config(session)
+        r_cfg = cfg_all.get(data["rarity"], {})
+        base_val = int(r_cfg.get("value", data.get("rank_base_value", 1000)))
+        drop_lim = int(r_cfg.get("drops", data.get("rank_drop_limit", 1)))
+
+        for image_ref, file_id in items:
+            existing = (
+                await session.execute(
+                    select(Card.id).where(
+                        Card.is_deleted.is_(False),
+                        or_(Card.image == image_ref, Card.image_file_id == file_id if file_id else False),
+                    ).limit(1)
+                )
+            ).scalar_one_or_none()
+            if existing is not None:
+                duplicates += 1
+                continue
+
+            card = await CardService.create_card(
+                session=session,
+                character_name=data["character_name"],
+                anime_name=data["anime_name"],
+                image=image_ref,
+                rarity=data["rarity"],
+                base_value=base_val,
+                drop_limit=drop_lim,
+                media_type=data.get("media_type", "Anime"),
+                aliases=data.get("aliases") or [],
+                metadata_json=data.get("metadata_json") or {},
+            )
+            if file_id:
+                card.image_file_id = file_id
+            if data.get("event_category_id"):
+                card.event_category_id = int(data["event_category_id"])
+                card.rarity = "Event"
+                card.metadata_json = {
+                    **(card.metadata_json or {}),
+                    "sale_value": int(data.get("rank_base_value", base_val)),
+                    "event_name": data.get("event_name"),
+                    "event_emoji": data.get("rank_emoji", "🎯"),
+                }
+                card.is_event_card = True
+                card.drop_weight = 0
+                card.base_value = int(data.get("rank_base_value", base_val))
+            await AuctionWishlistService.record_history(
+                session, card.id, "created", details={"admin_tg_id": message.from_user.id}
+            )
+            await AdminService.log_action(
+                session,
+                message.from_user.id,
+                "create_card",
+                "card",
+                str(card.id),
+                {
+                    "code": card.card_code,
+                    "character": card.character_name,
+                    "rarity": f"Event: {data['event_name']}" if data.get("event_category_id") else card.rarity,
+                    "media_type": card.media_type,
+                    "card_id": card.id,
+                },
+            )
+            created.append(card)
+
+        await session.commit()
+
+    base_kb = admin_v2_cards_menu_kb(message.from_user.id)
+    if created:
+        first = created[0]
+        count_text = f"<b>{len(created)} ta karta qo‘shildi!</b>" if len(created) > 1 else "<b>Yangi karta qo‘shildi!</b>"
+        text = f"✅ {count_text}\n\n{format_card_block(first, show_status=True)}"
+        quick = [
+            InlineKeyboardButton(
+                text="➕ Yana shu personaj (boshqa rank)",
+                callback_data=AdminCb(owner_id=message.from_user.id, section="cards", action="add_same", extra=str(first.id)).pack(),
+            ),
+            InlineKeyboardButton(
+                text="➕ Yangi karta",
+                callback_data=AdminCb(owner_id=message.from_user.id, section="cards", action="add_start").pack(),
+            ),
+        ]
+        kb = InlineKeyboardMarkup(inline_keyboard=[quick] + list(base_kb.inline_keyboard))
+        try:
+            await send_card_message(message.bot, message.chat.id, first, text, kb)
+        except Exception:
+            await message.answer(text, reply_markup=kb)
+    else:
+        await message.answer(
+            "⚠️ <b>Hech qanday karta qo‘shilmadi.</b>\nYuborilgan rasm bazada allaqachon mavjud.",
+            reply_markup=base_kb,
+        )
+
+    if duplicates:
+        await message.answer(f"♻️ {duplicates} ta takroriy rasm o‘tkazildi.")
 
 
 @router.message(AdminStates.add_card_image, NotCommandFilter())
@@ -563,61 +671,30 @@ async def fsm_add_card_image(message: Message, state: FSMContext) -> None:
         await state.clear()
         await message.answer("⚠️ Jarayon eskirgan.", reply_markup=admin_v2_cards_menu_kb(message.from_user.id))
         return
-    await state.clear()
-
-    async with get_session() as session:
-        cfg_all = await SettingsService.get_rarity_config(session)
-        r_cfg = cfg_all.get(data["rarity"], {})
-        base_val = int(r_cfg.get("value", data.get("rank_base_value", 1000)))
-        drop_lim = int(r_cfg.get("drops", data.get("rank_drop_limit", 1)))
-        card = await CardService.create_card(
-            session=session,
-            character_name=data["character_name"],
-            anime_name=data["anime_name"],
-            image=image_ref,
-            rarity=data["rarity"],
-            base_value=base_val,
-            drop_limit=drop_lim,
-            media_type=data.get("media_type", "Anime"),
-            aliases=data.get("aliases") or [],
-            metadata_json=data.get("metadata_json") or {},
-        )
-        if file_id:
-            card.image_file_id = file_id
-        if data.get("event_category_id"):
-            # EVENT kartasi: oddiy rankdagi emas, guruhga tushmaydi, qiymati event turidan olinadi
-            card.event_category_id = int(data["event_category_id"])
-            card.rarity = "Event"  # rank o'rniga «Event karta» (Basic bo'lib qolmaydi)
-            card.metadata_json = {**(card.metadata_json or {}), "sale_value": int(data.get("rank_base_value", base_val))}
-            card.metadata_json = {**(card.metadata_json or {}), "event_name": data.get("event_name"), "event_emoji": data.get("rank_emoji", "🎯")}
-            card.is_event_card = True
-            card.drop_weight = 0
-            card.base_value = int(data.get("rank_base_value", base_val))
-        await AuctionWishlistService.record_history(
-            session, card.id, "created", details={"admin_tg_id": message.from_user.id}
-        )
-        await AdminService.log_action(
-            session,
+    media_group_id = getattr(message, "media_group_id", None)
+    if media_group_id:
+        batch = _CARD_IMAGE_ALBUMS.setdefault(
             message.from_user.id,
-            "create_card",
-            "card",
-            str(card.id),
-            {"code": card.card_code, "character": card.character_name,
-             "rarity": (f"Event: {data['event_name']}" if data.get("event_category_id") else card.rarity),
-             "media_type": card.media_type, "card_id": card.id},
+            {"group": media_group_id, "items": [], "data": data, "chat_id": message.chat.id, "task": None},
         )
-        await session.commit()
+        if batch["group"] != media_group_id:
+            batch = _CARD_IMAGE_ALBUMS[message.from_user.id] = {
+                "group": media_group_id, "items": [], "data": data, "chat_id": message.chat.id, "task": None
+            }
+        if not any(ref == image_ref for ref, _fid in batch["items"]):
+            batch["items"].append((image_ref, file_id))
 
-    text = f"✅ <b>Yangi karta qo‘shildi!</b>\n\n{format_card_block(card, show_status=True)}"
-    base_kb = admin_v2_cards_menu_kb(message.from_user.id)
-    quick = [
-        InlineKeyboardButton(text="⚡ Yana shu personaj (boshqa rank)", callback_data=AdminCb(owner_id=message.from_user.id, section="cards", action="add_same", extra=str(card.id)).pack()),
-    ]
-    again = [
-        InlineKeyboardButton(text="➕ Yangi karta", callback_data=AdminCb(owner_id=message.from_user.id, section="cards", action="add_start").pack()),
-    ]
-    kb = InlineKeyboardMarkup(inline_keyboard=[quick, again] + list(base_kb.inline_keyboard))
-    try:
-        await send_card_message(message.bot, message.chat.id, card, text, kb)
-    except Exception:
-        await message.answer(text, reply_markup=kb)
+        async def _flush_album() -> None:
+            await asyncio.sleep(1.2)
+            pending = _CARD_IMAGE_ALBUMS.pop(message.from_user.id, None)
+            if not pending or pending["task"] is not asyncio.current_task():
+                return
+            await _create_manual_cards(message, state, pending["data"], pending["items"])
+
+        old_task = batch.get("task")
+        if old_task:
+            old_task.cancel()
+        batch["task"] = asyncio.create_task(_flush_album())
+        return
+
+    await _create_manual_cards(message, state, data, [(image_ref, file_id)])

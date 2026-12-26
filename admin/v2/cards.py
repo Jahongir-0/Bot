@@ -89,7 +89,7 @@ async def cb_v2_add_more(callback: CallbackQuery, state: FSMContext, admin_perms
     await state.clear()
     await edit_or_answer(
         callback,
-        "▫️ <b>BOSHQA USULLAR</b>\n━━━━━━━━━━━━━━━\nAsosiy usul — ⚡ Tezkor qo‘shish. Bular maxsus holatlar uchun (ZIP/JSON — ko‘p ma’lumot bilan).",
+        "▫️ <b>QO‘SHISH USULLARI</b>\n━━━━━━━━━━━━━━━\nAsosiy usul — qo‘lda qo‘shish. ZIP/JSON — ko‘p ma’lumot va ommaviy import uchun.",
         reply_markup=admin_v2_add_more_kb(callback.from_user.id),
     )
 
