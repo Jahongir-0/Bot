@@ -93,8 +93,8 @@ async def test_duplicate_card_channel_posts_remove_extra(monkeypatch):
     removed = await card_channel_service.remove_duplicate_channel_posts(Bot())
 
     assert removed == 1
-    assert Session.deleted == [extra]
-    assert Bot.deleted == [(-100123, 101)]
+    assert Session.deleted == [first]
+    assert Bot.deleted == [(-100123, 100)]
     assert Session.committed is True
 
 
@@ -169,10 +169,10 @@ def test_duplicate_channel_config_is_deduplicated():
 
 def test_startup_reconciles_card_channel_duplicates():
     from pathlib import Path
-
     source = (Path(__file__).resolve().parents[1] / "app" / "main.py").read_text(encoding="utf-8")
     assert "remove_duplicate_channel_posts(bot)" in source
     assert "reconcile_missing_cards(bot)" in source
+    assert "sync_all_active_cards(bot)" in source
 
 
 @pytest.mark.asyncio
@@ -228,6 +228,36 @@ async def test_character_profile_i18n_reconciles_across_variants(db_session):
         i18n = card.i18n or {}
         assert i18n["en"]["character_name"] == "I18n Hero EN"
         assert i18n["ru"]["character_name"] == "Герой I18n"
+
+
+@pytest.mark.asyncio
+async def test_character_profile_uses_latest_variant_updates(db_session):
+    older = await CardService.create_card(
+        db_session, "Latest Hero", "Latest Anime", "https://x/latest-old.png", "Epic",
+        1000,
+        aliases=["Old alias"],
+        metadata_json={"description": "Old description"},
+    )
+    newer = await CardService.create_card(
+        db_session, "Latest Hero", "Latest Anime", "https://x/latest-new.png", "Legend",
+        1000,
+        aliases=["New alias"],
+        metadata_json={"description": "Newest description"},
+    )
+    await db_session.flush()
+
+    older.updated_at = utcnow() - timedelta(minutes=10)
+    newer.updated_at = utcnow()
+    await db_session.flush()
+
+    await CardService.reconcile_shared_profiles(db_session)
+    await db_session.refresh(older)
+    await db_session.refresh(newer)
+
+    assert older.aliases == ["Old alias", "New alias"]
+    assert newer.aliases == ["Old alias", "New alias"]
+    assert (older.metadata_json or {}).get("description") == "Newest description"
+    assert (newer.metadata_json or {}).get("description") == "Newest description"
 
 
 @pytest.mark.asyncio

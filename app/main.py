@@ -94,10 +94,18 @@ async def main() -> None:
     channel_task = asyncio.create_task(card_channel_service.run_worker(bot, stop_event))
     await card_channel_service.resume_backfills(bot)
     async def _startup_card_channel_reconcile() -> None:
+        from services.admin_staff_service import AdminNotifier
+
+        await AdminNotifier.send(
+            bot,
+            "card_sync",
+            "🃏 <b>Karta kanali sinxronlash boshlandi.</b>\n"
+            "Takroriy postlar, shaxsiy profil ma'lumotlari va yetib qolgan kartalar tekshiriladi.",
+        )
         try:
             async with get_session() as session:
                 from services.card_service import CardService
-                await CardService.reconcile_shared_profiles(session)
+                profile_updated = await CardService.reconcile_shared_profiles(session)
                 await session.commit()
             removed = await card_channel_service.remove_duplicate_channel_posts(bot)
             if removed:
@@ -105,8 +113,24 @@ async def main() -> None:
             reconciled = await card_channel_service.reconcile_missing_cards(bot)
             if reconciled:
                 logger.info("Karta kanallariga %s ta yetib qolgan karta postlandi", reconciled)
+            synced = await card_channel_service.sync_all_active_cards(bot)
+            await AdminNotifier.send(
+                bot,
+                "card_sync",
+                "✅ <b>Karta kanali sinxronlash tugadi.</b>\n"
+                f"• Yangilangan profillar: <b>{profile_updated}</b>\n"
+                f"• O'chirilgan dublikat postlar: <b>{removed}</b>\n"
+                f"• Yangi/tiklangan postlar: <b>{reconciled}</b>\n"
+                f"• Tekshirilgan faol kartalar: <b>{synced}</b>",
+            )
         except Exception:
             logger.exception("Bot ishga tushganda karta kanali sinxronlanmadi")
+            await AdminNotifier.send(
+                bot,
+                "card_sync",
+                "⚠️ <b>Karta kanali sinxronlash xato bilan to'xtadi.</b>\n"
+                "Bot loglarida batafsil xato ko'rinadi.",
+            )
 
     asyncio.create_task(_startup_card_channel_reconcile())
 

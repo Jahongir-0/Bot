@@ -6,7 +6,7 @@ from typing import List, Optional, Tuple
 from sqlalchemy import and_, delete, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from models.base import utcnow
+from models.base import ensure_utc, utcnow
 from models.card import Card
 from models.event import Event
 from models.market import CardListing, Offer, PendingTransfer
@@ -419,7 +419,7 @@ class CardService:
 
     @staticmethod
     async def reconcile_shared_profiles(session: AsyncSession) -> int:
-        """Fill all missing descriptions/aliases from sibling variants across the active card set."""
+        """Fill sibling variants from the newest description, aliases and i18n fields."""
         rows = (
             await session.execute(
                 select(Card)
@@ -469,15 +469,19 @@ class CardService:
         for group in groups:
             if not group:
                 continue
-            descriptions = []
+            newest_first = sorted(
+                group,
+                key=lambda item: (ensure_utc(item.updated_at), int(item.id)),
+                reverse=True,
+            )
+
+            description = ""
             aliases: List[str] = []
-            alias_seen: set[str] = set()
             i18n: dict = {}
-            for card in group:
+            for card in newest_first:
                 metadata = card.metadata_json if isinstance(card.metadata_json, dict) else {}
-                desc = str(metadata.get("description") or "").strip()
-                if desc:
-                    descriptions.append((int(card.id), desc))
+                if not description:
+                    description = str(metadata.get("description") or "").strip()
                 if isinstance(card.i18n, dict):
                     for lang, values in card.i18n.items():
                         if not isinstance(values, dict):
@@ -486,6 +490,9 @@ class CardService:
                         for field, value in values.items():
                             if str(field) in ("character_name", "anime_name", "description") and str(value or "").strip():
                                 target.setdefault(str(field), str(value).strip())
+
+            alias_seen: set[str] = set()
+            for card in sorted(group, key=lambda item: int(item.id)):
                 for alias in card.aliases or []:
                     value = normalize_name(str(alias))[:64]
                     key_alias = value.casefold()
@@ -493,9 +500,8 @@ class CardService:
                         alias_seen.add(key_alias)
                         aliases.append(value)
 
-            if not descriptions and not aliases and not i18n:
+            if not description and not aliases and not i18n:
                 continue
-            description = max(descriptions, key=lambda item: item[0])[1] if descriptions else ""
             for card in group:
                 md = dict(card.metadata_json or {})
                 before_md = str(md.get("description") or "").strip()

@@ -396,7 +396,7 @@ async def reconcile_owners() -> int:
 
 
 async def remove_duplicate_channel_posts(bot) -> int:
-    """Keep one Telegram post per (card_id, chat_id) pair and remove database duplicates."""
+    """Keep the newest Telegram post per (card_id, chat_id) pair and remove duplicates."""
     removed = 0
     async with get_session() as session:
         rows = (
@@ -408,12 +408,16 @@ async def remove_duplicate_channel_posts(bot) -> int:
                 )
             )
         ).scalars().all()
-        seen: Set[tuple[int, int]] = set()
+        keep: Dict[tuple[int, int], CardChannelPost] = {}
         extra_posts: List[CardChannelPost] = []
         for post in rows:
             key = (int(post.card_id), int(post.chat_id))
-            if key not in seen:
-                seen.add(key)
+            current = keep.get(key)
+            if current is None:
+                keep[key] = post
+            elif int(post.message_id) > int(current.message_id):
+                extra_posts.append(current)
+                keep[key] = post
             else:
                 extra_posts.append(post)
 
@@ -477,6 +481,24 @@ async def reconcile_missing_cards(bot) -> int:
             await sync_card(bot, cid, [ch], force_post=True)
             sent += 1
     return sent + removed_duplicates
+
+
+async def sync_all_active_cards(bot) -> int:
+    """Force an initial channel consistency pass for every active card after startup."""
+    channels = dedupe_channels(await get_channels())
+    if not channels:
+        return 0
+    async with get_session() as session:
+        card_ids = (
+            await session.execute(
+                select(Card.id)
+                .where(Card.is_deleted.is_(False))
+                .order_by(Card.id.asc())
+            )
+        ).scalars().all()
+    for card_id in card_ids:
+        await sync_card(bot, int(card_id), channels, force_post=True)
+    return len(card_ids)
 
 
 async def run_worker(bot, stop_event: asyncio.Event) -> None:

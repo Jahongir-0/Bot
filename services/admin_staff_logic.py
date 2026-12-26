@@ -410,6 +410,7 @@ class NotifyCategory:
 NOTIFY_CATEGORIES: Dict[str, NotifyCategory] = {c.key: c for c in (
     NotifyCategory("security", "🚨 Xavfsizlik ogohlantirishlari", "Admin xavfli ish qilsa darhol xabar.", True, False, True),
     NotifyCategory("errors", "🔴 Bot xatoliklari", "Botda kutilmagan xato chiqsa.", True, False),
+    NotifyCategory("card_sync", "🃏 Karta sinxronlash", "Bot ishga tushganda karta kanali avtomatik tozalash va sinxronlash haqida.", True, False),
     NotifyCategory("fraud", "🕵️ Nakrutka / antifrod", "Shubhali guruh yoki mukofot.", True, False),
     NotifyCategory("support", "💬 Foydalanuvchi murojaatlari", "Yangi murojaat va javoblar.", True, True),
     NotifyCategory("suggestions", "💡 Karta takliflari", "Foydalanuvchilar yuborgan karta takliflari.", True, True),
