@@ -2,6 +2,8 @@
 
 import logging
 import re
+import uuid
+from datetime import datetime, timezone
 
 from aiogram import F, Router
 from aiogram.filters import BaseFilter
@@ -12,6 +14,7 @@ from sqlalchemy import func, select
 
 from admin.filters import IsAdminFilter, has_admin_perm
 from admin.v2.common import AdminV2States, _back_home_btn, _cancel_kb, _deny_if_no_perm
+from config.settings import get_settings
 from database.session import get_session
 from models.admin import AdminAction
 from models.group import Group
@@ -220,13 +223,17 @@ async def _show_security_home(target, owner_id: int) -> None:
     async with get_session() as session:
         maint = await SettingsService.get_value(session, "maintenance", {"enabled": False})
         incidents = await SecurityBackupService.list_incidents(session, unresolved_only=True, limit=10)
+        proposals = await SettingsService.get_value(session, "admin_ban_proposals", [])
+    proposals = [p for p in (proposals or []) if isinstance(p, dict) and p.get("status") == "pending"]
     m_txt = "🔴 YOQILGAN" if maint.get("enabled") else "🟢 O‘chirilgan"
-    lines = [f"🔐 <b>XAVFSIZLIK VA ANTI-CHEAT</b>\n━━━━━━━━━━━━━━━\n🛠 Texnik rejim: {m_txt}\n\n🚨 <b>Faol hodisalar ({len(incidents)}):</b>"]
+    lines = [f"🔐 <b>XAVFSIZLIK VA ANTI-CHEAT</b>\n━━━━━━━━━━━━━━━\n🛠 Texnik rejim: {m_txt}\n\n🚨 <b>Faol hodisalar ({len(incidents)}):</b>\n📩 Ban takliflari: <b>{len(proposals)}</b> ta"]
     b = InlineKeyboardBuilder()
     b.row(
         InlineKeyboardButton(text="🛠 Texnik rejim (+/-)", callback_data=AdmV2Cb(owner_id=owner_id, sec="security", act="maint").pack()),
         InlineKeyboardButton(text="🚫 Vaqtli / Umrbod ban", callback_data=AdmV2Cb(owner_id=owner_id, sec="security", act="ban_start").pack()),
     )
+    if proposals:
+        b.row(InlineKeyboardButton(text=f"📩 Ban takliflari ({len(proposals)})", callback_data=AdmV2Cb(owner_id=owner_id, sec="security", act="prop").pack()))
     for inc in incidents:
         lines.append(f"• #{inc.id} [{inc.severity}] {esc(inc.description[:70])}")
         b.row(InlineKeyboardButton(text=f"✅ Yopish #{inc.id}", callback_data=AdmV2Cb(owner_id=owner_id, sec="security", act="res", tid=inc.id).pack()))
@@ -262,6 +269,76 @@ async def cb_v2_security(callback: CallbackQuery, callback_data: AdmV2Cb, state:
         await state.update_data(sec_hrs=callback_data.tid)
         await state.set_state(AdminV2States.waiting_sec_reason)
         await edit_or_answer(callback, "3/3: Bloklash <b>sababini</b> yozing:", reply_markup=_cancel_kb(owner_id, "security", "v"))
+        return
+
+    if act == "prop":
+        async with get_session() as session:
+            proposals = await SettingsService.get_value(session, "admin_ban_proposals", [])
+        pending = [p for p in (proposals or []) if isinstance(p, dict) and p.get("status") == "pending"]
+        if not pending:
+            await callback.answer("Kutilayotgan ban taklifi yo‘q.", show_alert=True)
+            await _show_security_home(callback, owner_id)
+            return
+        b = InlineKeyboardBuilder()
+        lines = ["📩 <b>BAN TAKLIFLARI</b>\n"]
+        for p in pending[:12]:
+            lines.append(
+                f"• <code>{esc(str(p.get('id')))}</code> — {esc(str(p.get('kind')))} "
+                f"{esc(str(p.get('ref')))} · admin <code>{esc(str(p.get('requested_by')))}</code>\n"
+                f"  Sabab: {esc(str(p.get('reason')))[:180]}"
+            )
+            pid = str(p["id"])
+            b.row(
+                InlineKeyboardButton(text=f"✅ Tasdiqlash {pid[:6]}", callback_data=AdmV2Cb(owner_id=owner_id, sec="security", act="propapp", ext=pid).pack()),
+                InlineKeyboardButton(text="❌ Rad", callback_data=AdmV2Cb(owner_id=owner_id, sec="security", act="proprej", ext=pid).pack()),
+            )
+        b.row(InlineKeyboardButton(text="⬅️ ORQAGA", callback_data=AdmV2Cb(owner_id=owner_id, sec="security", act="v").pack()))
+        await edit_or_answer(callback, "\n".join(lines), reply_markup=b.as_markup())
+        return
+
+    if act in ("propapp", "proprej"):
+        from services.admin_staff_service import is_owner_id
+
+        if not is_owner_id(owner_id):
+            await callback.answer("Faqat bosh admin taklifni tasdiqlay yoki rad eta oladi.", show_alert=True)
+            return
+        pid = callback_data.ext
+        async with get_session() as session:
+            proposals = list(await SettingsService.get_value(session, "admin_ban_proposals", []) or [])
+            proposal = next((p for p in proposals if p.get("id") == pid), None)
+            if proposal is None or proposal.get("status") != "pending":
+                await callback.answer("Taklif topilmadi yoki allaqachon ko‘rilgan.", show_alert=True)
+                return
+            if act == "propapp":
+                kind = proposal.get("kind")
+                ref = str(proposal.get("ref") or "")
+                hours = proposal.get("hours")
+                reason = str(proposal.get("reason") or "Admin taklifi")
+                if kind == "group":
+                    grp = (
+                        await session.execute(select(Group).where(Group.telegram_chat_id == int(ref)))
+                    ).scalar_one_or_none() if ref.lstrip("-").isdigit() else None
+                    if grp is not None:
+                        await SecurityBackupService.ban_group(session, owner_id, grp, reason, hours=hours)
+                else:
+                    u = await UserService.find_user(session, ref)
+                    if u is not None:
+                        await SecurityBackupService.ban_user(session, owner_id, u, reason, hours=hours)
+            proposal["status"] = "approved" if act == "propapp" else "rejected"
+            proposal["reviewed_by"] = owner_id
+            proposal["reviewed_at"] = datetime.now(timezone.utc).isoformat()
+            await SettingsService.set_value(session, "admin_ban_proposals", proposals)
+            await CommunityService.log_audit(
+                session,
+                owner_id,
+                "ban_proposal_" + ("approved" if act == "propapp" else "rejected"),
+                "security",
+                pid,
+                new_value=proposal,
+            )
+            await session.commit()
+        await callback.answer("✅ Tasdiqlandi" if act == "propapp" else "❌ Rad etildi", show_alert=True)
+        await _show_security_home(callback, owner_id)
         return
 
     async with get_session() as session:
@@ -307,6 +384,8 @@ async def fsm_v2_sec_target(message: Message, state: FSMContext) -> None:
 
 @router.message(AdminV2States.waiting_sec_reason, NotCommandFilter())
 async def fsm_v2_sec_reason(message: Message, state: FSMContext) -> None:
+    from services.admin_staff_service import is_owner_id
+
     data = await state.get_data()
     if data.get("owner_tg_id") != message.from_user.id:
         return
@@ -316,6 +395,46 @@ async def fsm_v2_sec_reason(message: Message, state: FSMContext) -> None:
     hours = hrs if hrs > 0 else None
     reason = (message.text or "Admin qarori").strip()
     await state.clear()
+
+    if not is_owner_id(message.from_user.id):
+        async with get_session() as session:
+            proposals = list(await SettingsService.get_value(session, "admin_ban_proposals", []) or [])
+            proposal = {
+                "id": uuid.uuid4().hex,
+                "kind": kind,
+                "ref": ref,
+                "hours": hours,
+                "reason": reason,
+                "requested_by": message.from_user.id,
+                "status": "pending",
+                "created_at": datetime.now(timezone.utc).isoformat(),
+            }
+            proposals.append(proposal)
+            await SettingsService.set_value(session, "admin_ban_proposals", proposals)
+            await CommunityService.log_audit(
+                session,
+                message.from_user.id,
+                "ban_proposal_created",
+                "security",
+                proposal["id"],
+                new_value=proposal,
+            )
+            await session.commit()
+        for owner_tg in get_settings().admin_ids:
+            try:
+                await message.bot.send_message(
+                    owner_tg,
+                    "📩 <b>YANGI BAN TAKLIFI</b>\n"
+                    f"Admin: <code>{message.from_user.id}</code>\n"
+                    f"Maqsad: {esc(kind)} <code>{esc(ref)}</code>\n"
+                    f"Muddati: {('umrbod' if hours is None else f'{hours} soat')}\n"
+                    f"Sabab: {esc(reason)}",
+                )
+            except Exception:
+                pass
+        await message.answer("📩 Ban taklifi bosh adminga yuborildi. Tasdiqlashini kuting.")
+        await _show_security_home(message, message.from_user.id)
+        return
 
     async with get_session() as session:
         if kind == "group":

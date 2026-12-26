@@ -218,8 +218,17 @@ class AdminStaffService:
     @staticmethod
     async def allowed_perms(session, tg_id: int, profession: Optional[str]) -> Optional[set]:
         """XP faqat shu ruxsatlarga mos ishdan beriladi: kasb bo'lsa — kasb funksiyalari, bo'lmasa — admin ruxsatlari."""
-        if profession in L.PROFESSIONS:
-            return set(L.profession_perms(profession))
+        profile = (await session.execute(select(AdminProfile).where(AdminProfile.telegram_id == tg_id))).scalar_one_or_none()
+        professions = list(profile.professions or []) if profile is not None else []
+        if profession in L.PROFESSIONS and profession not in professions:
+            professions.append(profession)
+        if professions:
+            out: set[str] = set()
+            for key in professions:
+                if key in L.PROFESSIONS:
+                    out.update(L.profession_perms(key))
+            if out:
+                return out
         role = (await session.execute(select(AdminRole).where(AdminRole.telegram_id == tg_id))).scalar_one_or_none()
         if role is None:
             return None
@@ -270,6 +279,21 @@ class AdminStaffService:
     async def set_profession(session, tg_id: int, key: Optional[str]) -> None:
         p, _ = await AdminStaffService.get_profile(session, tg_id)
         p.profession = key if key in L.PROFESSIONS else None
+        if p.profession:
+            selected = list(p.professions or [])
+            if p.profession not in selected:
+                selected.insert(0, p.profession)
+            p.professions = selected
+        elif not key:
+            p.professions = []
+        await session.flush()
+
+    @staticmethod
+    async def set_professions(session, tg_id: int, keys: List[str]) -> None:
+        p, _ = await AdminStaffService.get_profile(session, tg_id)
+        selected = [key for key in keys if key in L.PROFESSIONS]
+        p.professions = selected
+        p.profession = selected[0] if selected else None
         await session.flush()
 
     # ---- har bir admin amali: XP + xavf nazorati ----

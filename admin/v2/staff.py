@@ -109,6 +109,10 @@ async def _profile_view(session, tg_id: int, viewer: int, viewer_is_super: bool)
     perms = list(role.permissions or []) if role else []
     n_sec = sum(1 for p in perms if "." not in p)
     n_fun = sum(1 for p in perms if "." in p)
+    profession_keys = list(prof.professions or [])
+    if not profession_keys and prof.profession:
+        profession_keys = [prof.profession]
+    profession_names = " · ".join(L.profession_label(key) for key in profession_keys) if profession_keys else "Kasb belgilanmagan"
     adder = ""
     if role and role.added_by_tg_id:
         adder = f" · qo‘shgan: <code>{role.added_by_tg_id}</code>"
@@ -120,7 +124,7 @@ async def _profile_view(session, tg_id: int, viewer: int, viewer_is_super: bool)
     text = (
         f"{title}\n━━━━━━━━━━━━━━━\n"
         f"👤 <b>{name}</b>{uname} · <code>{tg_id}</code>\n"
-        f"🏷 Kasb: <b>{esc(L.profession_label(prof.profession))}</b>"
+        f"🏷 Kasblar: <b>{esc(profession_names)}</b>"
         + (f"\n📌 Lavozim: {esc(role.role_name)}{' · 👑 Super' if sup_role else ''}" if role else "")
         + f"\n\n⭐ Daraja <b>{lv}</b> · <b>{int(prof.xp):,}</b> XP\n"
         f"{L.xp_bar(into, need)} {into:,}/{need:,}{nxt_txt}\n\n"
@@ -264,13 +268,17 @@ async def _notify_view(owner: int, tg_id: int):
     return "\n".join(lines)[:4000], b.as_markup()
 
 
-def _prof_pick_view(owner: int, tg_id: int):
-    lines = ["🏷 <b>KASB TANLASH</b>", "━━━━━━━━━━━━━━━",
-             "Kasb tanlansa, unga mos <b>ruxsatlar avtomatik</b> o‘rnatiladi (keyin funksiyalarni bittalab yoqib-o‘chira olasiz).\n"]
+async def _prof_pick_view(owner: int, tg_id: int):
+    async with get_session() as session:
+        prof, _ = await AdminStaffService.get_profile(session, tg_id)
+    selected = set(prof.professions or ([prof.profession] if prof and prof.profession else []))
+    lines = ["🏷 <b>BIR NECHA KASB TANLASH</b>", "━━━━━━━━━━━━━━━",
+             "Bir nechta kasb tanlansa, ularning ruxsatlari birlashtiriladi.\n"]
     b = InlineKeyboardBuilder()
     for p in L.PROFESSIONS.values():
-        lines.append(f"{p.emoji} <b>{p.name}</b> — {p.desc}")
-        b.row(_btn(f"{p.emoji} {p.name}", owner, "setprof", tg_id, p.key))
+        mark = "✅ " if p.key in selected else ""
+        lines.append(f"{mark}{p.emoji} <b>{p.name}</b> — {p.desc}")
+        b.row(_btn(f"{mark}{p.emoji} {p.name}", owner, "setprof", tg_id, p.key))
     b.row(_btn("⬅️ Profilga", owner, "det", tg_id))
     return "\n".join(lines)[:4000], b.as_markup()
 
@@ -391,7 +399,7 @@ async def cb_staff(callback: CallbackQuery, callback_data: AdmV2Cb, state: FSMCo
         return
 
     if act == "prof":
-        text, kb = _prof_pick_view(me, tid)
+        text, kb = await _prof_pick_view(me, tid)
         await edit_or_answer(callback, text, reply_markup=kb)
         return
 
@@ -408,20 +416,36 @@ async def cb_staff(callback: CallbackQuery, callback_data: AdmV2Cb, state: FSMCo
             if role.is_super_admin:
                 await callback.answer("Super admin ruxsatlari kasb bilan o‘zgarmaydi.", show_alert=True)
                 return
+            profile, _ = await AdminStaffService.get_profile(session, tid)
+            selected = list(profile.professions or ([profile.profession] if profile.profession else []))
+            if prof.key in selected:
+                selected.remove(prof.key)
+            else:
+                selected.append(prof.key)
+            await AdminStaffService.set_professions(session, tid, selected)
+            union_perms = set(role.permissions or [])
+            for key in selected:
+                union_perms.update(L.profession_perms(key))
             await CommunityService.upsert_admin_role(
-                session, tid, f"{prof.emoji} {prof.name}", L.profession_perms(prof.key), me, is_super=False, username=role.username
+                session,
+                tid,
+                " · ".join(f"{L.PROFESSIONS[key].emoji} {L.PROFESSIONS[key].name}" for key in selected) or "Moderator",
+                sorted(union_perms),
+                me,
+                is_super=False,
+                username=role.username,
             )
-            await AdminStaffService.set_profession(session, tid, prof.key)
             await CommunityService.log_audit(session, me, "upsert_admin", "admin", str(tid),
-                                             new_value={"profession": prof.key, "perms": L.profession_perms(prof.key)})
+                                             new_value={"professions": selected, "perms": sorted(union_perms)})
             await session.commit()
         CommunityService.clear_admin_cache()
         AdminNotifier.invalidate()
-        await callback.answer(f"✅ Kasb: {prof.name}. Ruxsatlar o‘rnatildi.", show_alert=True)
+        await callback.answer(f"✅ Kasblar yangilandi: {prof.name}.", show_alert=True)
         async with get_session() as session:
             text, kb = await _profile_view(session, tid, me, sup)
             await session.commit()
-        await edit_or_answer(callback, text, reply_markup=kb, answer=False)
+        text2, kb2 = await _prof_pick_view(me, tid)
+        await edit_or_answer(callback, text2, reply_markup=kb2, answer=False)
         return
 
     if act == "susask":

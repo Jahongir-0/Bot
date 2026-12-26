@@ -55,6 +55,7 @@ class AdminProfile(Base, TimestampMixin):
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     telegram_id: Mapped[int] = mapped_column(BigInteger, unique=True, nullable=False, index=True)
     profession: Mapped[Optional[str]] = mapped_column(String(32), nullable=True)
+    professions: Mapped[list] = mapped_column(JSON, nullable=False, default=list)
     xp: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     level: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
     stats: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
