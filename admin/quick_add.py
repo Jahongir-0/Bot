@@ -215,6 +215,15 @@ async def _add_one(data: dict, file_id: str, character: str, admin_tg_id: int, u
                 for meta in (await session.execute(select(Card.metadata_json).where(Card.is_deleted.is_(False)))).scalars().all():
                     if isinstance(meta, dict) and meta.get("src_uid") == uid:
                         return "dup"
+            dup_ref = (
+                await session.execute(
+                    select(Card.id)
+                    .where(Card.is_deleted.is_(False), Card.image_file_id == file_id)
+                    .limit(1)
+                )
+            ).scalar_one_or_none()
+            if dup_ref is not None:
+                return "dup"
             rcfg = await SettingsService.get_rarity_config(session)
             card = await CardService.create_card(
                 session,

@@ -92,6 +92,7 @@ HAR KARTA MAYDONLARI
 character_name (majburiy) · media_type (majburiy: {media}) · media_name (majburiy, asar nomi) · rank_id (majburiy, son)
 aliases (boshqa ismlari, ro'yxat) · description (1–2 gap, o'zbekcha) · birthday · age · height · weight · personality · abilities · history
 score (umumiy ball) · rank_reason (rank sababi, 1 gap)
+i18n (ixtiyoriy) — ingliz va rus tillarida: {{"i18n": {{"en": {{"character_name":"...", "media_name":"..."}}, "ru": {{"character_name":"...", "media_name":"..."}}}}}}
 
 RANK (rank_id) — quyidagilarni birgalikda baholab 100 ballik umumiy ball (score) chiqar:
 • Rasm grafikasi va sifati (aniqlik, chizilish, ranglar) — 25

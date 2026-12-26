@@ -5,7 +5,7 @@
   "use strict";
 
   const AI_JSON_PROMPT = [
-    "Har bir yuborilgan rasm uchun quyidagi JSON massiv formatida ma'lumot qaytar (faqat toza JSON, izohsiz):",
+    "Har bir yuborilgan rasm uchun quyidagi JSON massiv formatida tekshirilgan ma'lumot qaytar (faqat toza JSON, izohsiz):",
     "[",
     '  {',
     '    "character_name": "Personajning aniq nomi",',
@@ -13,10 +13,15 @@
     '    "media_type": "Anime | Manga | Manhwa | Manhua | Game | Comic | Movie",',
     '    "rank": "Basic | Elita | Epic | Legend | Mythic | Divine | Eternal",',
     '    "aliases": "muqobil ismlar, vergul bilan",',
-    '    "description": "1-2 qisqa o\'zbekcha gap (tavsif)"',
+    '    "description": "1-2 qisqa o\'zbekcha gap (tavsif)",',
+    '    "i18n": {',
+    '      "en": {"character_name":"English name","anime_name":"English title","description":"English description"},',
+    '      "ru": {"character_name":"Russian name","anime_name":"Russian title","description":"Russian description"}',
+    '    }',
     '  }',
     "]",
     "Talab: Rasmlar ketma-ketligini qat'iy saqla (1-rasm = 1-obyekt, 2-rasm = 2-obyekt).",
+    "Barcha nom va tavsiflarni aniqlik uchun tekshir; ishonchsiz ma'lumotni taxmin qilma.",
     "Rankni har tomonlama baholab qo'y: rasm sifati/detali, kompozitsiya va fon chiroyi, personaj mashhurligi, estetik joziba va noyobligi."
   ].join("\n");
 
@@ -739,6 +744,7 @@
       drop_weight: partial.drop_weight ?? (def.drop_weight !== "" ? def.drop_weight : rk.rank_weight),
       aliases: partial.aliases || "",
       description: partial.description || "",
+      i18n: partial.i18n && typeof partial.i18n === "object" ? partial.i18n : {},
       event_category_id: partial.event_category_id ?? (def.event_category_id || ""),
       status: "ready", // ready | saving | saved | err
       err: "",
@@ -779,7 +785,7 @@
     _dupTimer = setTimeout(async () => {
       const payload = A.studio.items
         .filter(it => it.status !== "saved" && it.character_name.trim().length >= 2)
-        .map(it => ({ lid: it.lid, name: it.character_name.trim(), anime: it.anime_name.trim() }));
+        .map(it => ({ lid: it.lid, name: it.character_name.trim(), anime: it.anime_name.trim(), ref: it.ref }));
       if (!payload.length) return;
       try {
         const { dups } = await admApi("/api/admin/check-dups", "POST", { items: payload });
@@ -829,6 +835,7 @@
         base_value: raw.base_value ?? raw.value,
         drop_limit: raw.drop_limit ?? raw.limit,
         drop_weight: raw.drop_weight ?? raw.weight,
+        i18n: raw.i18n && typeof raw.i18n === "object" ? raw.i18n : {},
       };
       const slot = A.studio.items.find(it => it.status !== "saved" && !it._jsonPaired && it.ref);
       if (slot) {
@@ -844,6 +851,7 @@
         }
         if (meta.aliases) slot.aliases = meta.aliases;
         if (meta.description) slot.description = meta.description;
+        if (meta.i18n) slot.i18n = meta.i18n;
         if (meta.base_value !== undefined) slot.base_value = meta.base_value;
         if (meta.drop_limit !== undefined) slot.drop_limit = meta.drop_limit;
         if (meta.drop_weight !== undefined) slot.drop_weight = meta.drop_weight;
@@ -857,6 +865,7 @@
           rank: meta.rank || A.studio.defaults.rank,
           aliases: meta.aliases,
           description: meta.description,
+          i18n: meta.i18n,
           base_value: meta.base_value,
           drop_limit: meta.drop_limit,
           drop_weight: meta.drop_weight,
@@ -958,6 +967,7 @@
           drop_weight: Number(it.drop_weight || 0) || undefined,
           aliases: it.aliases.trim(),
           description: it.description.trim(),
+          i18n: it.i18n || {},
           event_category_id: it.event_category_id ? Number(it.event_category_id) : null,
         })),
       };
@@ -1215,7 +1225,21 @@
 
       const extraFields = it._openExtra ? h("div", { style: "display:flex;flex-direction:column;gap:5px;margin-top:2px" },
         h("input", { class: "adm-input", placeholder: "Alias (vergul bilan)", value: it.aliases, oninput: e => { it.aliases = e.target.value; } }),
-        h("input", { class: "adm-input", placeholder: "Qisqa tavsif", value: it.description, oninput: e => { it.description = e.target.value; } })
+        h("input", { class: "adm-input", placeholder: "Qisqa tavsif", value: it.description, oninput: e => { it.description = e.target.value; } }),
+        h("input", { class: "adm-input", placeholder: "EN: personaj | anime", value: it.i18n?.en?.character_name && it.i18n?.en?.anime_name ? `${it.i18n.en.character_name} | ${it.i18n.en.anime_name}` : "", oninput: e => {
+          it.i18n = it.i18n || {};
+          it.i18n.en = it.i18n.en || {};
+          const parts = e.target.value.split("|").map(x => x.trim());
+          it.i18n.en.character_name = parts[0] || "";
+          it.i18n.en.anime_name = parts[1] || "";
+        } }),
+        h("input", { class: "adm-input", placeholder: "RU: personaj | anime", value: it.i18n?.ru?.character_name && it.i18n?.ru?.anime_name ? `${it.i18n.ru.character_name} | ${it.i18n.ru.anime_name}` : "", oninput: e => {
+          it.i18n = it.i18n || {};
+          it.i18n.ru = it.i18n.ru || {};
+          const parts = e.target.value.split("|").map(x => x.trim());
+          it.i18n.ru.character_name = parts[0] || "";
+          it.i18n.ru.anime_name = parts[1] || "";
+        } })
       ) : null;
 
       const statusText = it.status === "saved" ? h("span", { class: "ok" }, `✅ #${it.savedId || "ok"} saqlandi`)
@@ -1480,6 +1504,7 @@
         drop_weight: c.drop_weight ?? 0,
         aliases: Array.isArray(c.aliases) ? c.aliases.join(", ") : (c.aliases || ""),
         description: c.description || "",
+        i18n: c.i18n && typeof c.i18n === "object" ? c.i18n : {},
         is_available: Boolean(c.is_available),
         image_ref: c.image_ref || "",
       };
@@ -1518,6 +1543,22 @@
           field("Alias", h("input", { class: "adm-input", value: form.aliases, oninput: e => { form.aliases = e.target.value; } })),
           h("div", { style: "grid-column:1/-1" },
             field("Tavsif", h("textarea", { class: "adm-textarea", value: form.description, oninput: e => { form.description = e.target.value; } }))
+          ),
+          h("div", { style: "grid-column:1/-1" },
+            field("EN personaj | anime", h("input", { class: "adm-input", value: `${form.i18n?.en?.character_name || ""}${form.i18n?.en?.character_name || form.i18n?.en?.anime_name ? " | " : ""}${form.i18n?.en?.anime_name || ""}`, oninput: e => {
+              form.i18n.en = form.i18n.en || {};
+              const parts = e.target.value.split("|").map(x => x.trim());
+              form.i18n.en.character_name = parts[0] || "";
+              form.i18n.en.anime_name = parts[1] || "";
+            } }))
+          ),
+          h("div", { style: "grid-column:1/-1" },
+            field("RU personaj | anime", h("input", { class: "adm-input", value: `${form.i18n?.ru?.character_name || ""}${form.i18n?.ru?.character_name || form.i18n?.ru?.anime_name ? " | " : ""}${form.i18n?.ru?.anime_name || ""}`, oninput: e => {
+              form.i18n.ru = form.i18n.ru || {};
+              const parts = e.target.value.split("|").map(x => x.trim());
+              form.i18n.ru.character_name = parts[0] || "";
+              form.i18n.ru.anime_name = parts[1] || "";
+            } }))
           ),
           h("label", { style: "grid-column:1/-1;display:flex;gap:8px;align-items:center;font-size:13px" },
             h("input", { type: "checkbox", checked: form.is_available, style: "width:auto;margin:0", onchange: e => { form.is_available = e.target.checked; } }),

@@ -11,7 +11,7 @@ from aiogram.types import CallbackQuery, InlineKeyboardButton, InlineKeyboardMar
 from aiogram.utils.keyboard import InlineKeyboardBuilder
 from sqlalchemy import select
 
-from admin.filters import resolve_admin_perms, IsAdminFilter, has_admin_perm
+from admin.filters import IsAdminFilter, has_admin_perm
 from admin.permissions import perm_ok
 from admin.v2.common import AdminV2States, _cancel_kb, _deny_if_no_perm
 from database.session import get_session
@@ -66,7 +66,7 @@ async def cb_v2_cards_menu(callback: CallbackQuery, state: FSMContext, admin_per
     await edit_or_answer(
         callback,
         panel_text("cards_evt"),
-        reply_markup=admin_v2_cards_menu_kb(callback.from_user.id, resolve_admin_perms(callback.from_user, admin_perms)),
+        reply_markup=admin_v2_cards_menu_kb(callback.from_user.id),
     )
 
 

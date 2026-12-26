@@ -25,6 +25,36 @@ from services.user_service import UserService
 from utils.callback_data import AdmV2Cb, CollectionCb, GiveCb
 from utils.constants import RankingMode
 from utils.formatting import format_profile_message
+from keyboards.v2 import admin_v2_cards_menu_kb
+
+
+def test_admin_v2_cards_menu_keyboard_accepts_owner_only():
+    markup = admin_v2_cards_menu_kb(7194951051)
+    assert markup.inline_keyboard
+
+
+def test_admin_i18n_normalization():
+    from webapp.admin_api import _clean_i18n
+
+    clean = _clean_i18n({
+        "en": {"character_name": "  Naruto Uzumaki  ", "anime_name": "Naruto", "description": " Ninja "},
+        "ru": {"character_name": "Наруто Удзумаки", "anime_name": "Наруто"},
+        "xx": {"character_name": "ignored"},
+    })
+    assert clean["en"]["character_name"] == "Naruto Uzumaki"
+    assert clean["ru"]["anime_name"] == "Наруто"
+    assert "xx" not in clean
+
+
+def test_upload_deduplicates_identical_bytes(tmp_path, monkeypatch):
+    from webapp import admin_api
+
+    monkeypatch.setattr(admin_api, "UPLOAD_DIR", tmp_path)
+    raw = b"\xff\xd8\xff\xe0" + b"same-image-content"
+    first = admin_api._save_upload_bytes(raw)
+    second = admin_api._save_upload_bytes(raw)
+    assert first == second
+    assert len(list(tmp_path.iterdir())) == 1
 
 
 @pytest.mark.asyncio

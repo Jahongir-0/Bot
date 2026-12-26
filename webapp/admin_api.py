@@ -2,11 +2,11 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import io
 import logging
 import os
 import re
-import uuid
 import zipfile
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -108,11 +108,13 @@ def _save_upload_bytes(raw: bytes) -> str:
     if not ext:
         raise ValueError("Faqat JPG, PNG, WEBP yoki GIF rasm qabul qilinadi.")
     UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
-    name = f"{uuid.uuid4().hex}{ext}"
+    digest = hashlib.sha256(raw).hexdigest()
+    name = f"{digest}{ext}"
     dest = (UPLOAD_DIR / name).resolve()
     if not str(dest).startswith(str(UPLOAD_DIR) + os.sep):
         raise ValueError("Fayl manzili noto‘g‘ri.")
-    dest.write_bytes(raw)
+    if not dest.exists():
+        dest.write_bytes(raw)
     return f"local:{name}"
 
 
@@ -177,6 +179,7 @@ def _pack_card_admin(
         "event_category_id": card.event_category_id,
         "card_state": card.card_state or "AVAILABLE",
         "aliases": list(card.aliases or []),
+        "i18n": card.i18n if isinstance(card.i18n, dict) else {},
         "description": str(md.get("description") or ""),
         "image_ref": card.image or "",
         "has_tg_file": bool(card.image_file_id),
@@ -204,6 +207,29 @@ def _clean_aliases(raw: Any) -> List[str]:
             seen.add(s.lower())
             out.append(s)
     return out[:20]
+
+
+def _clean_i18n(raw: Any) -> Dict[str, Dict[str, str]]:
+    """Normalize optional en/ru translations and keep empty translations out."""
+    if not isinstance(raw, dict):
+        return {}
+    cleaned: Dict[str, Dict[str, str]] = {}
+    for lang in ("en", "ru"):
+        src = raw.get(lang)
+        if not isinstance(src, dict):
+            continue
+        entry: Dict[str, str] = {}
+        for key, limit in (
+            ("character_name", 128),
+            ("anime_name", 128),
+            ("description", 1000),
+        ):
+            value = re.sub(r"\s+", " ", str(src.get(key) or "").strip())[:limit]
+            if value:
+                entry[key] = value
+        if entry:
+            cleaned[lang] = entry
+    return cleaned
 
 
 async def _shared_character_defaults(
@@ -257,6 +283,19 @@ async def _create_one_card(
     else:
         raise ValueError("Rasm yuklanmagan yoki URL kiritilmagan.")
 
+    duplicate = (
+        await session.execute(
+            select(Card.id)
+            .where(
+                Card.is_deleted.is_(False),
+                or_(Card.image == img_ref, Card.image_file_id == img_ref),
+            )
+            .limit(1)
+        )
+    ).scalar_one_or_none()
+    if duplicate is not None:
+        raise ValueError("Bu rasm bazada allaqachon qo‘shilgan.")
+
     rank_map = {str(r["name"]).lower(): r for r in ranks}
     raw_rarity = str(item.get("rarity") or item.get("rank") or "").strip()
     matched_rank = rank_map.get(raw_rarity.lower())
@@ -307,6 +346,7 @@ async def _create_one_card(
             aliases=aliases,
             metadata_json=md,
         )
+        card.i18n = _clean_i18n(item.get("i18n"))
         card.preset_level = preset_level
         if drop_limit == 0:
             card.drop_limit = 0
@@ -530,13 +570,17 @@ async def admin_check_dups(request: web.Request) -> web.Response:
     if not isinstance(pairs, list) or not pairs:
         return web.json_response({"dups": {}})
     wanted: Dict[str, Tuple[str, str]] = {}
+    wanted_refs: Dict[str, str] = {}
     for it in pairs[:120]:
         lid = str(it.get("lid") or "")
         nm = str(it.get("name") or "").strip().lower()
         an = str(it.get("anime") or "").strip().lower()
+        ref = str(it.get("ref") or "").strip()
         if lid and nm:
             wanted[lid] = (nm, an)
-    if not wanted:
+        if lid and ref:
+            wanted_refs[lid] = ref
+    if not wanted and not wanted_refs:
         return web.json_response({"dups": {}})
     names = sorted({nm for nm, _an in wanted.values()})
     async with get_session() as session:
@@ -548,18 +592,36 @@ async def admin_check_dups(request: web.Request) -> web.Response:
                 .order_by(Card.id.desc())
             )
         ).all()
-    by_pair: Dict[Tuple[str, str], List[dict]] = {}
-    by_name: Dict[str, List[dict]] = {}
-    for cid, cn, an, rar in rows:
-        info = {"id": cid, "rarity": rar, "anime": an}
-        kl = (cn.strip().lower(), an.strip().lower())
-        by_pair.setdefault(kl, []).append(info)
-        by_name.setdefault(kl[0], []).append(info)
-    dups: Dict[str, dict] = {}
-    for lid, (nm, an) in wanted.items():
-        hits = by_pair.get((nm, an)) if an else by_name.get(nm)
-        if hits:
-            dups[lid] = {"count": len(hits), "ranks": sorted({h["rarity"] for h in hits})[:4], "exact": bool(an)}
+        by_pair: Dict[Tuple[str, str], List[dict]] = {}
+        by_name: Dict[str, List[dict]] = {}
+        for cid, cn, an, rar in rows:
+            info = {"id": cid, "rarity": rar, "anime": an}
+            kl = (cn.strip().lower(), an.strip().lower())
+            by_pair.setdefault(kl, []).append(info)
+            by_name.setdefault(kl[0], []).append(info)
+        dups: Dict[str, dict] = {}
+        for lid, (nm, an) in wanted.items():
+            hits = by_pair.get((nm, an)) if an else by_name.get(nm)
+            if hits:
+                dups[lid] = {"count": len(hits), "ranks": sorted({h["rarity"] for h in hits})[:4], "exact": bool(an)}
+        if wanted_refs:
+            refs = list(set(wanted_refs.values()))
+            ref_rows = (
+                await session.execute(
+                    select(Card.image, Card.image_file_id, Card.rarity)
+                    .where(
+                        Card.is_deleted.is_(False),
+                        or_(Card.image.in_(refs), Card.image_file_id.in_(refs)),
+                    )
+                    .limit(200)
+                )
+            ).all()
+            for lid, ref in wanted_refs.items():
+                hits = [rar for image, file_id, rar in ref_rows if ref in (image, file_id)]
+                if hits:
+                    old = dups.setdefault(lid, {"count": len(hits), "ranks": [], "exact": True})
+                    old["count"] = max(int(old["count"] or 0), len(hits))
+                    old["ranks"] = sorted(set(old["ranks"] + hits))[:4]
     return web.json_response({"dups": dups})
 
 
@@ -755,8 +817,10 @@ async def admin_cards_list(request: web.Request) -> web.Response:
             "value_desc": Card.base_value.desc(),
             "value_asc": Card.base_value.asc(),
             "name": Card.character_name.asc(),
+            "name_asc": Card.character_name.asc(),
             "anime": Card.anime_name.asc(),
             "drops": Card.dropped_count.desc(),
+            "dropped_desc": Card.dropped_count.desc(),
         }.get(sort, Card.id.desc())
         rows = (
             await session.execute(
@@ -914,6 +978,8 @@ async def admin_card_update(request: web.Request) -> web.Response:
                 card.is_available = bool(body["is_available"])
             if "aliases" in body:
                 card.aliases = _clean_aliases(body["aliases"])
+            if "i18n" in body:
+                card.i18n = _clean_i18n(body["i18n"])
             if "description" in body:
                 md = dict(card.metadata_json or {})
                 desc = str(body["description"] or "").strip()[:1000]
