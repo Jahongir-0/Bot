@@ -146,9 +146,26 @@ def admin_v2_cards_menu_kb(owner_id: int, allowed: Optional[Set[str]] = None) ->
 
 
 def admin_v2_add_choice_kb(owner_id: int) -> InlineKeyboardMarkup:
+    """Karta qo'shish: bitta asosiy (eng tez) usul. Qolganlari «Boshqa usullar» ostida."""
+    from aiogram.types import WebAppInfo
+
+    from webapp.keys import public_url
+
+    b = InlineKeyboardBuilder()
+    url = public_url()
+    if url:  # web konveyer: rasmlarni birdan tanlab, faqat ism yoziladi
+        b.row(InlineKeyboardButton(text="⚡ Tezkor qo‘shish", web_app=WebAppInfo(url=f"{url}/?go=addcards")))
+    else:  # web ilova sozlanmagan bo'lsa: chatdagi tezkor usul
+        b.row(InlineKeyboardButton(text="⚡ Tezkor qo‘shish", callback_data=AdmV2Cb(owner_id=owner_id, sec="qadd", act="start").pack()))
+    b.row(InlineKeyboardButton(text="▫️ Boshqa usullar", callback_data=AdmV2Cb(owner_id=owner_id, sec="cards", act="add_more").pack()))
+    b.row(InlineKeyboardButton(text="⬅️ ORQAGA", callback_data=AdmV2Cb(owner_id=owner_id, sec="cards", act="v").pack()))
+    return b.as_markup()
+
+
+def admin_v2_add_more_kb(owner_id: int) -> InlineKeyboardMarkup:
     b = InlineKeyboardBuilder()
     b.row(
-        InlineKeyboardButton(text="⚡ Tezkor qo‘shish (tavsiya)", callback_data=AdmV2Cb(owner_id=owner_id, sec="qadd", act="start").pack()),
+        InlineKeyboardButton(text="⚡ Chatda tezkor qo‘shish", callback_data=AdmV2Cb(owner_id=owner_id, sec="qadd", act="start").pack()),
     )
     b.row(
         InlineKeyboardButton(text="📝 Qo‘lda qo‘shish", callback_data=AdminCb(owner_id=owner_id, section="cards", action="add_start").pack()),
@@ -158,7 +175,7 @@ def admin_v2_add_choice_kb(owner_id: int) -> InlineKeyboardMarkup:
         InlineKeyboardButton(text="📄 JSON qo‘shish (rasmlar ketma-ket)", callback_data=AdmV2Cb(owner_id=owner_id, sec="cards", act="jsonq").pack()),
     )
     b.row(
-        InlineKeyboardButton(text="⬅️ ORQAGA", callback_data=AdmV2Cb(owner_id=owner_id, sec="cards", act="v").pack()),
+        InlineKeyboardButton(text="⬅️ ORQAGA", callback_data=AdmV2Cb(owner_id=owner_id, sec="cards", act="add_menu").pack()),
     )
     return b.as_markup()
 

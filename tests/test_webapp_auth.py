@@ -1,0 +1,51 @@
+"""Web ilova xavfsizlik funksiyalari (aiogram/bazasiz ishlaydi)."""
+import hashlib
+import hmac
+import time
+from urllib.parse import urlencode
+
+from webapp.auth import sign, too_fast, verify_init_data
+
+TOKEN = "123:TEST"
+
+
+def _init_data(user_id: int = 5, age: int = 0, token: str = TOKEN) -> str:
+    data = {"auth_date": str(int(time.time()) - age), "user": f'{{"id":{user_id}}}'}
+    check = "\n".join(f"{k}={data[k]}" for k in sorted(data))
+    secret = hmac.new(b"WebAppData", token.encode(), hashlib.sha256).digest()
+    data["hash"] = hmac.new(secret, check.encode(), hashlib.sha256).hexdigest()
+    return urlencode(data)
+
+
+def test_valid_init_data_returns_user():
+    assert verify_init_data(_init_data(), TOKEN) == {"id": 5}
+
+
+def test_wrong_token_is_rejected():
+    assert verify_init_data(_init_data(token="999:OTHER"), TOKEN) is None
+
+
+def test_tampered_payload_is_rejected():
+    assert verify_init_data(_init_data().replace("%22id%22%3A5", "%22id%22%3A6"), TOKEN) is None
+
+
+def test_expired_init_data_is_rejected():
+    assert verify_init_data(_init_data(age=2 * 86400), TOKEN) is None
+
+
+def test_garbage_is_rejected():
+    assert verify_init_data("", TOKEN) is None
+    assert verify_init_data("hash=abc", TOKEN) is None
+
+
+def test_signed_links_are_unique_per_id_and_token():
+    assert sign(1, TOKEN) != sign(2, TOKEN)
+    assert sign(1, TOKEN) != sign(1, "other")
+    assert sign(-1, TOKEN) != sign(1, TOKEN)  # avatar va karta nomlar maydoni aralashmaydi
+
+
+def test_flood_limit():
+    assert not too_fast("u1", 100.0)
+    assert too_fast("u1", 100.3)
+    assert not too_fast("u2", 100.3)
+    assert not too_fast("u1", 101.0)
