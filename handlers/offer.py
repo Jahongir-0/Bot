@@ -140,16 +140,21 @@ async def cb_incoming_offers(callback: CallbackQuery, db_user: User) -> None:
 
 @router.callback_query(OfferCb.filter(F.action == "accept"))
 async def cb_accept_offer(callback: CallbackQuery, callback_data: OfferCb, db_user: User) -> None:
-    async with get_session() as session:
-        res = await OfferService.accept_offer(
-            session=session,
-            offer_id=callback_data.offer_id,
-            actor_owner_id=db_user.id,
-        )
-        if res.success:
-            await session.commit()
-        else:
-            await session.rollback()
+    try:
+        async with get_session() as session:
+            res = await OfferService.accept_offer(
+                session=session,
+                offer_id=callback_data.offer_id,
+                actor_owner_id=db_user.id,
+            )
+            if res.success:
+                await session.commit()
+            else:
+                await session.rollback()
+    except Exception as exc:
+        logger.exception("Offer accept failed: %s", exc)
+        await callback.answer("❌ Taklifni qabul qilishda xatolik yuz berdi.", show_alert=True)
+        return
 
     if not res.success:
         await callback.answer(f"❌ {res.message}", show_alert=True)
@@ -173,16 +178,21 @@ async def cb_accept_offer(callback: CallbackQuery, callback_data: OfferCb, db_us
 
 @router.callback_query(OfferCb.filter(F.action == "reject"))
 async def cb_reject_offer(callback: CallbackQuery, callback_data: OfferCb, db_user: User) -> None:
-    async with get_session() as session:
-        res = await OfferService.reject_offer(
-            session=session,
-            offer_id=callback_data.offer_id,
-            actor_user_id=db_user.id,
-        )
-        if res.success:
-            await session.commit()
-        else:
-            await session.rollback()
+    try:
+        async with get_session() as session:
+            res = await OfferService.reject_offer(
+                session=session,
+                offer_id=callback_data.offer_id,
+                actor_user_id=db_user.id,
+            )
+            if res.success:
+                await session.commit()
+            else:
+                await session.rollback()
+    except Exception as exc:
+        logger.exception("Offer reject failed: %s", exc)
+        await callback.answer("❌ Taklifni bekor qilishda xatolik yuz berdi.", show_alert=True)
+        return
 
     await callback.answer(res.message, show_alert=not res.success)
     await edit_or_answer(

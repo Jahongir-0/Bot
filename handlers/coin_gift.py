@@ -185,15 +185,20 @@ async def fsm_amount(message: Message, state: FSMContext, db_user: User) -> None
 # --------------------------------------------------------------- tasdiq
 @router.callback_query(CoinGiftCb.filter(F.action == "confirm"))
 async def cb_confirm(callback: CallbackQuery, callback_data: CoinGiftCb, db_user: User) -> None:
-    async with get_session() as session:
-        ok, msg, received, new_balance = await CoinGiftService.send_coins(
-            session, db_user.id, callback_data.to_user_id, callback_data.amount
-        )
-        recipient = await session.get(User, callback_data.to_user_id) if ok else None
-        if ok:
-            await session.commit()
-        else:
-            await session.rollback()
+    try:
+        async with get_session() as session:
+            ok, msg, received, new_balance = await CoinGiftService.send_coins(
+                session, db_user.id, callback_data.to_user_id, callback_data.amount
+            )
+            recipient = await session.get(User, callback_data.to_user_id) if ok else None
+            if ok:
+                await session.commit()
+            else:
+                await session.rollback()
+    except Exception as exc:
+        logger.exception("Coin gift confirm failed: %s", exc)
+        await callback.answer("❌ Coin yuborishda xatolik yuz berdi.", show_alert=True)
+        return
     o = callback.from_user.id
     back = InlineKeyboardMarkup(
         inline_keyboard=[[InlineKeyboardButton(text="🎁 Sovg‘a menyusi", callback_data=NavCb(owner_id=o, target="give").pack())]]

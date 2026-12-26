@@ -175,6 +175,19 @@ def test_admin_panel_navigation_is_structured_and_dashboard_is_open():
     assert ".adm-nav-btn" in css
 
 
+def test_bot_trading_handlers_have_safe_error_paths():
+    from pathlib import Path
+    root = Path(__file__).resolve().parents[1]
+    coin_gift = (root / "handlers" / "coin_gift.py").read_text(encoding="utf-8")
+    offer = (root / "handlers" / "offer.py").read_text(encoding="utf-8")
+    auction = (root / "handlers" / "auction.py").read_text(encoding="utf-8")
+    assert "Coin gift confirm failed" in coin_gift
+    assert "Offer accept failed" in offer
+    assert "Offer reject failed" in offer
+    assert "Auction bid failed" in auction
+    assert "Auction custom bid failed" in auction
+
+
 def test_duplicate_channel_config_is_deduplicated():
     from services.card_channel_service import dedupe_channels
 

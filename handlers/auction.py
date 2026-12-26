@@ -296,18 +296,23 @@ async def cb_auction_detail(callback: CallbackQuery, callback_data: AucCb, db_us
 async def cb_auction_bid(callback: CallbackQuery, callback_data: AucCb, db_user: User) -> None:
     from services.hub_service import HubService
 
-    async with get_session() as _s:
-        allowed, why = await HubService.scope_allows(_s, callback.bot, callback.from_user.id, "auction", callback_data.aid)
-    if not allowed:
-        await callback.answer(why[:190], show_alert=True)
+    try:
+        async with get_session() as _s:
+            allowed, why = await HubService.scope_allows(_s, callback.bot, callback.from_user.id, "auction", callback_data.aid)
+        if not allowed:
+            await callback.answer(why[:190], show_alert=True)
+            return
+        async with get_session() as session:
+            user = await session.get(User, db_user.id)
+            ok, msg = await AuctionWishlistService.place_bid(session, callback_data.aid, user, callback_data.amt)
+            if ok:
+                await session.commit()
+            else:
+                await session.rollback()
+    except Exception as exc:
+        logger.exception("Auction bid failed: %s", exc)
+        await callback.answer("❌ Stavkani bajarishda xatolik yuz berdi.", show_alert=True)
         return
-    async with get_session() as session:
-        user = await session.get(User, db_user.id)
-        ok, msg = await AuctionWishlistService.place_bid(session, callback_data.aid, user, callback_data.amt)
-        if ok:
-            await session.commit()
-        else:
-            await session.rollback()
     await callback.answer(msg[:190], show_alert=True)
 
 
@@ -337,11 +342,16 @@ async def fsm_auction_bid(message: Message, state: FSMContext, db_user: User) ->
     if not allowed:
         await message.answer(why)
         return
-    async with get_session() as session:
-        user = await session.get(User, db_user.id)
-        ok, msg = await AuctionWishlistService.place_bid(session, aid, user, int(txt))
-        if ok:
-            await session.commit()
-        else:
-            await session.rollback()
+    try:
+        async with get_session() as session:
+            user = await session.get(User, db_user.id)
+            ok, msg = await AuctionWishlistService.place_bid(session, aid, user, int(txt))
+            if ok:
+                await session.commit()
+            else:
+                await session.rollback()
+    except Exception as exc:
+        logger.exception("Auction custom bid failed: %s", exc)
+        await message.answer("❌ Stavkani bajarishda xatolik yuz berdi.")
+        return
     await message.answer(msg)
