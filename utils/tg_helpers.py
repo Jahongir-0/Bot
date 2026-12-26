@@ -374,24 +374,6 @@ async def replace_with_photo(
         return False
 
 
-def _resolve_local_upload(image: str):
-    """If image starts with 'local:', safely resolve inside webapp/uploads/ or return None."""
-    if not image or not image.startswith("local:"):
-        return None
-    from pathlib import Path
-
-    rel = image[6:].strip()
-    if not rel or "/" in rel or "\\" in rel or ".." in rel:
-        return None
-    base = (Path(__file__).resolve().parent.parent / "webapp" / "uploads").resolve()
-    target = (base / rel).resolve()
-    try:
-        target.relative_to(base)
-    except ValueError:
-        return None
-    return target if target.is_file() else None
-
-
 async def send_card_visual(
     bot: Bot,
     chat_id: int,
@@ -399,20 +381,7 @@ async def send_card_visual(
     caption: str,
     reply_markup: Optional[InlineKeyboardMarkup] = None,
 ) -> Message:
-    local_path = _resolve_local_upload(image)
-    if local_path is not None:
-        try:
-            from aiogram.types import FSInputFile
-
-            return await bot.send_photo(
-                chat_id=chat_id,
-                photo=FSInputFile(str(local_path)),
-                caption=caption,
-                reply_markup=reply_markup,
-            )
-        except Exception as exc:
-            logger.warning("Failed to send local photo (%s), falling back to text card: %s", local_path.name, exc)
-    elif image and (image.startswith("http://") or image.startswith("https://") or (not image.startswith("local:") and len(image) > 20)):
+    if image and (image.startswith("http://") or image.startswith("https://") or len(image) > 20):
         try:
             return await bot.send_photo(
                 chat_id=chat_id,
