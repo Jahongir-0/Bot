@@ -93,6 +93,15 @@ async def main() -> None:
 
     channel_task = asyncio.create_task(card_channel_service.run_worker(bot, stop_event))
     await card_channel_service.resume_backfills(bot)
+    async def _startup_card_channel_reconcile() -> None:
+        try:
+            reconciled = await card_channel_service.reconcile_missing_cards(bot)
+            if reconciled:
+                logger.info("Karta kanallariga %s ta yetib qolgan karta postlandi", reconciled)
+        except Exception:
+            logger.exception("Bot ishga tushganda karta kanali sinxronlanmadi")
+
+    asyncio.create_task(_startup_card_channel_reconcile())
 
     try:
         logger.info("Anime Card Collection bot is starting polling...")

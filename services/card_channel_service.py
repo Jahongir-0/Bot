@@ -358,6 +358,51 @@ async def reconcile_owners() -> int:
     return changed
 
 
+async def reconcile_missing_cards(bot) -> int:
+    """Restart/backfill guard: post all active cards that do not have a post in a channel."""
+    channels = await get_channels()
+    if not channels:
+        return 0
+    async with get_session() as session:
+        card_ids = (
+            await session.execute(
+                select(Card.id)
+                .where(Card.is_deleted.is_(False))
+                .order_by(Card.id.asc())
+            )
+        ).scalars().all()
+        active_ids = {int(card_id) for card_id in card_ids}
+        stale_card_ids = (
+            await session.execute(
+                select(CardChannelPost.card_id).distinct()
+            )
+        ).scalars().all()
+        posted_by_chat = {}
+        rows = (
+            await session.execute(
+                select(CardChannelPost.card_id, CardChannelPost.chat_id)
+            )
+        ).all()
+        for card_id, chat_id in rows:
+            posted_by_chat.setdefault(int(chat_id), set()).add(int(card_id))
+
+    sent = 0
+    for stale_card_id in stale_card_ids:
+        cid = int(stale_card_id)
+        if cid not in active_ids:
+            await sync_card(bot, cid, channels, force_post=True)
+    for ch in channels:
+        chat_id = int(ch["id"])
+        existing = posted_by_chat.get(chat_id, set())
+        for card_id in card_ids:
+            cid = int(card_id)
+            if cid in existing:
+                continue
+            await sync_card(bot, cid, [ch], force_post=True)
+            sent += 1
+    return sent
+
+
 async def run_worker(bot, stop_event: asyncio.Event) -> None:
     """Har ~5 soniyada o'zgargan kartalarni kanalga sinxronlaydi (+ egalar o'zgarishini kuzatadi)."""
     last_recon = 0.0
@@ -374,6 +419,10 @@ async def run_worker(bot, stop_event: asyncio.Event) -> None:
                 await reconcile_owners()
             except Exception:
                 logger.exception("Karta egalarini tekshirishda xato")
+            try:
+                await reconcile_missing_cards(bot)
+            except Exception:
+                logger.exception("Yetib qolgan karta postlarini tekshirishda xato")
         if not _DIRTY:
             continue
         batch = [_DIRTY.pop() for _ in range(min(len(_DIRTY), 25))]

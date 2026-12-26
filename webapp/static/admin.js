@@ -572,6 +572,31 @@
     ["history", "📜", "Tarix"],
     ["broadcast", "📣", "Xabar"],
   ];
+  const NAV_PERMS = {
+    dash: null,
+    studio: "cards",
+    cards: "cards",
+    users: "users",
+    market: ["auction", "cards.botstore", "cards.event", "events"],
+    settings: "settings",
+    groups: "groups",
+    support: "support",
+    history: "history",
+    broadcast: ["message", "reklama"],
+  };
+
+  function navAllowed(id) {
+    if (A.meta?.is_super) return true;
+    const perms = A.meta?.perms || [];
+    if (perms.includes("*")) return true;
+    if (id === "dash") return false;
+    const needed = NAV_PERMS[id];
+    if (!needed) return false;
+    const checks = Array.isArray(needed) ? needed : [needed];
+    return checks.some(required =>
+      perms.some(p => p === required || p === `${required}.view` || required.startsWith(`${p}.`) || p.startsWith(`${required}.`) || p === "cards")
+    );
+  }
 
   function rootEl() {
     let r = document.getElementById("admRoot");
@@ -610,13 +635,23 @@
       return;
     }
     A.view = initialView || A.view || "dash";
+    if (!navAllowed(A.view)) {
+      A.view = NAV.map(([id]) => id).find(id => navAllowed(id)) || "";
+    }
+    if (!A.view) {
+      r.replaceChildren(h("div", { class: "adm-empty", style: "margin:auto" },
+        h("p", {}, "Sizga biriktirilgan admin bo‘limi yo‘q."),
+        h("button", { class: "adm-btn", onclick: closeAdmin }, "Orqaga")
+      ));
+      return;
+    }
     renderShell();
   }
 
   function renderShell() {
     const r = rootEl();
     const nav = h("nav", { class: "adm-nav" },
-      ...NAV.map(([id, ic, label]) =>
+      ...NAV.filter(([id]) => navAllowed(id)).map(([id, ic, label]) =>
         h("button", {
           class: A.view === id ? "on" : "",
           onclick: () => { A.view = id; renderShell(); }

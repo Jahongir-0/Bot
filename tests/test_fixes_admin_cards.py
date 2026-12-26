@@ -70,6 +70,27 @@ def test_cleanup_local_upload_only_removes_safe_file(tmp_path, monkeypatch):
 
 
 @pytest.mark.asyncio
+async def test_card_channel_missing_reconcile_has_safe_no_channel_result(monkeypatch):
+    from services import card_channel_service
+
+    # No configured channel means reconciliation must be a no-op.
+    async def no_channels():
+        return []
+
+    monkeypatch.setattr(card_channel_service, "get_channels", no_channels)
+    assert await card_channel_service.reconcile_missing_cards(None) == 0
+
+
+def test_webapp_nav_permission_filter_is_present():
+    from pathlib import Path
+
+    source = (Path(__file__).resolve().parents[1] / "webapp" / "static" / "admin.js").read_text(encoding="utf-8")
+    assert "const NAV_PERMS" in source
+    assert "function navAllowed(id)" in source
+    assert "NAV.filter(([id]) => navAllowed(id))" in source
+
+
+@pytest.mark.asyncio
 async def test_stale_transfer_lock_reconcile_and_manual_unlock(db_session):
     sender = await UserService.upsert_user(db_session, 70001, "sender70", "Sender")
     receiver = await UserService.upsert_user(db_session, 70002, "recv70", "Receiver")
