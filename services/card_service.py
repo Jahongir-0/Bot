@@ -342,7 +342,18 @@ class CardService:
             elif shared_aliases and list(sibling.aliases or []) != shared_aliases:
                 sibling.aliases = list(shared_aliases)
             if i18n is not None:
-                sibling.i18n = dict(i18n)
+                merged_i18n = dict(sibling.i18n or {}) if isinstance(sibling.i18n, dict) else {}
+                for lang, values in i18n.items():
+                    if not isinstance(values, dict):
+                        continue
+                    merged_values = dict(merged_i18n.get(lang, {})) if isinstance(merged_i18n.get(lang), dict) else {}
+                    for field, value in values.items():
+                        text = str(value or "").strip()
+                        if text:
+                            merged_values[field] = text
+                    if merged_values:
+                        merged_i18n[lang] = merged_values
+                sibling.i18n = merged_i18n
             try:
                 from services.card_channel_service import mark_dirty
                 mark_dirty(int(sibling.id))
