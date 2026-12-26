@@ -68,6 +68,12 @@ class Settings(BaseSettings):
     def is_sqlite(self) -> bool:
         return self.database_url.startswith("sqlite")
 
+    def is_admin(self, telegram_id: int, username: str = "") -> bool:
+        if telegram_id and telegram_id in self.admin_ids:
+            return True
+        clean_username = (username or "").lstrip("@").lower()
+        return bool(clean_username and clean_username in self.admin_usernames)
+
     def validate_runtime(self) -> None:
         """Fail fast on unsafe/missing production configuration."""
         if not self.bot_token:
