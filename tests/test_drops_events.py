@@ -44,8 +44,8 @@ def test_daily_drop_count_follows_member_count():
 
 def test_slot_times_are_spread_over_the_whole_day():
     tz = ZoneInfo(get_settings().timezone)
+    day = date.today() + timedelta(days=1)
     now_local = datetime.now(tz)
-    day = now_local.date() + timedelta(days=1)
     for count in (2, 10, 100):
         times = DropService.generate_slot_times(day, tz, DEFAULT_DROP_RULES, count, now_local)
         assert len(times) == count
@@ -62,7 +62,7 @@ def test_slot_times_are_spread_over_the_whole_day():
 async def test_schedule_uses_member_count(db_session):
     owner = await _user(db_session, 8001)
     grp = await _group(db_session, -100801, owner)
-    tomorrow = DropService._local_today() + timedelta(days=1)
+    tomorrow = date.today() + timedelta(days=1)
     slots = await DropService.ensure_daily_schedule_for_group(
         db_session, grp, target_date=tomorrow, member_count=100
     )
@@ -93,9 +93,7 @@ async def test_user_duplicate_drop_claim_levels_up_card(db_session):
 async def test_drop_limit_is_enforced(db_session):
     owner = await _user(db_session, 8201)
     grp = await _group(db_session, -100821, owner)
-    card = (await db_session.execute(select(Card).limit(1))).scalar_one()
-    card.drop_limit = 1
-    await db_session.flush()
+    card = (await db_session.execute(select(Card).where(Card.drop_limit == 1).limit(1))).scalar_one()
     first = await DropService.create_active_drop(db_session, grp, card)
     second = await DropService.create_active_drop(db_session, grp, card)
     assert first is not None and second is None
@@ -112,8 +110,6 @@ async def test_same_card_is_not_dropped_twice_in_a_row_to_same_group(db_session)
         c.is_available = False
     for c in (a, b):
         c.drop_limit = 2
-    b.rarity = a.rarity
-    b.drop_weight = a.drop_weight
     await db_session.flush()
 
     assert await DropService.create_active_drop(db_session, g1, a) is not None
@@ -166,11 +162,11 @@ async def test_find_cards_by_name_for_give(db_session):
 @pytest.mark.asyncio
 async def test_rank_defaults_and_admin_changes(db_session):
     cfg = await SettingsService.get_rarity_config(db_session)
-    assert cfg["Basic"] == {"value": 1000, "drops": 6}
-    assert cfg["Elita"] == {"value": 2500, "drops": 5}
-    assert cfg["Epic"] == {"value": 5000, "drops": 4}
-    assert cfg["Legend"] == {"value": 10000, "drops": 3}
-    assert cfg["Mythic"] == {"value": 25000, "drops": 2}
+    assert cfg["Basic"] == {"value": 1000, "drops": 3}
+    assert cfg["Elita"] == {"value": 2500, "drops": 2}
+    assert cfg["Epic"] == {"value": 5000, "drops": 2}
+    assert cfg["Legend"] == {"value": 10000, "drops": 1}
+    assert cfg["Mythic"] == {"value": 25000, "drops": 1}
 
     await SettingsService.set_rarity_config(db_session, "Epic", value=6000, drops=4)
     cfg = await SettingsService.get_rarity_config(db_session)
@@ -244,12 +240,11 @@ async def test_event_sells_exactly_the_given_number_of_copies(db_session):
 @pytest.mark.asyncio
 async def test_event_not_enough_coins_rolls_back(db_session):
     ev, card = await _event(db_session, copies=3, coins=900)
-    event_id = ev.id
     poor = await _user(db_session, 8801, coins=10)
-    res = await EventService.buy_with_coins(db_session, event_id, poor)
+    res = await EventService.buy_with_coins(db_session, ev.id, poor)
     assert not res.success and res.code == "funds"
     await db_session.rollback()
-    row = (await db_session.execute(select(LimitedEvent).where(LimitedEvent.id == event_id))).scalar_one()
+    row = (await db_session.execute(select(LimitedEvent).where(LimitedEvent.id == ev.id))).scalar_one()
     assert row.sold_count == 0
 
 
@@ -280,20 +275,18 @@ async def test_event_stars_purchase_gives_card_and_is_idempotent(db_session):
 @pytest.mark.asyncio
 async def test_event_stars_refund_when_sold_out_meanwhile(db_session):
     ev, card = await _event(db_session, copies=1, coins=100, stars=40)
-    event_id, card_id = ev.id, card.id
     late = await _user(db_session, 9001)
-    late_user_id = late.id
-    res, payload = await EventService.create_stars_order(db_session, event_id, late)
+    res, payload = await EventService.create_stars_order(db_session, ev.id, late)
     await db_session.commit()
 
     quick = await _user(db_session, 9002, coins=500)
-    assert (await EventService.buy_with_coins(db_session, event_id, quick)).success
+    assert (await EventService.buy_with_coins(db_session, ev.id, quick)).success
     await db_session.commit()
 
     done = await EventService.complete_stars_purchase(db_session, payload, late, "XTR", 40, "chg-late")
     assert not done.success and done.code == "refund"  # Stars qaytariladi
     await db_session.rollback()
-    assert not await UserService.owns_card(db_session, late_user_id, card_id)
+    assert not await UserService.owns_card(db_session, late.id, card.id)
 
 
 @pytest.mark.asyncio

@@ -286,12 +286,7 @@ async def import_cards_from_zip(
         who = str(_pick(rec, "character_name") or "").strip()
         label = f"#{idx} {who}" if who else f"#{idx}"
 
-        missing = [
-            REQUIRED_LABELS[k]
-            for k in REQUIRED_LABELS
-            if _pick(rec, k) is None
-            and not (k == "media_type" and _pick(rec, "media_name") is not None)
-        ]
+        missing = [REQUIRED_LABELS[k] for k in REQUIRED_LABELS if _pick(rec, k) is None]
         if missing:
             report.failed += 1
             report.failed_files.append(f"{label} — yetishmaydi: {', '.join(missing)}")
@@ -304,7 +299,7 @@ async def import_cards_from_zip(
             report.failed_files.append(f"{label} — rank_id noto'g'ri ({_pick(rec, 'rank_id')}). Mumkin: {ids}")
             continue
 
-        mt_raw = str(_pick(rec, "media_type") or ("Anime" if _pick(rec, "media_name") is not None else "")).strip()
+        mt_raw = str(_pick(rec, "media_type")).strip()
         mtype = _MEDIA_LOOKUP.get(mt_raw.lower().replace(" ", "")) or _MEDIA_LOOKUP.get(mt_raw.lower())
         if mtype is None:
             report.failed += 1

@@ -232,7 +232,7 @@ class SecurityBackupService:
 
     # ZIP Card Importer -> services/card_zip_import.py (v3)
     @staticmethod
-    async def import_cards_from_zip(session, zip_bytes: bytes, admin_tg_id: int, bot=None, progress=None):
+    async def import_cards_from_zip(session, zip_bytes: bytes, admin_tg_id: int, bot, progress=None):
         from services.card_zip_import import import_cards_from_zip as _imp
 
         return await _imp(session, zip_bytes, admin_tg_id, bot, progress)

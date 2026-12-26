@@ -21,18 +21,10 @@ os.environ.setdefault("REDIS_URL", "")
 from database.seed import seed_initial_data  # noqa: E402
 from database.session import Base, create_engine_from_url  # noqa: E402
 from services.settings_service import SettingsService  # noqa: E402
-from utils.constants import DEFAULT_RANK_DEFINITIONS, sync_runtime_ranks  # noqa: E402
 
 # Testlar tarixiy ravishda 100 coin bilan boshlanadigan foydalanuvchiga tayanadi.
 # Real standart (2000) admin paneldan o'zgartiriladi, shuning uchun testda aniq qiymat belgilanadi.
 TEST_WELCOME_BONUS = 100
-
-
-@pytest.fixture(autouse=True)
-def reset_runtime_ranks():
-    sync_runtime_ranks(DEFAULT_RANK_DEFINITIONS)
-    yield
-    sync_runtime_ranks(DEFAULT_RANK_DEFINITIONS)
 
 
 @pytest.fixture(scope="session")
