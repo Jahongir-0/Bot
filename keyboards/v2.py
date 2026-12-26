@@ -31,12 +31,13 @@ from utils.constants import ADMIN_PERMISSION_SECTIONS, MEDIA_TYPES, PROFILE_BACK
 
 
 ADMIN_HUB_CATEGORIES: List[Tuple[str, str, str, Tuple[str, ...]]] = [
-    ("cards_evt", "🎴 Kartalar & Event", "Kartalar, eventlar, ranklar va auksionlarni boshqarish", ("cards", "events", "ranks", "auction")),
-    ("rankcoin", "🪙 Rank va Coin", "Ranklar, coin iqtisodiyoti, VIP va hisobotlar", ("ranks", "settings", "history", "stars")),
-    ("community", "👥 User & Guruhlar", "Foydalanuvchilar, guruhlar, adminlar va kanallar", ("users", "groups", "admins", "channels")),
-    ("gameplay", "🎮 O‘yin & Iqtisod", "Viktorina, mini-o‘yinlar, paket limiti, Stars va mavsum", ("quiz", "games", "stars", "season")),
-    ("comms", "📣 Aloqa & Reklama", "Barchaga xabar yuborish, reklama va murojaatlar", ("message", "reklama", "support")),
-    ("system", "⚙️ Tizim & Hisobot", "Bot sozlamalari, statistika, xavfsizlik va backup", ("settings", "stats", "report", "security", "memory", "logs")),
+    ("cards_evt", "🎴 Karta", "Kartalar va eventlar bilan bog‘liq hamma narsa", ("cards", "ranks", "events", "auction", "settings")),
+    ("rankcoin", "🪙 Rank va Coin", "Rank va coin iqtisodiyoti", ("ranks", "settings", "history", "stars")),
+    ("community", "👥 Foydalanuvchi", "Foydalanuvchilar, guruhlar, adminlar, kanallar va referal", ("users", "groups", "admins", "channels", "settings")),
+    ("history", "📜 Tarix va hisobot", "Foydalanuvchi harakatlari, savdolar, komissiya va jurnal", ("history", "report", "stats", "logs")),
+    ("gameplay", "🎮 O‘yin va mukofot", "Viktorina, mini-o‘yinlar, mavsum va mukofotlar", ("quiz", "games", "stars", "season", "settings")),
+    ("comms", "📣 Aloqa", "Murojaatlar, xabar yuborish va reklama", ("support", "message", "reklama")),
+    ("system", "⚙️ Tizim", "Bot sozlamalari, xavfsizlik, zaxira/baza va texnik rejim", ("settings", "security", "memory", "stats", "report", "logs")),
 ]
 
 
@@ -143,14 +144,31 @@ def admin_v2_cards_menu_kb(owner_id: int) -> InlineKeyboardMarkup:
 def admin_v2_add_choice_kb(owner_id: int) -> InlineKeyboardMarkup:
     b = InlineKeyboardBuilder()
     b.row(
-        InlineKeyboardButton(text="⚡ Tezkor qo‘shish (tavsiya)", callback_data=AdmV2Cb(owner_id=owner_id, sec="qadd", act="start").pack()),
+        InlineKeyboardButton(text="⚡ Tezkor qo‘shish", callback_data=AdmV2Cb(owner_id=owner_id, sec="qadd", act="start").pack()),
+    )
+    b.row(
+        InlineKeyboardButton(text="▫️ Boshqa usullar", callback_data=AdmV2Cb(owner_id=owner_id, sec="cards", act="add_more").pack()),
+    )
+    b.row(
+        InlineKeyboardButton(text="⬅️ ORQAGA", callback_data=AdmV2Cb(owner_id=owner_id, sec="cards", act="v").pack()),
+    )
+    return b.as_markup()
+
+
+def admin_v2_add_more_kb(owner_id: int) -> InlineKeyboardMarkup:
+    b = InlineKeyboardBuilder()
+    b.row(
+        InlineKeyboardButton(text="⚡ Chatda tezkor qo‘shish", callback_data=AdmV2Cb(owner_id=owner_id, sec="qadd", act="start").pack()),
     )
     b.row(
         InlineKeyboardButton(text="📝 Qo‘lda qo‘shish", callback_data=AdminCb(owner_id=owner_id, section="cards", action="add_start").pack()),
         InlineKeyboardButton(text="📦 ZIP yuklash", callback_data=AdmV2Cb(owner_id=owner_id, sec="cards", act="zip").pack()),
     )
     b.row(
-        InlineKeyboardButton(text="⬅️ ORQAGA", callback_data=AdmV2Cb(owner_id=owner_id, sec="cards", act="v").pack()),
+        InlineKeyboardButton(text="📄 JSON qo‘shish (rasmlar ketma-ket)", callback_data=AdmV2Cb(owner_id=owner_id, sec="cards", act="jsonq").pack()),
+    )
+    b.row(
+        InlineKeyboardButton(text="⬅️ ORQAGA", callback_data=AdmV2Cb(owner_id=owner_id, sec="cards", act="add_menu").pack()),
     )
     return b.as_markup()
 

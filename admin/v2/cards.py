@@ -20,6 +20,7 @@ from keyboards.v2 import (
     _cards_pager,
     admin_card_give_users_kb,
     admin_v2_add_choice_kb,
+    admin_v2_add_more_kb,
     admin_v2_card_detail_kb,
     admin_v2_cards_action_list_kb,
     admin_v2_cards_menu_kb,
@@ -78,6 +79,18 @@ async def cb_v2_add_choice(callback: CallbackQuery, state: FSMContext, admin_per
         callback,
         "➕ <b>KARTA QO‘SHISH</b>\n━━━━━━━━━━━━━━━\nKartalarni qanday usulda qo‘shasiz?",
         reply_markup=admin_v2_add_choice_kb(callback.from_user.id),
+    )
+
+
+@router.callback_query(AdmV2Cb.filter((F.sec == "cards") & (F.act == "add_more")))
+async def cb_v2_add_more(callback: CallbackQuery, state: FSMContext, admin_perms: set | None = None) -> None:
+    if await _deny_if_no_perm(callback, admin_perms, "cards"):
+        return
+    await state.clear()
+    await edit_or_answer(
+        callback,
+        "▫️ <b>BOSHQA USULLAR</b>\n━━━━━━━━━━━━━━━\nAsosiy usul — ⚡ Tezkor qo‘shish. Bular maxsus holatlar uchun (ZIP/JSON — ko‘p ma’lumot bilan).",
+        reply_markup=admin_v2_add_more_kb(callback.from_user.id),
     )
 
 
