@@ -99,6 +99,9 @@ async def main() -> None:
                 from services.card_service import CardService
                 await CardService.reconcile_shared_profiles(session)
                 await session.commit()
+            removed = await card_channel_service.remove_duplicate_channel_posts(bot)
+            if removed:
+                logger.warning("Bot ishga tushishida %s ta takroriy karta kanali posti o'chirildi", removed)
             reconciled = await card_channel_service.reconcile_missing_cards(bot)
             if reconciled:
                 logger.info("Karta kanallariga %s ta yetib qolgan karta postlandi", reconciled)

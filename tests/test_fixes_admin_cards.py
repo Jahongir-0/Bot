@@ -167,6 +167,14 @@ def test_duplicate_channel_config_is_deduplicated():
     assert result[0]["auto"] is True
 
 
+def test_startup_reconciles_card_channel_duplicates():
+    from pathlib import Path
+
+    source = (Path(__file__).resolve().parents[1] / "app" / "main.py").read_text(encoding="utf-8")
+    assert "remove_duplicate_channel_posts(bot)" in source
+    assert "reconcile_missing_cards(bot)" in source
+
+
 @pytest.mark.asyncio
 async def test_character_profile_description_aliases_reconcile_across_variants(db_session):
     first = await CardService.create_card(
