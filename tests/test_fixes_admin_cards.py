@@ -155,6 +155,15 @@ def test_webapp_nav_permission_filter_is_present():
     assert 'p === "cards"' not in source
 
 
+def test_webapp_simple_card_studio_is_present():
+    from pathlib import Path
+    source = (Path(__file__).resolve().parents[1] / "webapp" / "static" / "admin.js").read_text(encoding="utf-8")
+    assert "Media nomi" in source
+    assert "Personaj ismi" in source
+    assert "kind=char" not in source
+    assert "Yana rasm qo‘shish" in source
+
+
 def test_duplicate_channel_config_is_deduplicated():
     from services.card_channel_service import dedupe_channels
 

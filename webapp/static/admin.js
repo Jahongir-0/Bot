@@ -534,7 +534,19 @@
     // Studio state
     studio: {
       items: [],       // [{lid, ref, preview, character_name, anime_name, media_type, rank, base_value, drop_limit, drop_weight, aliases, description, event_category_id, status, err, dup, savedId}]
-      defaults: { anime_name: "", media_type: "Anime", rank: "Basic", base_value: "", drop_limit: "", drop_weight: "", event_category_id: "", locked: true },
+      defaults: {
+        anime_name: "",
+        character_name: "",
+        aliases: "",
+        description: "",
+        media_type: "Anime",
+        rank: "Basic",
+        base_value: "",
+        drop_limit: "",
+        drop_weight: "",
+        event_category_id: "",
+        locked: true,
+      },
       sessionSaved: 0,
       sessionStart: 0,
       streak: 0,
@@ -797,22 +809,23 @@
     const g = imgObj.guess || {};
     const gName = g.name || g.character_name || "";
     const gAnime = g.anime || g.anime_name || "";
+    const def = A.studio.defaults;
     // If there is an existing metadata slot waiting for a photo (e.g. JSON loaded first!), fill it in order!
     const waiting = A.studio.items.find(it => !it.ref && it.status !== "saved");
     if (waiting) {
       waiting.ref = imgObj.ref;
       waiting.preview = imgObj.preview;
-      if (!waiting.character_name && gName) waiting.character_name = gName;
-      if (!waiting.anime_name && gAnime) waiting.anime_name = gAnime;
+      if (!waiting.character_name && (gName || def.character_name)) waiting.character_name = gName || def.character_name;
+      if (!waiting.anime_name && (gAnime || def.anime_name)) waiting.anime_name = gAnime || def.anime_name;
       scheduleDupCheck();
       return waiting;
     }
     const item = makeStudioItem({
       ref: imgObj.ref,
       preview: imgObj.preview,
-      character_name: gName,
-      anime_name: gAnime || (A.studio.defaults.locked ? A.studio.defaults.anime_name : ""),
-      rank: g.rank || A.studio.defaults.rank,
+      character_name: gName || def.character_name,
+      anime_name: gAnime || (def.locked ? def.anime_name : ""),
+      rank: g.rank || def.rank,
     });
     A.studio.items.push(item);
     scheduleDupCheck();
@@ -823,9 +836,15 @@
   function scheduleDupCheck() {
     clearTimeout(_dupTimer);
     _dupTimer = setTimeout(async () => {
+      const sharedName = A.studio.defaults.character_name.trim();
       const payload = A.studio.items
-        .filter(it => it.status !== "saved" && it.character_name.trim().length >= 2)
-        .map(it => ({ lid: it.lid, name: it.character_name.trim(), anime: it.anime_name.trim(), ref: it.ref }));
+        .filter(it => it.status !== "saved" && (sharedName || it.character_name.trim()).length >= 2)
+        .map(it => ({
+          lid: it.lid,
+          name: (sharedName || it.character_name).trim(),
+          anime: (A.studio.defaults.anime_name || it.anime_name).trim(),
+          ref: it.ref,
+        }));
       if (!payload.length) return;
       try {
         const { dups } = await admApi("/api/admin/check-dups", "POST", { items: payload });
@@ -989,7 +1008,13 @@
   }
 
   async function saveAllStudio() {
-    const todo = A.studio.items.filter(it => it.status !== "saved" && it.ref && it.character_name.trim());
+    const def = A.studio.defaults;
+    const sharedName = def.character_name.trim();
+    const todo = A.studio.items.filter(it =>
+      it.status !== "saved" &&
+      it.ref &&
+      (sharedName || it.character_name.trim())
+    );
     if (!todo.length) {
       notify("Saqlash uchun rasm va personaj nomi bor karta yo‘q.");
       return;
@@ -1005,15 +1030,15 @@
         sync_shared: true,
         cards: chunk.map(it => ({
           image: it.ref,
-          character_name: it.character_name.trim(),
-          anime_name: (it.anime_name || A.studio.defaults.anime_name || "Unknown").trim(),
-          media_type: it.media_type || "Anime",
+          character_name: (sharedName || it.character_name).trim(),
+          anime_name: (def.anime_name || it.anime_name || "Unknown").trim(),
+          media_type: def.media_type || it.media_type || "Anime",
           rank: it.rank,
           base_value: Number(it.base_value || 0) || undefined,
           drop_limit: Number(it.drop_limit || 0) || undefined,
           drop_weight: Number(it.drop_weight || 0) || undefined,
-          aliases: it.aliases.trim(),
-          description: it.description.trim(),
+          aliases: (def.aliases || it.aliases).trim(),
+          description: (def.description || it.description).trim(),
           i18n: it.i18n || {},
           event_category_id: it.event_category_id ? Number(it.event_category_id) : null,
         })),
@@ -1047,8 +1072,23 @@
     if (savedNow > 0) {
       confetti();
       haptic("ok");
-      // Keep failed / incomplete items, auto-clear saved ones after brief feedback
+      const savedItems = A.studio.items.filter(it => it.status === "saved");
+      savedItems.forEach(it => cleanupStudioUpload(it.ref));
+      A.studio.items = A.studio.items.filter(it => it.status !== "saved");
+      def.character_name = "";
+      def.aliases = "";
+      def.description = "";
+      def.locked = true;
       notify(`🎉 ${savedNow} ta karta saqlandi${failedNow ? ` (${failedNow} xato)` : ""}!`);
+      openDlg(
+        "Karta qo‘shildi ✅",
+        [h("div", { class: "st-success" },
+          h("div", { class: "st-success-icon" }, "🎴"),
+          h("b", {}, `${savedNow} ta karta muvaffaqiyatli qo‘shildi`),
+          h("p", {}, "Rasmlar tozalandi. Xuddi shu media orqali yangi personaj qo‘shishingiz mumkin.")
+        )],
+        [h("button", { class: "adm-btn ok", onclick: closeDlg }, "Davom etish")]
+      );
     } else {
       haptic("err");
       notify(`Saqlanmadi: ${failedNow} ta xato.`);
@@ -1059,168 +1099,152 @@
   function renderStudio(main) {
     const st = A.studio;
     const def = st.defaults;
-    const elapsedSec = st.sessionStart ? Math.max(1, (Date.now() - st.sessionStart) / 1000) : 0;
-    const rate = st.sessionSaved > 0 ? (elapsedSec / st.sessionSaved).toFixed(1) : "—";
 
-    const topBar = h("div", { class: "st-top-bar" },
-      h("div", { class: "st-stats" },
-        h("span", {}, "🔥 Seriya: ", h("b", {}, String(st.streak))),
-        h("span", {}, "✅ Saqlangan: ", h("b", {}, String(st.sessionSaved))),
-        h("span", {}, "⚡ Tezlik: ", h("b", {}, rate === "—" ? "—" : `${rate}s/karta`))
-      ),
-      h("div", { style: "display:flex;gap:6px;flex-wrap:wrap" },
-        h("button", { class: "adm-btn ghost sm", onclick: async () => {
-          const ok = await copyText(AI_JSON_PROMPT);
-          notify(ok ? "AI JSON promt nusxalandi 📋" : "Nusxalab bo‘lmadi");
-        } }, "📋 AI promt"),
-        h("button", { class: "adm-btn ghost sm", onclick: () => {
-          const removed = st.items.filter(it => it.status === "saved");
-          removed.forEach(it => cleanupStudioUpload(it.ref));
-          st.items = st.items.filter(it => it.status !== "saved");
-          rerenderStudioOnly();
-        } }, "Tozalash (saqlangan)")
-      )
-    );
+    const mediaSel = h("select", {
+      class: "adm-select",
+      onchange: e => {
+        def.media_type = e.target.value;
+        def.anime_name = "";
+        def.character_name = "";
+        def.aliases = "";
+        def.description = "";
+        rerenderStudioOnly();
+      },
+    }, ...MEDIA_TYPES.map(m => h("option", { value: m, selected: def.media_type === m }, m)));
 
-    // Anime autocomplete
-    const animeInput = h("input", { class: "adm-input", placeholder: "Anime nomi (avto-to‘ldirish)...", value: def.anime_name });
-    const acWrap = h("div", { class: "st-ac-wrap" }, animeInput);
-    let acTimer;
+    const animeWrap = h("div", { class: "st-ac-wrap" });
+    const animeInput = h("input", {
+      class: "adm-input",
+      placeholder: "Media nomi (masalan: Naruto)",
+      value: def.anime_name,
+    });
+    let animeTimer;
     animeInput.addEventListener("input", () => {
-      def.anime_name = animeInput.value;
-      clearTimeout(acTimer);
-      acWrap.querySelector(".st-ac-list")?.remove();
-      const q = animeInput.value.trim();
+      const next = animeInput.value;
+      if (next !== def.anime_name) {
+        def.anime_name = next;
+        def.character_name = "";
+        def.aliases = "";
+        def.description = "";
+      }
+      clearTimeout(animeTimer);
+      animeWrap.querySelector(".st-ac-list")?.remove();
+      const q = next.trim();
       if (q.length < 2) return;
-      acTimer = setTimeout(async () => {
+      animeTimer = setTimeout(async () => {
         try {
           const { items } = await admApi(`/api/admin/meta-suggest?kind=anime&q=${encodeURIComponent(q)}`);
-          if (!items?.length) return;
+          const matches = (items || []).filter(it =>
+            !it.media_type || it.media_type.toLowerCase() === def.media_type.toLowerCase()
+          ).slice(0, 8);
+          if (!matches.length) return;
           const list = h("div", { class: "st-ac-list" },
-            ...items.slice(0, 8).map(it =>
-              h("button", { type: "button", onclick: () => {
+            ...matches.map(it => h("button", {
+              type: "button",
+              onclick: () => {
                 def.anime_name = it.anime;
                 if (it.media_type && MEDIA_TYPES.includes(it.media_type)) def.media_type = it.media_type;
-                animeInput.value = it.anime;
-                list.remove();
-              } }, `${it.anime} (${it.count})`)
-            )
+                def.character_name = "";
+                def.aliases = "";
+                def.description = "";
+                rerenderStudioOnly();
+              },
+            }, it.anime))
           );
-          acWrap.append(list);
+          animeWrap.append(list);
         } catch (_) {}
-      }, 220);
+      }, 180);
+    });
+    animeWrap.append(animeInput);
+
+    const charWrap = h("div", { class: "st-ac-wrap" });
+    const charInput = h("input", {
+      class: "adm-input",
+      placeholder: "Personaj ismi",
+      value: def.character_name,
+    });
+    let charTimer;
+    charInput.addEventListener("input", () => {
+      def.character_name = charInput.value;
+      def.aliases = "";
+      def.description = "";
+      scheduleDupCheck();
+      clearTimeout(charTimer);
+      charWrap.querySelector(".st-ac-list")?.remove();
+      const q = charInput.value.trim();
+      if (q.length < 2) return;
+      charTimer = setTimeout(async () => {
+        try {
+          const params = new URLSearchParams({ kind: "char", q });
+          if (def.anime_name) params.set("anime", def.anime_name);
+          const { items } = await admApi(`/api/admin/meta-suggest?${params}`);
+          const matches = (items || []).filter(it =>
+            !def.media_type || String(it.media_type || "").toLowerCase() === def.media_type.toLowerCase()
+          ).slice(0, 8);
+          if (!matches.length) return;
+          const list = h("div", { class: "st-ac-list" },
+            ...matches.map(it => h("button", {
+              type: "button",
+              onclick: () => {
+                def.character_name = it.name;
+                def.aliases = Array.isArray(it.aliases) ? it.aliases.join(", ") : "";
+                def.description = it.description || "";
+                rerenderStudioOnly();
+                scheduleDupCheck();
+              },
+            }, it.anime ? `${it.name} · ${it.anime}` : it.name))
+          );
+          charWrap.append(list);
+        } catch (_) {}
+      }, 180);
+    });
+    charWrap.append(charInput);
+
+    const aliasesInput = h("input", {
+      class: "adm-input",
+      placeholder: "Aliaslar (agar mavjud bo‘lsa)",
+      value: def.aliases,
+      oninput: e => { def.aliases = e.target.value; },
+    });
+    const descInput = h("input", {
+      class: "adm-input",
+      placeholder: "Qisqa tavsif (ixtiyoriy)",
+      value: def.description,
+      oninput: e => { def.description = e.target.value; },
     });
 
-    const mediaSel = h("select", { class: "adm-select", onchange: e => { def.media_type = e.target.value; } },
-      ...MEDIA_TYPES.map(m => h("option", { value: m, selected: def.media_type === m }, m))
-    );
-    const valInput = h("input", { class: "adm-input adm-num", type: "number", placeholder: "Avto", value: def.base_value, oninput: e => { def.base_value = e.target.value; } });
-    const limInput = h("input", { class: "adm-input adm-num", type: "number", placeholder: "Avto", value: def.drop_limit, oninput: e => { def.drop_limit = e.target.value; } });
-    const evtSel = h("select", { class: "adm-select", onchange: e => { def.event_category_id = e.target.value; } },
-      h("option", { value: "" }, "Oddiy karta"),
-      ...A.eventCats.map(ec => h("option", { value: String(ec.id), selected: String(def.event_category_id) === String(ec.id) }, `${ec.emoji} ${ec.name}`))
-    );
-
     const rankBar = h("div", { class: "st-rank-bar" },
-      ...A.ranks.map((rk, i) => h("button", {
+      ...A.ranks.map(rk => h("button", {
         type: "button",
         class: "st-rank-btn" + (def.rank === rk.name ? " on" : ""),
         style: `--rc:${rankColor(rk.name)}`,
         onclick: () => {
           def.rank = rk.name;
+          st.items.forEach(it => {
+            if (it.status !== "saved") {
+              it.rank = rk.name;
+              it.base_value = rk.base_value;
+              it.drop_limit = rk.drop_limit;
+              it.drop_weight = rk.rank_weight;
+            }
+          });
           rerenderStudioOnly();
-        }
-      }, h("kbd", {}, i + 1 <= 9 ? String(i + 1) : ""), `${rk.emoji || "⭐"} ${rk.name}`))
+        },
+      }, `${rk.emoji || "⭐"} ${rk.name}`))
     );
 
-    const applyAllBtn = h("button", { class: "adm-btn ok sm", type: "button", onclick: () => {
-      const rk = findRankObj(def.rank);
-      for (const it of st.items) {
-        if (it.status === "saved") continue;
-        if (def.anime_name.trim()) it.anime_name = def.anime_name.trim();
-        it.media_type = def.media_type;
-        it.rank = rk.name;
-        it.base_value = def.base_value !== "" ? def.base_value : rk.base_value;
-        it.drop_limit = def.drop_limit !== "" ? def.drop_limit : rk.drop_limit;
-        it.drop_weight = def.drop_weight !== "" ? def.drop_weight : rk.rank_weight;
-        it.event_category_id = def.event_category_id;
-      }
-      haptic("ok");
-      notify("Hammaga qo‘llandi ✅");
-      rerenderStudioOnly();
-    } }, "✨ Hammaga qo‘lla");
-
-    const defaultsPanel = h("div", { class: "adm-panel" },
-      h("div", { style: "display:flex;align-items:center;justify-content:space-between;margin-bottom:8px" },
-        h("b", { style: "font-size:13px" }, "Bir marta tanla — hammaga qo‘lla"),
-        h("label", { style: "display:flex;align-items:center;gap:6px;font-size:12px;color:#a49dca;cursor:pointer" },
-          h("input", { type: "checkbox", checked: def.locked, style: "width:auto;margin:0", onchange: e => { def.locked = e.target.checked; } }),
-          "🔒 Yangi rasmlarga avto"
-        )
-      ),
-      h("div", { class: "st-defaults" },
-        h("div", { class: "adm-field" }, h("label", { class: "adm-label" }, "Anime / Seriya"), acWrap),
-        h("div", { class: "adm-field" }, h("label", { class: "adm-label" }, "Media turi"), mediaSel),
-        h("div", { class: "adm-field" }, h("label", { class: "adm-label" }, "Narx (avto)"), valInput),
-        h("div", { class: "adm-field" }, h("label", { class: "adm-label" }, "Limit (avto)"), limInput),
-        h("div", { class: "adm-field" }, h("label", { class: "adm-label" }, "Event"), evtSel),
-        applyAllBtn
-      ),
-      rankBar
-    );
-
-    // Unified Smart Drop Zone
-    const fileInput = h("input", { type: "file", multiple: true, accept: "image/*,.json,.zip,application/json,application/zip", hidden: true });
-    fileInput.addEventListener("change", () => { uploadFilesToStudio(fileInput.files); fileInput.value = ""; });
-
-    const urlIn = h("input", { class: "adm-input", placeholder: "Rasm URL kiriting (Enter bilan qo‘shish)..." });
-    const addUrl = () => {
-      const val = urlIn.value.trim();
-      if (!val) return;
-      const lines = val.split(/[\s\n]+/).filter(x => /^https?:\/\//i.test(x));
-      if (!lines.length) { notify("To‘g‘ri https:// rasm URL kiriting."); return; }
-      for (const u of lines) pairIncomingImage({ ref: u, preview: u, guess: {} });
-      urlIn.value = "";
-      haptic("ok");
-      rerenderStudioOnly();
-    };
-    urlIn.addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); addUrl(); } });
-
-    const waitingSlots = st.items.filter(it => !it.ref && it.status !== "saved");
-    const waitingBanner = waitingSlots.length ? h("div", { style: "margin-top:10px;padding:10px 12px;border-radius:12px;background:rgba(79,216,255,.11);border:1px solid rgba(79,216,255,.35);text-align:left;font-size:12px;line-height:1.5" },
-      h("b", { style: "color:#4fd8ff;display:block;margin-bottom:3px" }, `📋 ${waitingSlots.length} ta karta rasm kutmoqda (shu ketma-ketlikda tashlang):`),
-      waitingSlots.slice(0, 25).map((w, i) => `${i + 1}. ${w.character_name || "Nomsiz"}`).join(" · ")
-        + (waitingSlots.length > 25 ? ` ... +${waitingSlots.length - 25}` : "")
-    ) : null;
-
-    const dropzone = h("div", { class: "st-dropzone" },
+    const fileInput = h("input", { type: "file", multiple: true, accept: "image/*", hidden: true });
+    fileInput.addEventListener("change", () => {
+      uploadFilesToStudio(fileInput.files);
+      fileInput.value = "";
+    });
+    const dropzone = h("div", { class: "st-simple-dropzone" },
       fileInput,
-      h("h4", {}, st.uploading > 0 ? `⏳ Yuklanmoqda (${st.uploading})...` : "Rasmlarni tashlang, Ctrl+V bosing, yoki ZIP / JSON tanlang"),
-      h("p", {}, "JSON birinchi yuklansa ham, rasmlar birinchi yuklansa ham avtomatik 1→1 tartibda juftlanadi."),
-      h("div", { class: "st-drop-actions" },
-        h("button", { class: "adm-btn", type: "button", onclick: () => fileInput.click() }, "📁 Rasm / ZIP / JSON tanlash"),
-        h("button", { class: "adm-btn ghost", type: "button", onclick: () => { st.showJson = !st.showJson; rerenderStudioOnly(); } }, "🧾 JSON matn qo‘yish"),
-        h("button", { class: "adm-btn ghost", type: "button", onclick: () => { st.items.push(makeStudioItem()); rerenderStudioOnly(); } }, "➕ Bo‘sh karta"),
-        st.lastRemoved ? h("button", { class: "adm-btn ghost sm", type: "button", onclick: () => {
-          st.items.splice(Math.min(st.lastRemoved.idx, st.items.length), 0, st.lastRemoved.item);
-          st.lastRemoved = null;
-          rerenderStudioOnly();
-        } }, "↩ Qaytarish") : null
-      ),
-      h("div", { class: "st-url-row" }, urlIn, h("button", { class: "adm-btn ghost sm", type: "button", onclick: addUrl }, "Qo‘shish")),
-      waitingBanner,
-      st.showJson ? h("div", { class: "st-json-box" },
-        h("textarea", {
-          class: "adm-textarea",
-          placeholder: '[{"character_name":"Naruto","anime_name":"Naruto","rank":"Legend"}]',
-          value: st.jsonText,
-          oninput: e => { st.jsonText = e.target.value; }
-        }),
-        h("div", { style: "display:flex;gap:8px;margin-top:8px" },
-          h("button", { class: "adm-btn ok sm", type: "button", onclick: () => { if (applyJsonMetadata(st.jsonText)) { st.jsonText = ""; st.showJson = false; scheduleDupCheck(); rerenderStudioOnly(); } } }, "✨ Ketma-ket biriktirish"),
-          h("button", { class: "adm-btn ghost sm", type: "button", onclick: () => { st.showJson = false; rerenderStudioOnly(); } }, "Yopish")
-        )
-      ) : null
+      h("div", { class: "st-simple-drop-icon" }, "🖼"),
+      h("b", {}, st.uploading > 0 ? `Yuklanmoqda (${st.uploading})...` : "Rasmlarni tanlang"),
+      h("p", {}, "Bir yoki bir nechta rasm tanlashingiz mumkin"),
+      h("button", { class: "adm-btn", type: "button", onclick: () => fileInput.click() },
+        st.items.length ? "➕ Yana rasm qo‘shish" : "Rasm tanlash")
     );
     dropzone.addEventListener("dragover", e => { e.preventDefault(); dropzone.classList.add("drag"); });
     dropzone.addEventListener("dragleave", () => dropzone.classList.remove("drag"));
@@ -1233,11 +1257,8 @@
     // Queue Grid
     const queue = h("div", { class: "st-queue" });
     st.items.forEach((it, idx) => {
-      const cls = "st-item"
-        + (it.dup ? " dup" : "")
-        + (it.status === "saved" ? " saved" : "")
-        + (it.status === "err" ? " err" : "")
-        + (!it.ref ? " missing" : "");
+      const cls = "st-item st-simple-card"
+        + (it.status === "err" ? " err" : "");
       const thumb = h("div", { class: "st-thumb", onclick: () => {
         const one = h("input", { type: "file", accept: "image/*", hidden: true });
         one.onchange = async () => {
@@ -1259,64 +1280,22 @@
         h("div", { class: "st-idx" }, `#${idx + 1}`)
       );
 
-      const nameIn = h("input", { class: "adm-input", placeholder: "Personaj nomi *", value: it.character_name, oninput: e => { it.character_name = e.target.value; scheduleDupCheck(); } });
-      const anIn = h("input", { class: "adm-input", placeholder: "Anime", value: it.anime_name, oninput: e => { it.anime_name = e.target.value; scheduleDupCheck(); } });
       const rkSel = h("select", { class: "adm-select", onchange: e => {
         const rk = findRankObj(e.target.value);
         it.rank = rk.name; it.base_value = rk.base_value; it.drop_limit = rk.drop_limit; it.drop_weight = rk.rank_weight;
         rerenderStudioOnly();
       } }, ...A.ranks.map(rk => h("option", { value: rk.name, selected: it.rank === rk.name }, rk.name)));
-      const vIn = h("input", { class: "adm-input adm-num", type: "number", placeholder: "Narx", value: it.base_value, oninput: e => { it.base_value = e.target.value; } });
-      const lIn = h("input", { class: "adm-input adm-num", type: "number", placeholder: "Limit", value: it.drop_limit, oninput: e => { it.drop_limit = e.target.value; } });
       const dupTag = h("div", { class: "st-dup-tag", hidden: !it.dup, style: "font-size:11px;color:#ffb02e;font-weight:700" },
         it.dup ? `⚠️ Bazada bor: ${it.dup.count} ta (${(it.dup.ranks || []).join(", ")})` : ""
       );
 
-      const extraFields = it._openExtra ? h("div", { style: "display:flex;flex-direction:column;gap:5px;margin-top:2px" },
-        h("input", { class: "adm-input", placeholder: "Alias (vergul bilan)", value: it.aliases, oninput: e => { it.aliases = e.target.value; } }),
-        h("input", { class: "adm-input", placeholder: "Qisqa tavsif", value: it.description, oninput: e => { it.description = e.target.value; } }),
-        h("input", { class: "adm-input", placeholder: "EN: personaj | anime", value: it.i18n?.en?.character_name && it.i18n?.en?.anime_name ? `${it.i18n.en.character_name} | ${it.i18n.en.anime_name}` : "", oninput: e => {
-          it.i18n = it.i18n || {};
-          it.i18n.en = it.i18n.en || {};
-          const parts = e.target.value.split("|").map(x => x.trim());
-          it.i18n.en.character_name = parts[0] || "";
-          it.i18n.en.anime_name = parts[1] || "";
-        } }),
-        h("input", { class: "adm-input", placeholder: "RU: personaj | anime", value: it.i18n?.ru?.character_name && it.i18n?.ru?.anime_name ? `${it.i18n.ru.character_name} | ${it.i18n.ru.anime_name}` : "", oninput: e => {
-          it.i18n = it.i18n || {};
-          it.i18n.ru = it.i18n.ru || {};
-          const parts = e.target.value.split("|").map(x => x.trim());
-          it.i18n.ru.character_name = parts[0] || "";
-          it.i18n.ru.anime_name = parts[1] || "";
-        } }),
-        h("textarea", { class: "adm-textarea", placeholder: "EN tavsif", value: it.i18n?.en?.description || "", oninput: e => {
-          it.i18n = it.i18n || {};
-          it.i18n.en = it.i18n.en || {};
-          it.i18n.en.description = e.target.value;
-        } }),
-        h("textarea", { class: "adm-textarea", placeholder: "RU tavsif", value: it.i18n?.ru?.description || "", oninput: e => {
-          it.i18n = it.i18n || {};
-          it.i18n.ru = it.i18n.ru || {};
-          it.i18n.ru.description = e.target.value;
-        } })
-      ) : null;
-
       const statusText = it.status === "saved" ? h("span", { class: "ok" }, `✅ #${it.savedId || "ok"} saqlandi`)
         : it.status === "err" ? h("span", { class: "err" }, `❌ ${it.err || "Xato"}`)
         : !it.ref ? h("span", { class: "warn" }, "Rasm kutilmoqda")
-        : !it.character_name.trim() ? h("span", { class: "warn" }, "Ism yozing")
+        : !(def.character_name.trim() || it.character_name.trim()) ? h("span", { class: "warn" }, "Ism yozing")
         : h("span", { class: "ok" }, "Tayyor");
 
       const controls = h("div", { class: "st-mini-btns" },
-        h("button", { type: "button", title: "Alias / Tavsif", onclick: () => { it._openExtra = !it._openExtra; rerenderStudioOnly(); } }, "⋯"),
-        idx > 0 ? h("button", { type: "button", title: "Yuqoriga", onclick: () => {
-          [st.items[idx - 1], st.items[idx]] = [st.items[idx], st.items[idx - 1]];
-          rerenderStudioOnly();
-        } }, "↑") : null,
-        idx < st.items.length - 1 ? h("button", { type: "button", title: "Pastga", onclick: () => {
-          [st.items[idx + 1], st.items[idx]] = [st.items[idx], st.items[idx + 1]];
-          rerenderStudioOnly();
-        } }, "↓") : null,
         h("button", { type: "button", title: "O‘chirish", onclick: () => {
           st.lastRemoved = { idx, item: st.items[idx] };
           st.items.splice(idx, 1);
@@ -1327,44 +1306,59 @@
       queue.append(h("div", { class: cls, "data-lid": String(it.lid), style: `--rc:${rankColor(it.rank)}` },
         thumb,
         h("div", { class: "st-fields" },
-          nameIn,
           dupTag,
-          h("div", { class: "st-row2" }, anIn, rkSel),
-          h("div", { class: "st-row2" }, vIn, lIn),
-          extraFields,
+          h("div", { class: "st-simple-rank" },
+            h("span", {}, "Rank"),
+            rkSel
+          ),
           h("div", { class: "st-item-foot" }, statusText, controls)
         )
       ));
     });
 
-    const readyCnt = st.items.filter(it => it.status !== "saved" && it.ref && it.character_name.trim()).length;
-    const savedCnt = st.items.filter(it => it.status === "saved").length;
-    const totalCnt = st.items.length || 1;
+    const readyCnt = st.items.filter(it =>
+      it.status !== "saved" &&
+      it.ref &&
+      (def.character_name.trim() || it.character_name.trim())
+    ).length;
     const saveBar = st.items.length ? h("div", { class: "st-savebar" },
-      st.saving ? h("div", { class: "st-progress" }, h("i", { style: `width:${Math.round((savedCnt / totalCnt) * 100)}%` })) : null,
       h("div", { class: "adm-num", style: "font-size:13px" },
         h("b", {}, `${readyCnt}`), ` tayyor · ${st.items.length} jami`
       ),
       h("div", { style: "display:flex;gap:8px" },
-        h("button", { class: "adm-btn ghost sm", type: "button", onclick: () => {
-          st.items.forEach(it => cleanupStudioUpload(it.ref));
-          st.items = [];
-          rerenderStudioOnly();
-        } }, "Barchasini o‘chir"),
         h("button", { class: "adm-btn gold", type: "button", disabled: st.saving || !readyCnt, onclick: saveAllStudio },
-          st.saving ? "Saqlanmoqda..." : `➕ Hammasini saqlash (${readyCnt})`
+          st.saving ? "Qo‘shilmoqda..." : `➕ Qo‘shish (${readyCnt})`
         )
       )
     ) : null;
 
     main.replaceChildren(
       h("div", { class: "adm-section-head" },
-        h("div", {}, h("h3", {}, "Karta qo‘shish"), h("p", {}, "Bitta joyda rasm/ZIP/JSON yuklang; har rasmga nom, alias, media va rank tanlang."))
+        h("div", {}, h("h3", {}, "Karta qo‘shish"), h("p", {}, "Media, personaj va rasmlarni tez qo‘shish."))
       ),
-      topBar,
-      defaultsPanel,
+      h("div", { class: "adm-panel st-simple-form" },
+        h("div", { class: "st-simple-grid" },
+          h("div", { class: "adm-field" }, h("label", { class: "adm-label" }, "1 · Media turi"), mediaSel),
+          h("div", { class: "adm-field" }, h("label", { class: "adm-label" }, "2 · Media nomi"), animeWrap),
+          h("div", { class: "adm-field" }, h("label", { class: "adm-label" }, "3 · Personaj ismi"), charWrap)
+        ),
+        h("div", { class: "st-simple-grid st-simple-meta" },
+          h("div", { class: "adm-field" }, h("label", { class: "adm-label" }, "Aliaslar"), aliasesInput),
+          h("div", { class: "adm-field" }, h("label", { class: "adm-label" }, "Tavsif"), descInput)
+        ),
+        h("div", { class: "adm-label" }, "4 · Boshlang‘ich rank"),
+        rankBar
+      ),
       dropzone,
-      st.items.length ? queue : h("div", { class: "adm-empty" }, "Hali navbat bo‘sh. Yuqoridan rasm, ZIP yoki JSON tashlang!"),
+      st.items.length ? h("div", { class: "st-selected-head" },
+        h("b", {}, `Tanlangan rasmlar (${st.items.length})`),
+        h("button", { class: "adm-btn ghost sm", type: "button", onclick: () => {
+          st.items.forEach(it => cleanupStudioUpload(it.ref));
+          st.items = [];
+          rerenderStudioOnly();
+        } }, "Barchasini o‘chir")
+      ) : null,
+      st.items.length ? queue : null,
       saveBar
     );
   }
