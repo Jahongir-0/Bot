@@ -157,7 +157,14 @@ def _view_tabs_rows(builder: InlineKeyboardBuilder, owner_id: int, active_tab: s
 
 
 def admin_v2_view_cards_kb(
-    owner_id: int, cards: List[Card], tab: str, page: int, total: int, page_size: int = 20
+    owner_id: int,
+    cards: List[Card],
+    tab: str,
+    page: int,
+    total: int,
+    page_size: int = 20,
+    counts: Dict[str, int] | None = None,
+    extras: Dict[int, str] | None = None,
 ) -> InlineKeyboardMarkup:
     b = InlineKeyboardBuilder()
     _view_tabs_rows(b, owner_id, tab)
@@ -571,6 +578,11 @@ def games_menu_kb(
     can_slots: bool = True,
     can_mines: bool = True,
     can_wheel: bool = True,
+    can_dart: bool = False,
+    can_bowling: bool = False,
+    can_basket: bool = False,
+    can_chest: bool = False,
+    can_seq: bool = False,
 ) -> InlineKeyboardMarkup:
     b = InlineKeyboardBuilder()
     row1 = []
@@ -594,6 +606,22 @@ def games_menu_kb(
         row3.append(InlineKeyboardButton(text="🃏 Omadli karta", callback_data=GameCb(owner_id=owner_id, act="lucky").pack()))
     if row3:
         b.row(*row3)
+    extra_row = []
+    if can_dart:
+        extra_row.append(InlineKeyboardButton(text="🎯 Dart", callback_data=GameCb(owner_id=owner_id, act="an", extra="dart").pack()))
+    if can_bowling:
+        extra_row.append(InlineKeyboardButton(text="🎳 Boulling", callback_data=GameCb(owner_id=owner_id, act="an", extra="bowling").pack()))
+    if can_basket:
+        extra_row.append(InlineKeyboardButton(text="🏀 Basketbol", callback_data=GameCb(owner_id=owner_id, act="an", extra="basket").pack()))
+    if extra_row:
+        b.row(*extra_row)
+    extra_row = []
+    if can_chest:
+        extra_row.append(InlineKeyboardButton(text="📦 Sirli sandiq", callback_data=GameCb(owner_id=owner_id, act="chest").pack()))
+    if can_seq:
+        extra_row.append(InlineKeyboardButton(text="🧠 Xotira Zanjiri", callback_data=GameCb(owner_id=owner_id, act="seq").pack()))
+    if extra_row:
+        b.row(*extra_row)
     b.row(InlineKeyboardButton(text="🏠 Bosh menu", callback_data=NavCb(owner_id=owner_id, target="home").pack()))
     return b.as_markup()
 
@@ -860,9 +888,15 @@ def auction_detail_kb(owner_id: int, auc: Auction, is_seller: bool = False) -> I
     return b.as_markup()
 
 
-def wishlist_kb(owner_id: int, cards: List[Card]) -> InlineKeyboardMarkup:
+def wishlist_kb(
+    owner_id: int,
+    cards: List[Card],
+    page: int = 1,
+    total: int = 0,
+    page_size: int = 15,
+) -> InlineKeyboardMarkup:
     b = InlineKeyboardBuilder()
-    for c in cards[:15]:
+    for c in cards[:page_size]:
         meta = get_rarity_meta(c.rarity)
         b.row(
             InlineKeyboardButton(
@@ -870,6 +904,14 @@ def wishlist_kb(owner_id: int, cards: List[Card]) -> InlineKeyboardMarkup:
                 callback_data=WishCb(owner_id=owner_id, act="del", cid=c.id).pack(),
             )
         )
+    total_pages = max(1, math.ceil(max(total, len(cards)) / page_size))
+    nav = []
+    if page > 1:
+        nav.append(InlineKeyboardButton(text="⬅️", callback_data=WishCb(owner_id=owner_id, act="v", p=page - 1).pack()))
+    nav.append(InlineKeyboardButton(text=f"{page}/{total_pages}", callback_data=WishCb(owner_id=owner_id, act="v", p=page).pack()))
+    if page < total_pages:
+        nav.append(InlineKeyboardButton(text="➡️", callback_data=WishCb(owner_id=owner_id, act="v", p=page + 1).pack()))
+    b.row(*nav)
     b.row(
         InlineKeyboardButton(text="🔥 Eng ko‘p izlanayotganlar", callback_data=WishCb(owner_id=owner_id, act="top").pack()),
         InlineKeyboardButton(text="🏠 Bosh menu", callback_data=NavCb(owner_id=owner_id, target="home").pack()),
