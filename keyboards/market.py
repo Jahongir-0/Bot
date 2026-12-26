@@ -540,6 +540,7 @@ def search_catalog_inspect_kb(
     query: str,
     page: int,
     card_id: int = 0,
+    notify_on: bool = False,
 ) -> InlineKeyboardMarkup:
     q_short = _cb_q(query)
     builder = InlineKeyboardBuilder()

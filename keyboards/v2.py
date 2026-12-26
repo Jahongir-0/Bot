@@ -299,7 +299,14 @@ def admin_v2_cards_action_list_kb(
     return b.as_markup()
 
 
-def admin_v2_card_detail_kb(owner_id: int, card: Card, tab: str = "all", page: int = 1, is_super: bool = False) -> InlineKeyboardMarkup:
+def admin_v2_card_detail_kb(
+    owner_id: int,
+    card: Card,
+    tab: str = "all",
+    page: int = 1,
+    is_super: bool = False,
+    perms: set | None = None,
+) -> InlineKeyboardMarkup:
     b = InlineKeyboardBuilder()
     b.row(
         InlineKeyboardButton(text="✏️ Tahrirlash", callback_data=AdmV2Cb(owner_id=owner_id, sec="cards", act="edit_pick", tid=card.id).pack()),
@@ -776,6 +783,7 @@ def auctions_list_kb(
     total: int = 0,
     page_size: int = 10,
     my_only: bool = False,
+    owner_filter: str = "all",
 ) -> InlineKeyboardMarkup:
     b = InlineKeyboardBuilder()
     for auc, card in items:
