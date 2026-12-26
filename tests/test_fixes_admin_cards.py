@@ -33,6 +33,71 @@ def test_admin_v2_cards_menu_keyboard_accepts_owner_only():
     assert markup.inline_keyboard
 
 
+@pytest.mark.asyncio
+async def test_duplicate_card_channel_posts_remove_extra(monkeypatch):
+    from services import card_channel_service
+
+    first = card_channel_service.CardChannelPost(
+        card_id=123,
+        chat_id=-100123,
+        message_id=100,
+        is_photo=True,
+        cap_hash="first",
+        img_hash="image",
+    )
+    first.id = 1
+    extra = card_channel_service.CardChannelPost(
+        card_id=123,
+        chat_id=-100123,
+        message_id=101,
+        is_photo=True,
+        cap_hash="second",
+        img_hash="image",
+    )
+    extra.id = 2
+
+    class Result:
+        def scalars(self):
+            return self
+
+        def all(self):
+            return [first, extra]
+
+    class Session:
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, exc_type, exc, tb):
+            return False
+
+        async def execute(self, _query):
+            return Result()
+
+        async def delete(self, post):
+            Session.deleted.append(post)
+
+        async def commit(self):
+            Session.committed = True
+
+    Session.deleted = []
+    Session.committed = False
+
+    monkeypatch.setattr(card_channel_service, "get_session", lambda: Session())
+
+    class Bot:
+        async def delete_message(self, chat_id, message_id):
+            Bot.deleted.append((chat_id, message_id))
+
+    Bot.deleted = []
+
+    removed = await card_channel_service.remove_duplicate_channel_posts(Bot())
+
+    assert removed == 1
+    assert Session.deleted == [extra]
+    assert Bot.deleted == [(-100123, 101)]
+    assert Session.committed is True
+
+
 def test_admin_i18n_normalization():
     from webapp.admin_api import _clean_i18n
 

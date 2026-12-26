@@ -375,11 +375,50 @@ async def reconcile_owners() -> int:
     return changed
 
 
+async def remove_duplicate_channel_posts(bot) -> int:
+    """Keep one Telegram post per (card_id, chat_id) pair and remove database duplicates."""
+    removed = 0
+    async with get_session() as session:
+        rows = (
+            await session.execute(
+                select(CardChannelPost).order_by(
+                    CardChannelPost.card_id.asc(),
+                    CardChannelPost.chat_id.asc(),
+                    CardChannelPost.id.asc(),
+                )
+            )
+        ).scalars().all()
+        seen: Set[tuple[int, int]] = set()
+        extra_posts: List[CardChannelPost] = []
+        for post in rows:
+            key = (int(post.card_id), int(post.chat_id))
+            if key not in seen:
+                seen.add(key)
+            else:
+                extra_posts.append(post)
+
+        for post in extra_posts:
+            if bot is not None:
+                try:
+                    await _call(
+                        lambda p=post: bot.delete_message(p.chat_id, p.message_id),
+                        int(post.chat_id),
+                    )
+                except (TelegramBadRequest, TelegramForbiddenError):
+                    pass
+            await session.delete(post)
+            removed += 1
+        if removed:
+            await session.commit()
+    return removed
+
+
 async def reconcile_missing_cards(bot) -> int:
     """Restart/backfill guard: post all active cards that do not have a post in a channel."""
     channels = await get_channels()
     if not channels:
         return 0
+    removed_duplicates = await remove_duplicate_channel_posts(bot)
     async with get_session() as session:
         card_ids = (
             await session.execute(
@@ -404,27 +443,6 @@ async def reconcile_missing_cards(bot) -> int:
             posted_by_chat.setdefault(int(chat_id), set()).add(int(card_id))
 
     sent = 0
-    removed_duplicates = 0
-    async with get_session() as session:
-        rows = (
-            await session.execute(
-                select(CardChannelPost).order_by(CardChannelPost.card_id.asc(), CardChannelPost.chat_id.asc(), CardChannelPost.id.asc())
-            )
-        ).scalars().all()
-        seen = set()
-        for post in rows:
-            key = (int(post.card_id), int(post.chat_id))
-            if key not in seen:
-                seen.add(key)
-                continue
-            try:
-                await _call(lambda p=post: bot.delete_message(p.chat_id, p.message_id), int(post.chat_id))
-            except (TelegramBadRequest, TelegramForbiddenError):
-                pass
-            await session.delete(post)
-            removed_duplicates += 1
-        if removed_duplicates:
-            await session.commit()
     for stale_card_id in stale_card_ids:
         cid = int(stale_card_id)
         if cid not in active_ids:
