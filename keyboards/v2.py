@@ -4,6 +4,7 @@ from typing import Dict, List, Set, Tuple
 from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
 from aiogram.utils.keyboard import InlineKeyboardBuilder
 
+from admin.permissions import perm_ok
 from models.card import Card
 from models.group import Group
 from models.user import User
@@ -31,6 +32,7 @@ from utils.constants import ADMIN_PERMISSION_SECTIONS, MEDIA_TYPES, PROFILE_BACK
 
 ADMIN_HUB_CATEGORIES: List[Tuple[str, str, str, Tuple[str, ...]]] = [
     ("cards_evt", "🎴 Kartalar & Event", "Kartalar, eventlar, ranklar va auksionlarni boshqarish", ("cards", "events", "ranks", "auction")),
+    ("rankcoin", "🪙 Rank va Coin", "Ranklar, coin iqtisodiyoti, VIP va hisobotlar", ("ranks", "settings", "history", "stars")),
     ("community", "👥 User & Guruhlar", "Foydalanuvchilar, guruhlar, adminlar va kanallar", ("users", "groups", "admins", "channels")),
     ("gameplay", "🎮 O‘yin & Iqtisod", "Viktorina, mini-o‘yinlar, paket limiti, Stars va mavsum", ("quiz", "games", "stars", "season")),
     ("comms", "📣 Aloqa & Reklama", "Barchaga xabar yuborish, reklama va murojaatlar", ("message", "reklama", "support")),
@@ -55,7 +57,7 @@ def admin_v2_home_kb(owner_id: int, allowed_sections: Set[str]) -> InlineKeyboar
     builder = InlineKeyboardBuilder()
     cat_btns: List[InlineKeyboardButton] = []
     for cat_key, title, _desc, secs in ADMIN_HUB_CATEGORIES:
-        if any(s in allowed_sections for s in secs):
+        if any(perm_ok(allowed_sections, s) for s in secs):
             cat_btns.append(
                 InlineKeyboardButton(
                     text=title,
@@ -64,6 +66,26 @@ def admin_v2_home_kb(owner_id: int, allowed_sections: Set[str]) -> InlineKeyboar
             )
     for i in range(0, len(cat_btns), 2):
         builder.row(*cat_btns[i : i + 2])
+    from utils.tg_helpers import is_super_admin_id
+
+    if is_super_admin_id(owner_id):
+        builder.row(
+            InlineKeyboardButton(
+                text="📣 Karta kanali",
+                callback_data=AdmV2Cb(owner_id=owner_id, sec="cardch", act="v").pack(),
+            )
+        )
+    team_text = "👥 Jamoa (adminlar)" if perm_ok(allowed_sections, "admins") else "👤 Mening profilim"
+    builder.row(
+        InlineKeyboardButton(
+            text=team_text,
+            callback_data=AdmV2Cb(
+                owner_id=owner_id,
+                sec="staff",
+                act="v" if perm_ok(allowed_sections, "admins") else "me",
+            ).pack(),
+        )
+    )
     builder.row(
         InlineKeyboardButton(text="🏠 Bosh menu", callback_data=NavCb(owner_id=owner_id, target="home").pack())
     )
