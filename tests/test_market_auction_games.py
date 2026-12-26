@@ -10,6 +10,7 @@ from models.user import User
 from models.user_card import UserCard
 from services.auction_wishlist_service import AuctionWishlistService
 from services.card_level_service import CardLevelService
+from services.card_service import CardService
 from services.gameplay_service import GameplayService
 from services.market_service import MarketService
 from services.settings_service import SettingsService
@@ -31,20 +32,25 @@ async def test_bot_market_quote_and_sell_respects_rank_and_level_bonus(db_sessio
     # Admin updates Epic rank price to 10,000 coins and level bonus to 10%
     await GameplayService.update_single_rank_attr(db_session, "Epic", base_value=10000)
     await CardLevelService.set_config_value(db_session, "bot_sell_level_bonus_pct", 10)
+    await SettingsService.set_bot_store_field(db_session, "sell_discount_pct", 0)
 
     epic_card = (
         await db_session.execute(select(Card).where(Card.rarity == "Epic").limit(1))
     ).scalar_one()
+    epic_card_lvl3 = await CardService.create_card(
+        db_session, "Epic Level Three", "Test Anime", "https://x/epic-3.png", "Epic", 10000
+    )
     epic_card.dropped_count = 2
+    epic_card_lvl3.dropped_count = 1
     uc_lvl1 = UserCard(user_id=seller.id, card_id=epic_card.id, acquired_via="drop", level=1)
-    uc_lvl3 = UserCard(user_id=seller.id, card_id=epic_card.id, acquired_via="drop", level=3)
+    uc_lvl3 = UserCard(user_id=seller.id, card_id=epic_card_lvl3.id, acquired_via="drop", level=3)
     db_session.add_all([uc_lvl1, uc_lvl3])
     await db_session.flush()
 
-    q1 = await MarketService.get_bot_sell_quote(db_session, seller.id, uc_lvl1.id)
-    q3 = await MarketService.get_bot_sell_quote(db_session, seller.id, uc_lvl3.id)
-    assert q1 is not None and q1.base_rank_value == 10000 and q1.bonus_coins == 0 and q1.total_price == 10000
-    assert q3 is not None and q3.base_rank_value == 10000 and q3.bonus_coins == 2000 and q3.total_price == 12000
+    ok1, _msg1, q1 = await MarketService.get_bot_sell_quote(db_session, seller.id, uc_lvl1.id)
+    ok3, _msg3, q3 = await MarketService.get_bot_sell_quote(db_session, seller.id, uc_lvl3.id)
+    assert ok1 and q1 is not None and q1.base_rank_value == 10000 and q1.bonus_coins == 0 and q1.total_price == 10000
+    assert ok3 and q3 is not None and q3.base_rank_value == 10000 and q3.bonus_coins == 2000 and q3.total_price == 12000
 
     # Pending coin offer on uc_lvl3 should be refunded when sold to bot
     db_session.add(
@@ -58,9 +64,11 @@ async def test_bot_market_quote_and_sell_respects_rank_and_level_bonus(db_sessio
             expires_at=utcnow() + timedelta(hours=12),
         )
     )
+    await db_session.refresh(buyer)
     buyer.coins -= 500
     await db_session.flush()
 
+    await db_session.refresh(seller)
     before_seller = int(seller.coins or 0)
     res = await MarketService.sell_to_bot(db_session, seller.id, uc_lvl3.id)
     assert res.success and res.price_paid == 12000
@@ -68,11 +76,11 @@ async def test_bot_market_quote_and_sell_respects_rank_and_level_bonus(db_sessio
 
     await db_session.refresh(seller)
     await db_session.refresh(buyer)
-    await db_session.refresh(epic_card)
+    await db_session.refresh(epic_card_lvl3)
     assert int(seller.coins) == before_seller + 12000
     assert int(buyer.coins) == 5100  # 100 seed + 5000 - 500 + 500 refund
     assert await db_session.get(UserCard, uc_lvl3.id) is None
-    assert epic_card.dropped_count == 1
+    assert epic_card_lvl3.dropped_count == 0
 
 
 @pytest.mark.asyncio

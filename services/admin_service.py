@@ -1,7 +1,7 @@
 from datetime import timedelta
 from typing import Dict, List, Optional, Tuple
 
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from models.admin import AdminAction, Ban
@@ -14,9 +14,95 @@ from models.user import User
 from models.user_card import UserCard
 from services.user_service import InsufficientCoinsError, UserService
 from utils.grouping import anime_key, character_key, get_anime_key_of, get_character_key_of, get_group_reps
+from utils.constants import list_rarities
 
 
 class AdminService:
+    @staticmethod
+    async def is_protected_admin_user(session: AsyncSession, user: User) -> bool:
+        from config.settings import get_settings
+        from models.v2_features import AdminRole
+
+        if user is None:
+            return False
+        settings = get_settings()
+        if user.telegram_id in settings.admin_ids:
+            return True
+        if user.username and user.username.lower() in settings.admin_usernames:
+            return True
+        role = (
+            await session.execute(
+                select(AdminRole.id)
+                .where(AdminRole.telegram_id == user.telegram_id, AdminRole.is_active.is_(True))
+                .limit(1)
+            )
+        ).scalar_one_or_none()
+        return role is not None
+
+    @staticmethod
+    async def get_hidden_admin_tg_ids(session: AsyncSession) -> List[int]:
+        """Reyting/qidiruv/statistikada KO'RINMASLIGI belgilangan adminlar (Telegram ID). Standart: hech kim (hamma ko'rinadi)."""
+        from services.settings_service import SettingsService
+
+        raw = await SettingsService.get_value(session, "admin_hidden_ids", [])
+        out: List[int] = []
+        for x in raw if isinstance(raw, list) else []:
+            try:
+                out.append(int(x))
+            except (TypeError, ValueError):
+                continue
+        return out
+
+    @staticmethod
+    async def get_excluded_admin_user_ids(session: AsyncSession) -> List[int]:
+        """Hisobotlardan chiqariladigan foydalanuvchilar: faqat o'zi «yashirin» deb belgilagan adminlar."""
+        hidden = await AdminService.get_hidden_admin_tg_ids(session)
+        if not hidden:
+            return []
+        rows = (await session.execute(select(User.id).where(User.telegram_id.in_(hidden)))).scalars().all()
+        return [int(uid) for uid in rows]
+
+    @staticmethod
+    async def ensure_admins_unbanned(session: AsyncSession) -> int:
+        from sqlalchemy import or_
+        from config.settings import get_settings
+        from models.v2_features import AdminRole
+
+        settings = get_settings()
+        tg_ids = set(settings.admin_ids)
+        role_tgs = (
+            await session.execute(select(AdminRole.telegram_id).where(AdminRole.is_active.is_(True)))
+        ).scalars().all()
+        tg_ids.update(int(x) for x in role_tgs if x)
+
+        conds = []
+        if tg_ids:
+            conds.append(User.telegram_id.in_(list(tg_ids)))
+        if settings.admin_usernames:
+            conds.append(func.lower(User.username).in_([u.lower() for u in settings.admin_usernames]))
+        if not conds:
+            return 0
+
+        admins = (await session.execute(select(User).where(or_(*conds)))).scalars().all()
+        healed = 0
+        now = utcnow()
+        for adm in admins:
+            if adm.is_banned or adm.is_frozen or adm.ban_until is not None:
+                adm.is_banned = False
+                adm.is_frozen = False
+                adm.ban_until = None
+                adm.ban_reason = None
+                active_bans = (
+                    await session.execute(select(Ban).where(Ban.user_id == adm.id, Ban.is_active.is_(True)))
+                ).scalars().all()
+                for b in active_bans:
+                    b.is_active = False
+                    b.unbanned_at = now
+                healed += 1
+        if healed:
+            await session.flush()
+        return healed
+
     @staticmethod
     async def log_action(
         session: AsyncSession,
@@ -36,6 +122,9 @@ class AdminService:
             )
         )
         await session.flush()
+        from services.admin_staff_service import AdminStaffService  # XP + xavf nazorati
+
+        await AdminStaffService.record_action(session, admin_telegram_id, action_type, target_type, target_id, details)
 
     @staticmethod
     async def get_global_stats(session: AsyncSession) -> Dict[str, int]:
@@ -43,7 +132,7 @@ class AdminService:
         banned_users = int(
             (await session.execute(select(func.count(User.id)).where(User.is_banned.is_(True)))).scalar_one() or 0
         )
-        total_groups = int((await session.execute(select(func.count(Group.id)))).scalar_one() or 0)
+        total_groups = int((await session.execute(select(func.count(Group.id)).where(Group.is_active.is_(True), Group.bot_status == "active"))).scalar_one() or 0)
         total_cards = int(
             (await session.execute(select(func.count(Card.id)).where(Card.is_deleted.is_(False)))).scalar_one() or 0
         )
@@ -126,24 +215,39 @@ class AdminService:
         admin_telegram_id: int,
         user_id: int,
         card_id: int,
+        acquired_price_coins: Optional[int] = None,
+        level: Optional[int] = None,
     ) -> Optional[Card]:
+        from services.card_level_service import CardLevelService
+        from services.settings_service import SettingsService
+
         card = await session.get(Card, card_id)
         user = await session.get(User, user_id)
         if card is None or user is None:
             return None
         dup = None
-        if await UserService.owns_card(session, user_id, card_id):
-            from services.card_level_service import CardLevelService
+        from services.card_cycle_service import CardCycleService
 
+        CardCycleService.mark_admin_used(card)  # admin ishlatdi: qolgan nusxalar tashlanmaydi
+        if await UserService.owns_card(session, user_id, card_id):
             dup = await CardLevelService.apply_duplicate(session, user.id, card)
         else:
-            session.add(
-                UserCard(
-                    user_id=user.id,
-                    card_id=card.id,
-                    acquired_via="admin_grant",
-                )
+            if acquired_price_coins is None:
+                rcfg = await SettingsService.get_rarity_config(session)
+                acq_price = CardLevelService.rank_value_for_card(card, rcfg)
+            else:
+                acq_price = max(0, int(acquired_price_coins))
+            grant_lvl = max(1, int(level if level is not None else (getattr(card, "preset_level", 1) or 1)))
+            new_uc = UserCard(
+                user_id=user.id,
+                card_id=card.id,
+                level=grant_lvl,
+                acquired_via="admin_grant",
+                acquired_price_coins=acq_price,
             )
+            session.add(new_uc)
+            await session.flush()
+            new_uc.serial_number = 10000 + new_uc.id
         await UserService.recompute_card_counts(session, user.id, add_xp=10)
         await AdminService.log_action(
             session,
@@ -161,34 +265,14 @@ class AdminService:
         return card
 
     @staticmethod
-    async def remove_card_from_user(
-        session: AsyncSession,
-        admin_telegram_id: int,
-        user_id: int,
-        card_id: int,
-    ) -> bool:
-        uc = (
-            await session.execute(
-                select(UserCard)
-                .where(
-                    UserCard.user_id == user_id,
-                    UserCard.card_id == card_id,
-                    UserCard.is_locked.is_(False),
-                )
-                .limit(1)
-            )
-        ).scalar_one_or_none()
-        if uc is None:
-            return False
+    async def _revoke_user_card(session: AsyncSession, admin_telegram_id: int, uc: UserCard) -> None:
+        """Bitta karta nusxasini foydalanuvchidan olib tashlaydi va uni qayta tashlash/tarqatish uchun bo'shatadi."""
+        from models.v2_features import CardHistory
 
+        user_id, card_id = uc.user_id, uc.card_id
         # Bu nusxaga yuborilgan faol takliflar escrow coin ushlab turadi: o'chirishdan oldin qaytaramiz
-        # (aks holda FK CASCADE takliflarni jimgina o'chirib, xaridor coinlari yo'qolardi).
         now = utcnow()
-        pending = (
-            await session.execute(
-                select(Offer).where(Offer.user_card_id == uc.id, Offer.status == "pending")
-            )
-        ).scalars().all()
+        pending = (await session.execute(select(Offer).where(Offer.user_card_id == uc.id, Offer.status == "pending"))).scalars().all()
         for off in pending:
             off.status = "cancelled"
             off.resolved_at = now
@@ -200,19 +284,72 @@ class AdminService:
                 description="Card removed by admin - offer refunded",
                 reference_id=f"offer:{off.id}",
             )
-
+        await session.execute(update(Offer).where(Offer.user_card_id == uc.id).values(user_card_id=None))
+        card = await session.get(Card, card_id)
+        if card is not None:
+            session.add(
+                CardHistory(
+                    card_id=card.id,
+                    user_card_id=None,
+                    event_type="admin_revoked",
+                    from_user_id=user_id,
+                    to_user_id=None,
+                    details={"user_card_id": uc.id, "admin_telegram_id": admin_telegram_id},
+                )
+            )
         await session.delete(uc)
         await session.flush()
+        from services.card_cycle_service import CardCycleService
+
+        await CardCycleService.release_copy(session, card_id)
+
+    @staticmethod
+    async def remove_card_from_user(
+        session: AsyncSession,
+        admin_telegram_id: int,
+        user_id: int,
+        card_id: int,
+    ) -> bool:
+        uc = (
+            await session.execute(
+                select(UserCard)
+                .where(UserCard.user_id == user_id, UserCard.card_id == card_id, UserCard.is_locked.is_(False))
+                .limit(1)
+            )
+        ).scalar_one_or_none()
+        if uc is None:
+            return False
+        uc_id = uc.id
+        await AdminService._revoke_user_card(session, admin_telegram_id, uc)
         await UserService.recompute_card_counts(session, user_id)
-        await AdminService.log_action(
-            session,
-            admin_telegram_id,
-            "remove_card",
-            "user",
-            str(user_id),
-            {"card_id": card_id, "user_card_id": uc.id},
-        )
+        await AdminService.log_action(session, admin_telegram_id, "remove_card", "user", str(user_id), {"card_id": card_id, "user_card_id": uc_id})
         return True
+
+    @staticmethod
+    async def remove_all_cards_from_user(session: AsyncSession, admin_telegram_id: int, user_id: int) -> Tuple[int, int]:
+        """Foydalanuvchining HAMMA kartalarini bir yo'la oladi. (olingan nusxalar, qulflangani sababli qolganlar)."""
+        rows = (await session.execute(select(UserCard).where(UserCard.user_id == user_id, UserCard.is_locked.is_(False)))).scalars().all()
+        locked_left = int(
+            (await session.execute(select(func.count(UserCard.id)).where(UserCard.user_id == user_id, UserCard.is_locked.is_(True)))).scalar_one() or 0
+        )
+        n = 0
+        for uc in rows:
+            await AdminService._revoke_user_card(session, admin_telegram_id, uc)
+            n += 1
+        if n:
+            await UserService.recompute_card_counts(session, user_id)
+        await AdminService.log_action(session, admin_telegram_id, "remove_all_cards", "user", str(user_id), {"removed": n, "locked_left": locked_left})
+        return n, locked_left
+
+    @staticmethod
+    async def remove_all_coins_from_user(session: AsyncSession, admin_telegram_id: int, user_id: int) -> int:
+        """Foydalanuvchining butun balansini yechib oladi. Yechilgan miqdorni qaytaradi."""
+        user = await session.get(User, user_id)
+        if user is None or int(user.coins or 0) <= 0:
+            return 0
+        amount = int(user.coins)
+        ok, _msg, _bal = await AdminService.adjust_user_coins(session, admin_telegram_id, user_id, -amount)
+        return amount if ok else 0
 
     @staticmethod
     async def set_global_ban(
@@ -225,7 +362,12 @@ class AdminService:
         user = await session.get(User, user_id)
         if user is None:
             return None
+        if ban and await AdminService.is_protected_admin_user(session, user):
+            raise PermissionError("Bu admin! Uni ban qilib bo‘lmaydi.")
         user.is_banned = ban
+        if not ban:
+            user.ban_until = None
+            user.ban_reason = None
         now = utcnow()
         if ban:
             session.add(
@@ -507,6 +649,7 @@ class AdminService:
         session: AsyncSession,
         user_id: int,
         limit: int = 12,
+        offset: int = 0,
     ) -> List[Tuple[Card, int]]:
         rows = (
             await session.execute(
@@ -514,11 +657,25 @@ class AdminService:
                 .join(UserCard, UserCard.card_id == Card.id)
                 .where(UserCard.user_id == user_id, UserCard.is_locked.is_(False))
                 .group_by(Card.id)
-                .order_by(func.count(UserCard.id).desc())
+                .order_by(func.count(UserCard.id).desc(), Card.id.asc())
+                .offset(offset)
                 .limit(limit)
             )
         ).all()
         return [(r[0], int(r[1])) for r in rows]
+
+    @staticmethod
+    async def count_user_card_kinds_for_admin(session: AsyncSession, user_id: int) -> int:
+        return int(
+            (
+                await session.execute(
+                    select(func.count(func.distinct(UserCard.card_id))).where(
+                        UserCard.user_id == user_id, UserCard.is_locked.is_(False)
+                    )
+                )
+            ).scalar_one()
+            or 0
+        )
 
     @staticmethod
     async def get_upcoming_schedules_all_groups(
@@ -539,6 +696,66 @@ class AdminService:
         ).all()
         return list(rows)
 
+    _MEDIA_GROUPS = {
+        "anime": ["Anime"],
+        "manga": ["Manga", "Manhwa", "Manhua"],
+        "movie": ["Movie", "TV Series"],
+        "cartoon": ["Cartoon", "Comic"],
+        "other": ["Other"],
+    }
+
+    @staticmethod
+    async def _card_tab_conds(session: AsyncSession, tab: str) -> list:
+        """Kartalar ro'yxati bo'limlari (filtrlari) sharti. Har bir karta o'z joyida chiqadi:
+
+        - sent_group: guruhga tashlanganlar
+        - not_sent: hali tashlanmaganlar, lekin TUSHISHI MUMKINLARI (tushmaydigan rank/yopiq/maxsus kartalar chiqmaydi)
+        - owned / unowned: userda bor / hech kimda yo'q (egasiz)
+        - in_auction, event, prize (maxsus sovrin kartalari), media guruhlari, rank.<nom>
+        """
+        from models.v2_features import Auction
+        from services.card_level_service import CardLevelService
+
+        conds = [Card.is_deleted.is_(True)] if tab == "deleted" else [Card.is_deleted.is_(False)]
+        if tab.startswith("evcat."):
+            tail = tab.split(".", 1)[1]
+            conds.append(Card.event_category_id == int(tail)) if tail.isdigit() else conds.append(Card.event_category_id.is_not(None))
+            return conds
+        if tab.startswith("rank."):
+            conds.append(func.lower(Card.rarity) == tab.split(".", 1)[1].strip().lower())
+            conds.append(Card.event_category_id.is_(None))  # event kartalari rank ro'yxatida emas, o'z bo'limida chiqadi
+            return conds
+        if tab not in ("all", "prize", "deleted", "owned"):
+            conds.append(Card.card_state != "PRIZE")  # sovrin kartalari boshqa ro'yxatlarda chiqmaydi
+        if tab == "sent_group":
+            conds.append(Card.dropped_count > 0)
+        elif tab == "not_sent":
+            mults = await CardLevelService.get_drop_mults(session)
+            blocked = [r.lower() for r in list_rarities() if CardLevelService.rarity_mult(mults, r) <= 0]
+            blocked.append("eternal")
+            conds += [
+                Card.dropped_count == 0,
+                Card.is_event_card.is_(False),
+                Card.is_available.is_(True),
+                Card.drop_weight > 0,
+                func.lower(Card.rarity).not_in(blocked),
+            ]
+        elif tab == "owned":
+            conds.append(Card.id.in_(select(UserCard.card_id).distinct()))
+        elif tab == "unowned":
+            conds.append(~Card.id.in_(select(UserCard.card_id).distinct()))
+        elif tab == "in_auction":
+            conds.append((Card.card_state == "AUCTION") | Card.id.in_(select(Auction.card_id).where(Auction.status == "active").distinct()))
+        elif tab == "event":
+            conds.append(Card.is_event_card.is_(True))
+        elif tab == "limited":
+            conds.append(Card.limited_copies.is_not(None))
+        elif tab == "prize":
+            conds.append((Card.card_state == "PRIZE") | (func.lower(Card.rarity) == "eternal"))
+        elif tab in AdminService._MEDIA_GROUPS:
+            conds.append(Card.media_type.in_(AdminService._MEDIA_GROUPS[tab]))
+        return conds
+
     @staticmethod
     async def get_v2_cards_by_tab(
         session: AsyncSession,
@@ -549,40 +766,25 @@ class AdminService:
     ) -> Tuple[List[Card], int]:
         from models.schedule import ActiveDrop
 
-        if tab == "deleted":
-            conds = [Card.is_deleted.is_(True)]
-        else:
-            conds = [Card.is_deleted.is_(False)]
+        conds = await AdminService._card_tab_conds(session, tab)
 
-        if tab == "sent_group":
-            conds.append(Card.dropped_count > 0)
-        elif tab == "not_sent":
-            conds.append(Card.dropped_count == 0)
-            conds.append(Card.is_event_card.is_(False))
-        elif tab == "anime":
-            conds.append(Card.media_type == "Anime")
-        elif tab == "manga":
-            conds.append(Card.media_type.in_(["Manga", "Manhwa", "Manhua"]))
-        elif tab == "movie":
-            conds.append(Card.media_type.in_(["Movie", "TV Series"]))
-        elif tab == "cartoon":
-            conds.append(Card.media_type.in_(["Cartoon", "Comic"]))
-        elif tab == "event":
-            conds.append(Card.is_event_card.is_(True))
-        elif tab == "limited":
-            conds.append(Card.limited_copies.is_not(None))
-        elif tab == "other":
-            conds.append(Card.media_type == "Other")
-
+        rel = None
         if query.strip():
+            from services.search_service import _tokens_cond, relevance_order
+            from utils.search_text import tokenize
+
             q = query.strip()
             if q.isdigit():
-                conds.append(Card.id == int(q))
+                conds.append((Card.id == int(q)) | (func.lower(Card.card_code) == f"crd-{int(q):04d}"))
             else:
-                pat = f"%{q}%"
-                conds.append(
-                    Card.character_name.ilike(pat) | Card.anime_name.ilike(pat) | Card.card_code.ilike(pat)
-                )
+                toks = tokenize(q)
+                if toks:
+                    # har bir so'z nomda / animeda / taxallusda / kodda bo'lishi kerak (tartibdan qat'i nazar)
+                    conds.append(_tokens_cond(toks, "any"))
+                else:
+                    pat = f"%{q}%"
+                    conds.append(Card.character_name.ilike(pat) | Card.anime_name.ilike(pat) | Card.card_code.ilike(pat))
+                rel = relevance_order("any", q)
 
         total = int((await session.execute(select(func.count(Card.id)).where(*conds))).scalar_one() or 0)
         offset = (max(1, page) - 1) * page_size
@@ -601,10 +803,129 @@ class AdminService:
                 .limit(page_size)
             )
         else:
-            stmt = select(Card).where(*conds).order_by(Card.id.desc()).offset(offset).limit(page_size)
+            order = ([rel] if rel is not None else []) + [Card.id.desc()]
+            stmt = select(Card).where(*conds).order_by(*order).offset(offset).limit(page_size)
 
         cards = list((await session.execute(stmt)).scalars().all())
         return cards, total
+
+    @staticmethod
+    async def get_special_cards_paginated(session: AsyncSession, page: int = 1, page_size: int = 10) -> Tuple[List[Card], int]:
+        """Maxsus sovrin / Eternal kartalar (egasiz) — bosh admin ularni auksion yoki eventga qo'sha oladi."""
+        has_owner = select(UserCard.card_id).where(UserCard.card_id == Card.id).exists()
+        conds = [Card.is_deleted.is_(False), ~has_owner, (Card.card_state == "PRIZE") | (func.lower(Card.rarity) == "eternal")]
+        total = int((await session.execute(select(func.count(Card.id)).where(*conds))).scalar_one() or 0)
+        rows = (await session.execute(select(Card).where(*conds).order_by(Card.id.desc()).offset((max(1, page) - 1) * page_size).limit(page_size))).scalars().all()
+        return list(rows), total
+
+    @staticmethod
+    async def card_tab_counts(session: AsyncSession) -> Dict[str, int]:
+        """Filtr tugmalaridagi sonlar (admin ko'rishi uchun)."""
+        out: Dict[str, int] = {}
+        for tab in ("all", "sent_group", "not_sent", "owned", "unowned", "in_auction", "event", "prize"):
+            conds = await AdminService._card_tab_conds(session, tab)
+            out[tab] = int((await session.execute(select(func.count(Card.id)).where(*conds))).scalar_one() or 0)
+        for g, types in AdminService._MEDIA_GROUPS.items():
+            out[g] = int(
+                (await session.execute(select(func.count(Card.id)).where(Card.is_deleted.is_(False), Card.card_state != "PRIZE", Card.media_type.in_(types)))).scalar_one() or 0
+            )
+        rows = (
+            await session.execute(
+                select(func.lower(Card.rarity), func.count(Card.id))
+                .where(Card.is_deleted.is_(False), Card.event_category_id.is_(None))
+                .group_by(func.lower(Card.rarity))
+            )
+        ).all()
+        for r, n in rows:
+            out[f"rank.{r}"] = int(n)
+        ev_rows = (
+            await session.execute(
+                select(Card.event_category_id, func.count(Card.id))
+                .where(Card.is_deleted.is_(False), Card.event_category_id.is_not(None))
+                .group_by(Card.event_category_id)
+            )
+        ).all()
+        for cid, n in ev_rows:
+            out[f"evcat.{cid}"] = int(n)
+        return out
+
+    @staticmethod
+    async def card_owner_counts(session: AsyncSession, card_ids: List[int]) -> Dict[int, int]:
+        if not card_ids:
+            return {}
+        rows = (
+            await session.execute(select(UserCard.card_id, func.count(UserCard.id)).where(UserCard.card_id.in_(card_ids)).group_by(UserCard.card_id))
+        ).all()
+        return {int(c): int(n) for c, n in rows}
+
+    @staticmethod
+    async def card_acquire_breakdown(session: AsyncSession, card_id: int) -> Dict[str, int]:
+        """Karta userlarga qanday yetib borgan: drop, sotib olish, sovg'a, event, auksion, admin va h.k."""
+        rows = (
+            await session.execute(select(UserCard.acquired_via, func.count(UserCard.id)).where(UserCard.card_id == card_id).group_by(UserCard.acquired_via))
+        ).all()
+        return {str(v or "drop"): int(n) for v, n in rows}
+
+    @staticmethod
+    async def get_card_admin_analytics(session: AsyncSession, card_id: int) -> Dict[str, int]:
+        from models.v2_features import Auction, CardHistory, WishlistItem
+
+        wish_cnt = int(
+            (await session.execute(select(func.count(WishlistItem.id)).where(WishlistItem.card_id == card_id))).scalar_one()
+            or 0
+        )
+        act_row = (
+            await session.execute(
+                select(func.count(CardListing.id), func.min(CardListing.price), func.max(CardListing.price)).where(
+                    CardListing.card_id == card_id, CardListing.status == "active"
+                )
+            )
+        ).first()
+        active_cnt = int((act_row[0] if act_row else 0) or 0)
+        active_min = int((act_row[1] if act_row else 0) or 0)
+        active_max = int((act_row[2] if act_row else 0) or 0)
+
+        sold_row = (
+            await session.execute(
+                select(func.count(CardListing.id), func.avg(CardListing.price)).where(
+                    CardListing.card_id == card_id, CardListing.status == "sold"
+                )
+            )
+        ).first()
+        sold_cnt = int((sold_row[0] if sold_row else 0) or 0)
+        avg_sold = int(round(float(sold_row[1]))) if (sold_row and sold_row[1] is not None) else 0
+
+        if sold_cnt == 0:
+            hist_row = (
+                await session.execute(
+                    select(func.count(CardHistory.id), func.avg(CardHistory.price)).where(
+                        CardHistory.card_id == card_id,
+                        CardHistory.event_type.in_(["sold_market", "sold_to_bot", "bot_store_buy", "auction_won"]),
+                        CardHistory.price.is_not(None),
+                    )
+                )
+            ).first()
+            if hist_row and int(hist_row[0] or 0) > 0:
+                sold_cnt = int(hist_row[0] or 0)
+                avg_sold = int(round(float(hist_row[1] or 0)))
+
+        active_auc = int(
+            (
+                await session.execute(
+                    select(func.count(Auction.id)).where(Auction.card_id == card_id, Auction.status == "active")
+                )
+            ).scalar_one()
+            or 0
+        )
+        return {
+            "wishlist": wish_cnt,
+            "market_active": active_cnt,
+            "market_min": active_min,
+            "market_max": active_max,
+            "sold_count": sold_cnt,
+            "avg_sold": avg_sold,
+            "active_auction": active_auc,
+        }
 
     @staticmethod
     async def get_v2_media_titles(
@@ -698,24 +1019,75 @@ class AdminService:
         query: str,
         limit: int = 20,
     ) -> List[User]:
+        from sqlalchemy import and_, case, or_
+
+        from utils.search_text import tokenize
+
         q = query.strip().lstrip("@")
         if not q:
             return []
+        low = q.lower()
         conds = [User.username.ilike(f"%{q}%"), User.first_name.ilike(f"%{q}%")]
+        toks = tokenize(q)
+        if len(toks) > 1:
+            # «Ali Valiyev» kabi ko'p so'zli qidiruv: har bir so'z ism yoki username da bo'lsa yetarli
+            conds.append(and_(*[or_(User.first_name.ilike(f"%{t}%"), User.username.ilike(f"%{t}%")) for t in toks]))
         if q.isdigit():
             conds.append(User.telegram_id == int(q))
             conds.append(User.id == int(q))
-        from sqlalchemy import or_
-
+        rank = case(
+            (func.lower(User.username) == low, 0),
+            (func.lower(User.first_name) == low, 1),
+            (func.lower(User.username).like(f"{low}%"), 2),
+            (func.lower(User.first_name).like(f"{low}%"), 3),
+            else_=4,
+        )
         return list(
             (
                 await session.execute(
-                    select(User).where(or_(*conds)).order_by(User.last_activity.desc()).limit(limit)
+                    select(User).where(or_(*conds)).order_by(rank, User.last_activity.desc()).limit(limit)
                 )
             )
             .scalars()
             .all()
         )
+
+    @staticmethod
+    async def get_users_for_card_grant(
+        session: AsyncSession,
+        admin_telegram_id: int,
+        page: int = 1,
+        page_size: int = 12,
+        query: str = "",
+    ) -> Tuple[List[User], int]:
+        from sqlalchemy import case, or_
+
+        conds = [User.is_banned.is_(False)]
+        q = query.strip().lstrip("@")
+        if q:
+            q_conds = [User.username.ilike(f"%{q}%"), User.first_name.ilike(f"%{q}%")]
+            if q.isdigit():
+                q_conds.append(User.telegram_id == int(q))
+                q_conds.append(User.id == int(q))
+            conds.append(or_(*q_conds))
+
+        total = int((await session.execute(select(func.count(User.id)).where(*conds))).scalar_one() or 0)
+        offset = (max(1, page) - 1) * page_size
+        self_first = case((User.telegram_id == admin_telegram_id, 0), else_=1)
+        users = list(
+            (
+                await session.execute(
+                    select(User)
+                    .where(*conds)
+                    .order_by(self_first.asc(), User.last_activity.desc(), User.id.asc())
+                    .offset(offset)
+                    .limit(page_size)
+                )
+            )
+            .scalars()
+            .all()
+        )
+        return users, total
 
     @staticmethod
     async def get_group_analytics(session: AsyncSession, group_id: int) -> dict:
@@ -821,29 +1193,5 @@ class AdminService:
             "top_users": list(top_users),
         }
 
-    @staticmethod
-    async def get_hidden_admin_tg_ids(session: AsyncSession) -> List[int]:
-        """Reyting/qidiruv/egalardan yashirilgan admin Telegram IDlari."""
-        from services.settings_service import SettingsService
 
-        raw = await SettingsService.get_value(session, "admin_hidden_ids", [])
-        if not isinstance(raw, list):
-            return []
-        out: List[int] = []
-        for x in raw:
-            try:
-                out.append(int(x))
-            except (TypeError, ValueError):
-                continue
-        return out
 
-    @staticmethod
-    async def get_excluded_admin_user_ids(session: AsyncSession) -> List[int]:
-        """Yashirilgan adminlarning ichki User.id ro'yxati."""
-        tg_ids = await AdminService.get_hidden_admin_tg_ids(session)
-        if not tg_ids:
-            return []
-        rows = (
-            await session.execute(select(User.id).where(User.telegram_id.in_(tg_ids)))
-        ).scalars().all()
-        return [int(x) for x in rows]

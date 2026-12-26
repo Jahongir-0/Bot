@@ -1,7 +1,7 @@
 from dataclasses import dataclass
 from typing import List, Optional, Tuple
 
-from sqlalchemy import func, select, update
+from sqlalchemy import or_, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from database.redis_client import get_lock_manager
@@ -10,6 +10,8 @@ from models.card import Card
 from models.market import CardListing, Offer
 from models.user import User
 from models.user_card import UserCard
+from models.v2_features import BotStoreListing, CardHistory
+from services.settings_service import SettingsService
 from services.user_service import InsufficientCoinsError, UserService
 from utils.constants import MAX_CARD_PRICE, MIN_CARD_PRICE
 
@@ -32,6 +34,8 @@ class BotSellQuote:
     total_price: int
     is_favorite: bool = False
     is_showcased: bool = False
+    discount_pct: int = 0
+    discount_coins: int = 0
 
 
 @dataclass
@@ -42,6 +46,8 @@ class MarketActionResult:
     card: Optional[Card] = None
     seller: Optional[User] = None
     price_paid: int = 0
+    fee_coins: int = 0
+    fee_pct: int = 0
     is_duplicate: bool = False
     level_before: int = 0
     level_after: int = 0
@@ -75,7 +81,7 @@ class MarketService:
                     UserCard.user_id == seller_id,
                     UserCard.is_locked.is_(False),
                 )
-                .values(is_locked=True, updated_at=utcnow())
+                .values(is_locked=True, card_state="MARKET", updated_at=utcnow())
             )
             if upd.rowcount != 1:
                 return MarketActionResult(
@@ -94,6 +100,15 @@ class MarketService:
             )
             session.add(listing)
             await session.flush()
+
+            from services.auction_wishlist_service import AuctionWishlistService
+
+            await AuctionWishlistService.notify_wishlist_watchers(
+                session,
+                card.id,
+                "market",
+                f"🛒 {card.character_name} bozorga {price:,} 🪙 narxda qo‘yildi!",
+            )
             return MarketActionResult(
                 True,
                 "Karta marketga muvaffaqiyatli qo‘yildi!",
@@ -128,7 +143,7 @@ class MarketService:
             await session.execute(
                 update(UserCard)
                 .where(UserCard.id == listing.user_card_id)
-                .values(is_locked=False, updated_at=utcnow())
+                .values(is_locked=False, card_state="OWNED", updated_at=utcnow())
             )
             await session.flush()
             return MarketActionResult(True, "Karta sotuvdan olindi.", listing=listing)
@@ -171,6 +186,10 @@ class MarketService:
             uc_id = listing.user_card_id
             listing_id_val = listing.id
 
+            comm_cfg = await SettingsService.get_commission_config(session)
+            fee_coins, fee_pct = SettingsService.compute_commission(price_paid, comm_cfg, "market_buy")
+            seller_payout = max(1, price_paid - fee_coins)
+
             try:
                 await UserService.debit_coins(
                     session=session,
@@ -186,13 +205,15 @@ class MarketService:
             await UserService.credit_coins(
                 session=session,
                 user_id=seller_id,
-                amount=price_paid,
+                amount=seller_payout,
                 tx_type="market_sell",
-                description=f"Sold {card.character_name} on market",
+                description=f"Sold {card.character_name} on market"
+                + (f" (-{fee_pct}% komissiya)" if fee_coins else ""),
                 reference_id=f"listing:{listing_id_val}",
+                meta={"commission": fee_coins, "pct": fee_pct},
             )
 
-            # Refund any pending offers on this user_card BEFORE deleting uc (FK CASCADE)
+            # Refund/unlock any pending offers on this user_card BEFORE deleting uc (FK CASCADE)
             pending_offers = (
                 await session.execute(
                     select(Offer).where(
@@ -204,14 +225,21 @@ class MarketService:
             for off in pending_offers:
                 off.status = "cancelled"
                 off.resolved_at = now
-                await UserService.credit_coins(
-                    session=session,
-                    user_id=off.buyer_id,
-                    amount=off.amount,
-                    tx_type="offer_refund",
-                    description="Card sold on market - offer refunded",
-                    reference_id=f"offer:{off.id}",
-                )
+                if getattr(off, "offer_type", "coins") == "card" and getattr(off, "offered_user_card_id", None):
+                    await session.execute(
+                        update(UserCard)
+                        .where(UserCard.id == off.offered_user_card_id)
+                        .values(is_locked=False, card_state="OWNED", updated_at=now)
+                    )
+                elif int(off.amount or 0) > 0:
+                    await UserService.credit_coins(
+                        session=session,
+                        user_id=off.buyer_id,
+                        amount=off.amount,
+                        tx_type="offer_refund",
+                        description="Card sold on market - offer refunded",
+                        reference_id=f"offer:{off.id}",
+                    )
 
             if seller is not None:
                 s_stats = dict(seller.stats or {})
@@ -238,12 +266,16 @@ class MarketService:
                         is_showcased=False,
                         card_state="OWNED",
                         acquired_via="market",
+                        acquired_price_coins=price_paid,
                         updated_at=now,
                     )
                 )
 
+            from services.fair_rating import peer_gate
+
+            _ok, _why = await peer_gate(session, "market", buyer_id, seller_id, card_id)
             await UserService.recompute_card_counts(session, seller_id)
-            await UserService.recompute_card_counts(session, buyer_id, add_xp=15)
+            await UserService.recompute_card_counts(session, buyer_id, add_xp=15 if _ok else 0)
             await session.flush()
 
             return MarketActionResult(
@@ -253,6 +285,8 @@ class MarketService:
                 card=card,
                 seller=seller,
                 price_paid=price_paid,
+                fee_coins=fee_coins,
+                fee_pct=fee_pct,
                 is_duplicate=dup is not None,
                 level_before=dup.level_before if dup else 1,
                 level_after=dup.level_after if dup else 1,
@@ -266,6 +300,7 @@ class MarketService:
         page: int = 1,
         page_size: int = 5,
         seller_id: Optional[int] = None,
+        query: Optional[str] = None,
     ) -> Tuple[List[ListingView], int]:
         base_stmt = (
             select(CardListing, Card, User)
@@ -279,6 +314,16 @@ class MarketService:
             base_stmt = base_stmt.where(CardListing.seller_id == seller_id)
             count_stmt = count_stmt.where(CardListing.seller_id == seller_id)
 
+        if query:
+            like = f"%{query.strip()}%"
+            cond = or_(Card.character_name.ilike(like), Card.anime_name.ilike(like), Card.card_code.ilike(like))
+            base_stmt = base_stmt.where(cond)
+            count_stmt = (
+                select(func.count(CardListing.id))
+                .join(Card, Card.id == CardListing.card_id)
+                .where(CardListing.status == "active", cond)
+                .where(*([CardListing.seller_id == seller_id] if seller_id is not None else []))
+            )
         total = int((await session.execute(count_stmt)).scalar_one() or 0)
         offset = (max(1, page) - 1) * page_size
         rows = (
@@ -306,8 +351,21 @@ class MarketService:
         return ListingView(listing=row[0], card=row[1], seller=row[2])
 
     # ------------------------------------------------------------------
-    # Bot Market (kartani botga sotish: rank narxi + level bonusi)
+    # Bot Market (kartani botga sotish: rank narxi + level bonusi - bot chegirmasi)
     # ------------------------------------------------------------------
+    @staticmethod
+    def _compute_quote_values(
+        rank_val: int, level: int, lvl_cfg: dict, store_cfg: dict
+    ) -> Tuple[int, int, int, int, int, int]:
+        from services.card_level_service import CardLevelService
+
+        gross, base, bonus = CardLevelService.bot_sell_price(rank_val, level, lvl_cfg)
+        discount_pct = max(0, min(80, int(store_cfg.get("sell_discount_pct", 15))))
+        discount_coins = int(round(gross * discount_pct / 100.0)) if discount_pct > 0 else 0
+        total = max(1, gross - discount_coins)
+        bonus_pct = max(0, int(lvl_cfg.get("bot_sell_level_bonus_pct", 10)))
+        return total, base, bonus, bonus_pct, discount_pct, discount_coins
+
     @staticmethod
     async def get_bot_sell_quote(
         session: AsyncSession,
@@ -315,7 +373,6 @@ class MarketService:
         user_card_id: int,
     ) -> Tuple[bool, str, Optional[BotSellQuote]]:
         from services.card_level_service import CardLevelService
-        from services.settings_service import SettingsService
 
         uc = await session.get(UserCard, user_card_id)
         if uc is None or uc.user_id != user_id:
@@ -328,10 +385,13 @@ class MarketService:
 
         rcfg = await SettingsService.get_rarity_config(session)
         lvl_cfg = await CardLevelService.get_config(session)
+        store_cfg = await SettingsService.get_bot_store_config(session)
         level = int(getattr(uc, "level", 1) or 1)
-        rank_val = CardLevelService.rank_value_for_card(card, rcfg)
-        total, base, bonus = CardLevelService.bot_sell_price(rank_val, level, lvl_cfg)
-        bonus_pct = max(0, int(lvl_cfg.get("bot_sell_level_bonus_pct", 10)))
+        _pk = await SettingsService.get_stars_packages(session)
+        rank_val = CardLevelService.value_for_user_card(uc, card, rcfg, _pk)
+        total, base, bonus, bonus_pct, disc_pct, disc_coins = MarketService._compute_quote_values(
+            rank_val, level, lvl_cfg, store_cfg
+        )
         return True, "ok", BotSellQuote(
             user_card_id=uc.id,
             card=card,
@@ -342,6 +402,8 @@ class MarketService:
             total_price=total,
             is_favorite=bool(uc.is_favorite),
             is_showcased=bool(getattr(uc, "is_showcased", False)),
+            discount_pct=disc_pct,
+            discount_coins=disc_coins,
         )
 
     @staticmethod
@@ -352,7 +414,6 @@ class MarketService:
         page_size: int = 8,
     ) -> Tuple[List[BotSellQuote], int]:
         from services.card_level_service import CardLevelService
-        from services.settings_service import SettingsService
 
         cond = [UserCard.user_id == user_id, UserCard.is_locked.is_(False)]
         total = int((await session.execute(select(func.count(UserCard.id)).where(*cond))).scalar_one() or 0)
@@ -372,12 +433,15 @@ class MarketService:
 
         rcfg = await SettingsService.get_rarity_config(session)
         lvl_cfg = await CardLevelService.get_config(session)
-        bonus_pct = max(0, int(lvl_cfg.get("bot_sell_level_bonus_pct", 10)))
+        store_cfg = await SettingsService.get_bot_store_config(session)
         quotes: List[BotSellQuote] = []
+        _pk = await SettingsService.get_stars_packages(session)
         for uc, card in rows:
             lv = int(getattr(uc, "level", 1) or 1)
-            rank_val = CardLevelService.rank_value_for_card(card, rcfg)
-            total_p, base_p, bonus_p = CardLevelService.bot_sell_price(rank_val, lv, lvl_cfg)
+            rank_val = CardLevelService.value_for_user_card(uc, card, rcfg, _pk)
+            total_p, base_p, bonus_p, bonus_pct, disc_pct, disc_coins = MarketService._compute_quote_values(
+                rank_val, lv, lvl_cfg, store_cfg
+            )
             quotes.append(
                 BotSellQuote(
                     user_card_id=uc.id,
@@ -389,6 +453,8 @@ class MarketService:
                     total_price=total_p,
                     is_favorite=bool(uc.is_favorite),
                     is_showcased=bool(getattr(uc, "is_showcased", False)),
+                    discount_pct=disc_pct,
+                    discount_coins=disc_coins,
                 )
             )
         return quotes, total
@@ -399,9 +465,12 @@ class MarketService:
         user_id: int,
         user_card_id: int,
     ) -> MarketActionResult:
-        from models.v2_features import CardHistory
+        from services.auction_wishlist_service import AuctionWishlistService
         from services.card_level_service import CardLevelService
-        from services.settings_service import SettingsService
+
+        store_cfg = await SettingsService.get_bot_store_config(session)
+        if not store_cfg.get("enabled", True) or not store_cfg.get("sell_enabled", True):
+            return MarketActionResult(False, "🤖 Botga karta sotish hozircha vaqtincha o‘chirilgan.")
 
         lock_mgr = get_lock_manager()
         async with lock_mgr.lock(f"uc:{user_card_id}", ttl_ms=5000) as acquired:
@@ -433,9 +502,11 @@ class MarketService:
             lvl_cfg = await CardLevelService.get_config(session)
             level = int(getattr(uc, "level", 1) or 1)
             rank_val = CardLevelService.rank_value_for_card(card, rcfg)
-            total_price, base_val, bonus_val = CardLevelService.bot_sell_price(rank_val, level, lvl_cfg)
+            total_price, base_val, bonus_val, _, disc_pct, disc_coins = MarketService._compute_quote_values(
+                rank_val, level, lvl_cfg, store_cfg
+            )
 
-            # Refund any pending offers on this user_card BEFORE deleting uc (FK CASCADE)
+            # Refund/unlock any pending offers on this user_card BEFORE deleting uc (FK CASCADE)
             pending_offers = (
                 await session.execute(
                     select(Offer).where(
@@ -447,15 +518,27 @@ class MarketService:
             for off in pending_offers:
                 off.status = "cancelled"
                 off.resolved_at = now
-                await UserService.credit_coins(
-                    session=session,
-                    user_id=off.buyer_id,
-                    amount=off.amount,
-                    tx_type="offer_refund",
-                    description="Card sold to bot - offer refunded",
-                    reference_id=f"offer:{off.id}",
-                )
+                if getattr(off, "offer_type", "coins") == "card" and getattr(off, "offered_user_card_id", None):
+                    await session.execute(
+                        update(UserCard)
+                        .where(UserCard.id == off.offered_user_card_id)
+                        .values(is_locked=False, card_state="OWNED", updated_at=now)
+                    )
+                elif int(off.amount or 0) > 0:
+                    await UserService.credit_coins(
+                        session=session,
+                        user_id=off.buyer_id,
+                        amount=off.amount,
+                        tx_type="offer_refund",
+                        description="Card sold to bot - offer refunded",
+                        reference_id=f"offer:{off.id}",
+                    )
 
+            await session.execute(
+                update(Offer)
+                .where(Offer.user_card_id == uc.id)
+                .values(user_card_id=None)
+            )
             session.add(
                 CardHistory(
                     card_id=card.id,
@@ -464,18 +547,35 @@ class MarketService:
                     from_user_id=user_id,
                     to_user_id=None,
                     price=total_price,
-                    details={"level": level, "rank": card.rarity, "base": base_val, "bonus": bonus_val},
+                    details={
+                        "level": level,
+                        "rank": card.rarity,
+                        "base": base_val,
+                        "bonus": bonus_val,
+                        "discount_pct": disc_pct,
+                        "discount_coins": disc_coins,
+                    },
                 )
             )
 
-            # Oddiy (event bo'lmagan) karta bot zaxirasiga qaytadi
-            if not card.is_event_card and int(card.dropped_count or 0) > 0:
-                card.dropped_count = max(0, int(card.dropped_count) - 1)
-                if card.card_state == "OWNED":
-                    card.card_state = "AVAILABLE"
+            # Sotilgan karta to'liq Rank narxida Bot Do'koniga tushadi
+            store_price = max(1, int(base_val))
+            session.add(
+                BotStoreListing(
+                    card_id=card.id,
+                    card_level=level,
+                    price_coins=store_price,
+                    source="user_sell",
+                    seller_user_id=user_id,
+                    status="active",
+                )
+            )
+
+            from services.card_cycle_service import CardCycleService
 
             await session.delete(uc)
             await session.flush()
+            await CardCycleService.release_copy(session, card.id)  # nusxa bot hisobiga ketdi
 
             await UserService.credit_coins(
                 session=session,
@@ -486,10 +586,16 @@ class MarketService:
                 reference_id=f"botsell:{user_card_id}",
             )
             await UserService.recompute_card_counts(session, user_id)
+            await AuctionWishlistService.notify_wishlist_watchers(
+                session,
+                card.id,
+                "bot_store",
+                f"🏛 {card.character_name} Bot Do‘konida {store_price:,} 🪙 narxda paydo bo‘ldi!",
+            )
             await session.flush()
             return MarketActionResult(
                 True,
-                f"🤖 Karta botga sotildi! +{total_price:,} 🪙",
+                f"🤖 Karta Bot Do‘koniga sotildi! +{total_price:,} 🪙",
                 card=card,
                 price_paid=total_price,
                 level_before=level,

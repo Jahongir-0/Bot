@@ -9,6 +9,7 @@ from __future__ import annotations
 import logging
 import time
 from dataclasses import dataclass
+import math
 from typing import Any, Dict, Optional, Tuple
 
 from sqlalchemy import select
@@ -42,14 +43,24 @@ LEVEL_TITLES = [
 
 DEFAULT_LEVEL_CONFIG: Dict[str, Any] = {
     "max_level": 10,
-    "coin_cost_factor": 0.5,   # narx = karta qiymati x omil x joriy daraja
+    "coin_cost_factor": 0.3,   # narx = karta qiymati x omil x joriy daraja (osonroq: avval 0.5)
     "power_step": 0.15,        # har bir daraja kuchni +15% oshiradi
+    "power_max": 10000,        # kuch bundan oshmaydi (silliq cheklash); 0 = cheklovsiz
+    "power_event_pct": 35,     # Event / auksion kartalari kuchi oddiy formulaning shuncha foizi (ular qimmat bo'lgani uchun)
+    "power_per_1000": 10,      # KUCH = karta qiymati (coin) ning shuncha/1000 qismi (10 → qiymatning 1%): qimmat karta kuchliroq
     "dup_refund_percent": 50,  # maksimal darajada dublikat tushsa, qiymatning necha foizi coin bo'lib qaytadi
-    "stars_per_level": 20,     # Stars narxi = shu son x joriy daraja
+    "stars_per_level": 15,     # Stars narxi = shu son x joriy daraja
     "stars_max_level": 5,      # Stars bilan faqat shu darajagacha ko'tariladi
     "bot_sell_level_bonus_pct": 10,  # Botga sotishda har bir qo'shimcha daraja uchun +foiz (o'rtacha 10%)
-    "merge_cost_4": 5,         # 4-rank (Legendary) -> 5-rank (Mythic): nechta karta kerak (0 = o'chirilgan)
-    "merge_cost_5": 10,        # 5-rank (Mythic) -> 6-rank (Divine): nechta karta kerak (0 = o'chirilgan)
+    "merge_enabled": True,     # Birlashtirish yoqilgan/o'chiq
+    "merge_count": 3,          # Birlashtirish uchun kerakli kartalar soni (standart 3)
+    "merge_daily_limit": 1,    # Kuniga necha marta birlashtirish mumkin (standart 1, 0 = cheklovsiz)
+    "merge_pairs": {"1": True, "2": True, "3": True, "4": True, "5": True},  # from_order -> from_order+1
+    "merge_cost_1": 3,
+    "merge_cost_2": 3,
+    "merge_cost_3": 3,
+    "merge_cost_4": 3,
+    "merge_cost_5": 3,
     "base_power": {"1": 10, "2": 25, "3": 60, "4": 150, "5": 400, "6": 1000},
 }
 
@@ -82,22 +93,63 @@ class CardLevelService:
         stored = await SettingsService.get_value(session, CFG_KEY, None)
         cfg = dict(DEFAULT_LEVEL_CONFIG)
         cfg["base_power"] = dict(DEFAULT_LEVEL_CONFIG["base_power"])
+        cfg["merge_pairs"] = dict(DEFAULT_LEVEL_CONFIG["merge_pairs"])
         if isinstance(stored, dict):
             for k, v in stored.items():
                 if k == "base_power" and isinstance(v, dict):
                     cfg["base_power"].update({str(a): int(b) for a, b in v.items()})
+                elif k == "merge_pairs" and isinstance(v, dict):
+                    cfg["merge_pairs"].update({str(a): bool(b) for a, b in v.items()})
                 elif k in cfg:
                     cfg[k] = v
         cfg["max_level"] = max(2, min(50, int(cfg["max_level"])))
+        cfg["merge_count"] = max(2, min(20, int(cfg.get("merge_count", 3))))
+        cfg["merge_daily_limit"] = max(0, min(50, int(cfg.get("merge_daily_limit", 1))))
+        cfg["merge_enabled"] = bool(cfg.get("merge_enabled", True))
+        cfg["power_per_1000"] = max(1, min(1000, int(cfg.get("power_per_1000", 10) or 10)))
+        cfg["power_max"] = max(0, min(1_000_000_000, int(cfg.get("power_max", 10000) or 0)))
+        cfg["power_event_pct"] = max(1, min(300, int(cfg.get("power_event_pct", 35) or 35)))
+        cfg["_power_over"] = await CardLevelService.get_power_overrides(session)
+        try:  # kuch hisoblash uchun rank qiymatlari (bazaga yozilmaydi)
+            cfg["_rcfg"] = await SettingsService.get_rarity_config(session)
+        except Exception:  # pragma: no cover
+            cfg["_rcfg"] = {}
         return cfg
+
+    @staticmethod
+    async def get_power_overrides(session: AsyncSession) -> Dict[str, int]:
+        """Admin qo'lda belgilagan kartalar kuchi: {card_id: 1-darajadagi kuch}."""
+        raw = await SettingsService.get_value(session, "card_power_overrides", {})
+        out: Dict[str, int] = {}
+        if isinstance(raw, dict):
+            for key, val in raw.items():
+                try:
+                    if int(val) > 0:
+                        out[str(int(key))] = int(val)
+                except (TypeError, ValueError):
+                    continue
+        return out
+
+    @staticmethod
+    async def set_card_power(session: AsyncSession, card_id: int, value: Optional[int]) -> None:
+        """value=None bo'lsa karta yana umumiy formula bo'yicha hisoblanadi."""
+        data = await CardLevelService.get_power_overrides(session)
+        if value is None:
+            data.pop(str(int(card_id)), None)
+        else:
+            if not (1 <= int(value) <= 1_000_000_000):
+                raise ValueError("Kuch 1 dan 1 000 000 000 gacha bo‘lishi kerak")
+            data[str(int(card_id))] = int(value)
+        await SettingsService.set_value(session, "card_power_overrides", data)
+        _POWER_CACHE["ts"] = 0.0  # reyting keshini yangilaymiz
 
     @staticmethod
     async def set_config_value(session: AsyncSession, key: str, value: Any) -> None:
         cfg = await CardLevelService.get_config(session)
-        if key not in cfg or key == "base_power":
+        if key not in cfg or key == "base_power" or key.startswith("_"):
             raise ValueError("Noma’lum sozlama")
         cfg[key] = value
-        await SettingsService.set_value(session, CFG_KEY, cfg)
+        await SettingsService.set_value(session, CFG_KEY, {k: v for k, v in cfg.items() if not k.startswith("_")})
 
     @staticmethod
     async def get_drop_mults(session: AsyncSession) -> Dict[int, float]:
@@ -140,60 +192,68 @@ class CardLevelService:
 
     @staticmethod
     def level_frame_and_perk(level: int, max_level: int = 10) -> Tuple[str, str]:
-        """Darajaga mos ramka va bonus tavsifi."""
+        """Yuqori darajalardagi progressiv vizual ramka va afzallik matni."""
         lv = max(1, int(level or 1))
-        top = max(2, int(max_level or 10))
-        if lv >= top:
-            return "👑 Afsonaviy oltin ramka", "Maksimal kuch va ustunlik"
-        if lv >= max(7, top - 2):
-            return "💎 Olmos ramka", "Yuqori jang va sotish bonusi"
-        if lv >= 5:
-            return "🥇 Oltin ramka", "Kuchaytirilgan daraja bonusi"
-        if lv >= 3:
-            return "🥈 Kumush ramka", "O‘sayotgan kuch bonusi"
-        return "🥉 Bronza ramka", "Boshlang‘ich daraja"
+        if lv >= max_level:
+            return "👑 Oltin Afsona Ramkasi", "✨ Maksimal kuch, elita bezak va yuqori savdo nufuzi"
+        if lv >= 7:
+            return "💠 Kristal Ramka", "⚡ Kuchli jang bonusi va vitrina nufuzi"
+        if lv >= 4:
+            return "🔥 Olovli Ramka", "💪 Yuqori kuch va auksionda yuqori joziba"
+        if lv >= 2:
+            return "🌿 Yashil Ramka", "📈 Kuch +15% har darajada oshib boradi"
+        return "▫️ Oddiy Ramka", "🌱 Boshlang‘ich daraja — kuchaytirishga tayyor"
 
     @staticmethod
-    async def merge_used_today(session: AsyncSession, user_id: int) -> int:
-        """Bugun (UTC) birlashtirish orqali olingan kartalar soni."""
-        from datetime import datetime, timezone
-        from sqlalchemy import func
+    def power(card_or_rarity, level: int, cfg: Dict[str, Any]) -> int:
+        """KUCH = karta QIYMATI asosida (muvozanatli): qimmat karta kuchliroq, daraja kuchni oshiradi.
 
-        today_start = datetime.now(timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0)
-        return int(
-            (
-                await session.execute(
-                    select(func.count(UserCard.id)).where(
-                        UserCard.user_id == user_id,
-                        UserCard.acquired_via == "merge",
-                        UserCard.created_at >= today_start,
-                    )
-                )
-            ).scalar_one()
-            or 0
+        - Oddiy karta: rank qiymati → kuch (masalan Mythic 40k, Divine 80k bo'lsa, Divine kuchliroq).
+        - Event / admin auksioni kartasi: qo'yilgan (yakuniy) narxi qiymat bo'ladi → kuch ham shunga mos
+          (Mythic event 90k bo'lsa, Divine (80k) dan ham kuchli).
+        - Har bir daraja: +power_step (standart +15%).
+        Eski formulaning 2 baravar o'sib ketishi (Event kartada 17 kvadrillion kuch) butunlay yo'qotildi.
+        """
+        per_1000 = max(1, int(cfg.get("power_per_1000", 10) or 10))
+        rcfg = cfg.get("_rcfg") or {}
+        if isinstance(card_or_rarity, str):
+            value = 0
+            for k, entry in rcfg.items():
+                if str(k).strip().lower() == card_or_rarity.strip().lower() and isinstance(entry, dict):
+                    value = int(entry.get("value", 0) or 0)
+            if value <= 0:
+                value = int(get_rarity_meta(card_or_rarity).default_base_value)
+        else:
+            value = CardLevelService.rank_value_for_card(card_or_rarity, rcfg)
+        base = max(1, int(round(int(value) * per_1000 / 1000.0)))
+        step = float(cfg.get("power_step", 0.15))
+        grow = 1 + step * (max(1, int(level)) - 1)
+        limit = int(cfg.get("power_max", 10000) or 0)
+        if not isinstance(card_or_rarity, str):
+            override = (cfg.get("_power_over") or {}).get(str(getattr(card_or_rarity, "id", "")))
+            if override:  # admin qo'lda bergan kuch: faqat qattiq chegara qo'llanadi
+                raw = int(round(int(override) * grow))
+                return min(raw, limit) if limit else raw
+            if CardLevelService.is_event_like(card_or_rarity):  # Event/auksion kartalari qimmat: kuchi kamaytiriladi
+                base = max(1, int(round(base * int(cfg.get("power_event_pct", 35)) / 100.0)))
+        raw = base * grow
+        if limit:  # silliq cheklash: kuch limitga yaqinlashadi, lekin hech qachon oshmaydi va tartib saqlanadi
+            raw = limit * math.tanh(raw / limit)
+        return max(1, int(round(raw)))
+
+    @staticmethod
+    def is_event_like(card: Card) -> bool:
+        md = card.metadata_json if isinstance(getattr(card, "metadata_json", None), dict) else {}
+        try:
+            sold_at_price = int(md.get("sale_value") or 0) > 0
+        except (TypeError, ValueError):
+            sold_at_price = False
+        return bool(
+            sold_at_price
+            or getattr(card, "is_event_card", False)
+            or getattr(card, "event_category_id", None) is not None
+            or str(getattr(card, "rarity", "") or "").strip().lower() == "event"
         )
-
-    @staticmethod
-    def power(rarity: Any, level: int, cfg: Dict[str, Any]) -> int:
-        card_id = None
-        if not isinstance(rarity, str) and hasattr(rarity, "rarity"):
-            card_id = getattr(rarity, "id", None)
-            rarity_str = str(getattr(rarity, "rarity") or "")
-        else:
-            rarity_str = str(rarity or "")
-        order = get_rarity_meta(rarity_str).order
-        over = cfg.get("_power_over") if isinstance(cfg, dict) else None
-        if card_id is not None and isinstance(over, dict) and str(card_id) in over:
-            base = int(over[str(card_id)])
-        else:
-            base_map = cfg.get("base_power", {}) if isinstance(cfg, dict) else {}
-            if str(order) in base_map:
-                base = int(base_map[str(order)])
-            else:
-                last = int(base_map.get("6", 1000))
-                base = last * (2 ** max(1, order - 6))
-        step = float(cfg.get("power_step", 0.15)) if isinstance(cfg, dict) else 0.15
-        return int(round(base * (1 + step * (max(1, int(level)) - 1))))
 
     @staticmethod
     def upgrade_cost(base_value: int, level: int, cfg: Dict[str, Any]) -> int:
@@ -214,8 +274,22 @@ class CardLevelService:
 
     @staticmethod
     def rank_value_for_card(card: Card, rcfg: Dict[str, Dict[str, int]]) -> int:
-        """Kartaning ranki bo'yicha joriy coin qiymatini qaytaradi."""
+        """Kartaning joriy coin qiymati.
+
+        Tartib: 1) event/auksion boshlanganda berilgan qiymat (`sale_value`), 2) Event kartasi — o'z qiymati,
+        3) oddiy karta — rankning qiymati.
+        """
+        md = card.metadata_json if isinstance(getattr(card, "metadata_json", None), dict) else {}
+        try:
+            sale = int(md.get("sale_value") or 0)
+        except (TypeError, ValueError):
+            sale = 0
+        if sale > 0:
+            return sale
         rarity_low = (card.rarity or "").strip().lower()
+        if rarity_low == "event" or getattr(card, "event_category_id", None) is not None:
+            if int(card.base_value or 0) > 0:
+                return int(card.base_value)
         for k, entry in (rcfg or {}).items():
             if str(k).strip().lower() == rarity_low and isinstance(entry, dict):
                 val = int(entry.get("value", 0) or 0)
@@ -224,6 +298,39 @@ class CardLevelService:
         if int(card.base_value or 0) > 0:
             return int(card.base_value)
         return max(1, int(get_rarity_meta(card.rarity).default_base_value))
+
+    @staticmethod
+    def stars_to_coins(stars: int, packages) -> int:
+        """Stars narxini Stars tarifidagi coin qiymatiga aylantiradi.
+
+        Aniq tarif bo'lsa — o'sha (50 Stars = 100k coin bo'lsa 100k). Aniq tarif yo'q bo'lsa — undan BIR PAST tarif
+        (tarifda 5 va 10 bor, kartani 7 Stars ga olgan bo'lsa — 5 Stars narxi). Eng kichik tarifdan ham kam bo'lsa —
+        eng kichik tarifga mutanosib.
+        """
+        stars = int(stars or 0)
+        pk = sorted(
+            [(int(p["stars"]), int(p["coins"])) for p in (packages or []) if int(p.get("stars", 0)) > 0],
+            key=lambda x: x[0],
+        )
+        if stars <= 0 or not pk:
+            return 0
+        lower = [p for p in pk if p[0] <= stars]
+        if lower:
+            return int(lower[-1][1])
+        return max(1, int(round(pk[0][1] * stars / pk[0][0])))
+
+    @staticmethod
+    def value_for_user_card(uc, card: Card, rcfg, packages) -> int:
+        """Botga sotish uchun shu nusxaning qiymati. Event kartasini Stars bilan olgan bo'lsa — Stars tarifidagi coin qiymati."""
+        if (
+            getattr(uc, "acquired_via", "") == "event"
+            and int(getattr(uc, "acquired_price_coins", 0) or 0) == 0
+            and int(getattr(uc, "acquired_price_stars", 0) or 0) > 0
+        ):
+            val = CardLevelService.stars_to_coins(int(uc.acquired_price_stars), packages)
+            if val > 0:
+                return val
+        return CardLevelService.rank_value_for_card(card, rcfg)
 
     # ---------------------------------------------------------------- amallar
     @staticmethod
@@ -279,12 +386,12 @@ class CardLevelService:
         cfg = await CardLevelService.get_config(session)
         rows = (
             await session.execute(
-                select(UserCard.level, Card.rarity)
+                select(UserCard.level, Card)
                 .join(Card, Card.id == UserCard.card_id)
                 .where(UserCard.user_id == user_id)
             )
         ).all()
-        return sum(CardLevelService.power(r, int(lv or 1), cfg) for lv, r in rows)
+        return sum(CardLevelService.power(c, int(lv or 1), cfg) for lv, c in rows)
 
     @staticmethod
     async def top_power(session: AsyncSession, limit: int = 10):
@@ -298,19 +405,26 @@ class CardLevelService:
             cfg = await CardLevelService.get_config(session)
             rows = (
                 await session.execute(
-                    select(UserCard.user_id, UserCard.level, Card.rarity).join(Card, Card.id == UserCard.card_id)
+                    select(UserCard.user_id, UserCard.level, Card).join(Card, Card.id == UserCard.card_id)
                 )
             ).all()
             totals: Dict[int, int] = {}
             for uid, lv, rarity in rows:
-                totals[uid] = totals.get(uid, 0) + CardLevelService.power(rarity, int(lv or 1), cfg)
+                totals[uid] = totals.get(uid, 0) + CardLevelService.power(rarity, int(lv or 1), cfg)  # rarity = Card obyekti
             ranked = sorted(totals.items(), key=lambda x: -x[1])[:50]
             _POWER_CACHE["ts"], _POWER_CACHE["rows"] = now, ranked
         out = []
-        for uid, val in ranked[:limit]:
+        from services.admin_service import AdminService
+
+        excluded = set(await AdminService.get_excluded_admin_user_ids(session))
+        for uid, val in ranked:
+            if uid in excluded:
+                continue
             u = await session.get(User, uid)
             if u is not None:
                 out.append((u, val))
+            if len(out) >= limit:
+                break
         return out
 
     # ---------------------------------------------------------------- Stars bilan ko'tarish
@@ -348,20 +462,63 @@ class CardLevelService:
         return target_level
 
 
-    # ---------------------------------------------------------------- Birlashtirish
+    # ---------------------------------------------------------------- Birlashtirish (Bot 2.5)
     @staticmethod
     def merge_options(cfg: Dict[str, Any]):
-        """[(manba rank tartibi, kerakli kartalar soni)] — faqat yoqilganlari."""
+        """[(manba rank tartibi, kerakli kartalar soni)] — faqat yoqilgan juftliklar."""
+        if not bool(cfg.get("merge_enabled", True)):
+            return []
+        from utils.constants import get_runtime_ranks
+
+        ranks = sorted(get_runtime_ranks(), key=lambda r: int(r.get("order", 99)))
+        orders = [
+            int(r.get("order", 0))
+            for r in ranks
+            if int(r.get("order", 0)) > 0
+            and str(r.get("name", "")).strip().lower() != "eternal"
+        ]
+        if not orders:
+            orders = [1, 2, 3, 4, 5, 6]
+        max_ord = max(orders)
+        pairs = cfg.get("merge_pairs") if isinstance(cfg.get("merge_pairs"), dict) else {}
         out = []
-        for order in (4, 5):
-            cost = int(cfg.get(f"merge_cost_{order}", 0))
-            if cost > 0:
+        for order in orders:
+            if order >= max_ord:
+                continue
+            raw_cost = int(cfg.get(f"merge_cost_{order}", cfg.get("merge_count", 3)))
+            if pairs.get(str(order), True) and raw_cost > 0:
+                cost = max(2, raw_cost)
                 out.append((order, cost))
         return out
 
     @staticmethod
+    async def merge_used_today(session: AsyncSession, user_id: int) -> int:
+        from datetime import datetime, time as dt_time, timezone
+        from sqlalchemy import func
+        from models.base import utcnow
+        from models.v2_features import CardHistory
+
+        now = utcnow()
+        start_dt = datetime.combine(now.date(), dt_time.min, tzinfo=timezone.utc)
+        cnt = (
+            await session.execute(
+                select(func.count(CardHistory.id)).where(
+                    CardHistory.event_type == "merge",
+                    CardHistory.to_user_id == user_id,
+                    CardHistory.created_at >= start_dt,
+                )
+            )
+        ).scalar_one()
+        return int(cnt or 0)
+
+    @staticmethod
     async def _spare_cards(session: AsyncSession, user_id: int, order: int):
-        """Birlashtirish uchun yaroqli kartalar: band emas, vitrinada/sevimlida emas. Past darajali birinchi."""
+        """Birlashtirish uchun yaroqli kartalar:
+        - is_locked = False (market/auksion/trade/transferda emas)
+        - is_showcased = False (vitrinada emas)
+        - is_favorite = False (sevimlida emas)
+        - level == 1 (lvl ko'tarilgan kartalar ASLO tanlanmaydi!)
+        """
         names = get_rarity_aliases(get_rank_name_by_order(order))
         if not names:
             return []
@@ -376,9 +533,10 @@ class CardLevelService:
                     UserCard.is_locked.is_(False),
                     UserCard.is_showcased.is_(False),
                     UserCard.is_favorite.is_(False),
+                    UserCard.level == 1,
                     func.lower(Card.rarity).in_(names),
                 )
-                .order_by(UserCard.level.asc(), UserCard.id.asc())
+                .order_by(UserCard.id.asc())
             )
         ).scalars().all()
         return list(rows)
@@ -389,20 +547,38 @@ class CardLevelService:
 
     @staticmethod
     async def merge(session: AsyncSession, user_id: int, order: int) -> Tuple[bool, str, Optional[Card]]:
-        """`cost` ta kartani topshirib, keyingi rankdan bitta yangi karta olish."""
+        """`cost` ta tasodifiy mos kartani topshirib, keyingi rankdan bitta yangi karta olish."""
         import random
-
         from sqlalchemy import func
-
+        from models.v2_features import CardHistory
         from services.user_service import UserService
 
         cfg = await CardLevelService.get_config(session)
+        if not bool(cfg.get("merge_enabled", True)):
+            return False, "🔮 Birlashtirish tizimi hozircha vaqtincha o‘chirilgan.", None
+
+        daily_limit = max(0, int(cfg.get("merge_daily_limit", 1)))
+        if daily_limit > 0:
+            used_today = await CardLevelService.merge_used_today(session, user_id)
+            if used_today >= daily_limit:
+                return (
+                    False,
+                    f"⏳ Bugungi birlashtirish limiti tugadi ({used_today}/{daily_limit}). Ertaga qayta urinib ko‘ring.",
+                    None,
+                )
+
         cost = dict(CardLevelService.merge_options(cfg)).get(order)
         if not cost:
-            return False, "Bu birlashtirish hozircha o‘chirilgan.", None
+            return False, "Bu rank juftligida birlashtirish o‘chirilgan.", None
+
         spare = await CardLevelService._spare_cards(session, user_id, order)
         if len(spare) < cost:
-            return False, f"Yetarli karta yo‘q: kerak {cost} ta, bo‘sh kartalar {len(spare)} ta.", None
+            return (
+                False,
+                f"⚠️ Yetarli yaroqli karta yo‘q: kerak <b>{cost} ta</b>, yaroqli <b>{len(spare)} ta</b>.\n"
+                "<i>(Sevimli ❤️, Vitrina 🖼, darajasi 1 dan katta ⬆️ yoki savdoda band kartalar olinmaydi.)</i>",
+                None,
+            )
 
         next_name = get_rank_name_by_order(order + 1)
         next_names = get_rarity_aliases(next_name)
@@ -422,14 +598,39 @@ class CardLevelService:
         if not pool:
             return False, f"Hozircha {next_name} kartalari mavjud emas (hammasi tarqatilgan yoki sizda bor).", None
 
+        chosen_to_burn = random.sample(spare, cost)
         reward = random.choice(list(pool))
-        for uc in spare[:cost]:
+        burned_card_ids = [uc.card_id for uc in chosen_to_burn]
+        for uc in chosen_to_burn:
             await session.delete(uc)
         await session.flush()
+        from services.card_cycle_service import CardCycleService
+
+        for _cid in burned_card_ids:
+            await CardCycleService.release_copy(session, _cid)  # sarflangan nusxalar bot hisobiga ketdi
+
+        rcfg = await SettingsService.get_rarity_config(session)
+        reward_val = CardLevelService.rank_value_for_card(reward, rcfg)
         reward.dropped_count = int(reward.dropped_count or 0) + 1
-        new_uc = UserCard(user_id=user_id, card_id=reward.id, acquired_via="merge", card_state="OWNED")
+        new_uc = UserCard(
+            user_id=user_id,
+            card_id=reward.id,
+            acquired_via="merge",
+            card_state="OWNED",
+            acquired_price_coins=reward_val,
+        )
         session.add(new_uc)
         await session.flush()
         new_uc.serial_number = 10000 + new_uc.id
+        session.add(
+            CardHistory(
+                card_id=reward.id,
+                user_card_id=new_uc.id,
+                event_type="merge",
+                to_user_id=user_id,
+                price=reward_val,
+                details={"from_order": order, "consumed": cost},
+            )
+        )
         await UserService.recompute_card_counts(session, user_id, add_xp=50)
         return True, "ok", reward

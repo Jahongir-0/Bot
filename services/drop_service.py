@@ -1,4 +1,5 @@
 import logging
+import time as time_module
 import random
 from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta, timezone
@@ -6,7 +7,7 @@ from typing import Any, Dict, List, Optional, Tuple
 from zoneinfo import ZoneInfo
 
 from aiogram.exceptions import TelegramBadRequest, TelegramForbiddenError
-from sqlalchemy import and_, delete, exists, select, update
+from sqlalchemy import and_, delete, exists, func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -41,6 +42,7 @@ class ClaimResult:
 
 
 class DropService:
+    _COUNTS_CACHE = None  # (vaqt, anime_hisobi, personaj_hisobi)
     @staticmethod
     def _local_today() -> date:
         tz = ZoneInfo(get_settings().timezone)
@@ -313,12 +315,32 @@ class DropService:
                 .where(
                     ActiveDrop.telegram_chat_id == telegram_chat_id,
                     ActiveDrop.is_claimed.is_(False),
+                    ActiveDrop.expired_at.is_(None),
                 )
                 .order_by(ActiveDrop.id.desc())
                 .limit(limit)
             )
         ).all()
         return [(r[0], r[1]) for r in rows]
+
+    @staticmethod
+    async def get_drop_by_message(
+        session: AsyncSession, telegram_chat_id: int, telegram_message_id: int
+    ) -> Optional[Tuple[ActiveDrop, Card]]:
+        """Guruhdagi drop xabariga mos dropni (olingan yoki olinmagan) topadi."""
+        row = (
+            await session.execute(
+                select(ActiveDrop, Card)
+                .join(Card, Card.id == ActiveDrop.card_id)
+                .where(
+                    ActiveDrop.telegram_chat_id == telegram_chat_id,
+                    ActiveDrop.telegram_message_id == telegram_message_id,
+                )
+                .order_by(ActiveDrop.id.desc())
+                .limit(1)
+            )
+        ).first()
+        return (row[0], row[1]) if row else None
 
     @staticmethod
     async def calculate_drop_reward(session: AsyncSession, card: Card, group: Group) -> int:
@@ -341,7 +363,6 @@ class DropService:
         )
         if upd.rowcount != 1:
             return None
-        card.dropped_count = int(card.dropped_count or 0) + 1
 
         reward = await DropService.calculate_drop_reward(session, card, group)
         drop = ActiveDrop(
@@ -354,7 +375,42 @@ class DropService:
         )
         session.add(drop)
         await session.flush()
+        from services.auction_wishlist_service import AuctionWishlistService
+
+        await AuctionWishlistService.notify_wishlist_watchers(
+            session,
+            card.id,
+            "drop",
+            f"🎴 Istagan kartangiz ({card.character_name}) hozirgina guruhlardan biriga drop bo‘ldi!",
+        )
         return drop
+
+    @staticmethod
+    async def _recent_drop_counts(session: AsyncSession, akey_fn, days: int = 7):
+        """Oxirgi N kunda (barcha guruhlarda) har bir anime va personaj necha marta tushgani."""
+        now_m = time_module.monotonic()
+        cached = DropService._COUNTS_CACHE
+        if cached is not None and now_m - cached[0] < 90.0:
+            return cached[1], cached[2]
+        since = utcnow() - timedelta(days=days)
+        rows = (
+            await session.execute(
+                select(Card.anime_id, Card.anime_name, Card.character_id, Card.character_name, func.count(ActiveDrop.id))
+                .join(ActiveDrop, ActiveDrop.card_id == Card.id)
+                .where(ActiveDrop.created_at >= since)
+                .group_by(Card.anime_id, Card.anime_name, Card.character_id, Card.character_name)
+            )
+        ).all()
+        anime: Dict[str, int] = {}
+        chars: Dict[str, int] = {}
+        for aid, aname, cid, cname, n in rows:
+            n = int(n or 0)
+            ak = akey_fn(aid, aname)
+            anime[ak] = anime.get(ak, 0) + n
+            ck = cid or (cname or "").strip().casefold()
+            chars[ck] = chars.get(ck, 0) + n
+        DropService._COUNTS_CACHE = (now_m, anime, chars)
+        return anime, chars
 
     @staticmethod
     async def pick_card_for_group(
@@ -414,23 +470,38 @@ class DropService:
         from services.card_level_service import CardLevelService
 
         mults = await CardLevelService.get_drop_mults(session)
+        # Rasmiy (shaxsiy) guruh uchun alohida rank ehtimollari (masalan, Mythic/Divine faqat shu yerda tushadi)
+        try:
+            from services.hub_service import HubService
+
+            if await HubService.is_official_group(session, group.telegram_chat_id):
+                mults = await HubService.official_mults(session, mults)
+        except Exception:
+            logger.debug("Rasmiy guruh rank sozlamasi qo'llanmadi", exc_info=True)
         active_event = await CardService.get_active_event(session)
 
-        # Oxirgi tashlangan animeni olamiz — ketma-ket bir xil animedan tashlamaslik uchun
-        last_anime_row = (
+        # Shu guruhda oxirgi tashlangan kartalar: anime va personajlar takrorlanmasligi uchun
+        recent_rows = (
             await session.execute(
-                select(Card.anime_id, Card.anime_name)
+                select(Card.anime_id, Card.anime_name, Card.character_id)
                 .join(ActiveDrop, ActiveDrop.card_id == Card.id)
                 .where(ActiveDrop.group_id == group.id)
                 .order_by(ActiveDrop.id.desc())
-                .limit(1)
+                .limit(12)
             )
-        ).first()
-        last_anime_key = (
-            (last_anime_row[0] or (last_anime_row[1] or "").strip().casefold())
-            if last_anime_row is not None
-            else None
-        )
+        ).all()
+
+        def _akey(anime_id, anime_name) -> str:
+            return anime_id or (anime_name or "").strip().casefold()
+
+        recent_animes: List[str] = []
+        recent_chars: List[str] = []
+        for r_aid, r_aname, r_cid in recent_rows:
+            ak = _akey(r_aid, r_aname)
+            if ak not in recent_animes:
+                recent_animes.append(ak)
+            if r_cid and r_cid not in recent_chars:
+                recent_chars.append(r_cid)
 
         def _card_weight(card: Card) -> float:
             w = float(card.drop_weight) * CardLevelService.rarity_mult(mults, card.rarity)
@@ -449,35 +520,47 @@ class DropService:
             if not cards:
                 continue
 
-            # DB qo'shilgan tartib (id) ta'sir qilmasligi uchun avval aralashtiramiz
             random.shuffle(cards)
 
-            # Boshqa animelardan karta bo'lsa, ketma-ket bir xil animedan tashlamaymiz
+            # 1) ANIME: oxirgi tashlangan animelar (avval 3 tasi, bo'lmasa 1 tasi) chetda qoladi
             pool = cards
-            if last_anime_key:
-                other_anime_cards = [
-                    c for c in cards
-                    if (c.anime_id or (c.anime_name or "").strip().casefold()) != last_anime_key
-                ]
-                if other_anime_cards:
-                    pool = other_anime_cards
+            for keep_n in (3, 1):
+                blocked = set(recent_animes[:keep_n])
+                filtered = [c for c in cards if _akey(c.anime_id, c.anime_name) not in blocked]
+                if filtered:
+                    pool = filtered
+                    break
 
-            # Har bir anime bo'yicha tengroq aralashtirish (ko'p kartali anime birinchi tugab ketmasin)
             by_anime: Dict[str, List[Card]] = {}
             for card in pool:
-                akey = card.anime_id or (card.anime_name or "").strip().casefold()
-                by_anime.setdefault(akey, []).append(card)
+                by_anime.setdefault(_akey(card.anime_id, card.anime_name), []).append(card)
+            # Har bir anime/personaj TENG ulush oladi: oxirgi 7 kunda kam tushganlarga ehtimol oshadi,
+            # ko'p tushganlariga kamayadi (qo'shilgan rasm soni yoki qo'shilgan vaqtiga qaramaydi).
+            anime_counts, char_counts = await DropService._recent_drop_counts(session, _akey)
+            a_keys = list(by_anime.keys())
+            a_w = [1.0 / (1.0 + anime_counts.get(k, 0)) ** 1.5 for k in a_keys]
+            anime_cards = by_anime[random.choices(a_keys, weights=a_w, k=1)[0]]
 
-            anime_groups = list(by_anime.values())
-            random.shuffle(anime_groups)
-            anime_weights = [
-                max(0.01, sum(_card_weight(c) for c in grp_cards) / len(grp_cards))
-                for grp_cards in anime_groups
-            ]
-            chosen_group = random.choices(anime_groups, weights=anime_weights, k=1)[0]
-            random.shuffle(chosen_group)
-            card_weights = [_card_weight(c) for c in chosen_group]
-            return random.choices(chosen_group, weights=card_weights, k=1)[0], False
+            # 2) PERSONAJ: shu animening oxirgi tashlangan personajlari chetda qoladi
+            by_char: Dict[str, List[Card]] = {}
+            for card in anime_cards:
+                by_char.setdefault(card.character_id or card.character_name.strip().casefold(), []).append(card)
+            char_keys = list(by_char.keys())
+            fresh = [k for k in char_keys if k not in recent_chars]
+            cand_keys = fresh or char_keys
+            c_w = [1.0 / (1.0 + char_counts.get(k, 0)) ** 1.5 for k in cand_keys]
+            chosen_char = random.choices(cand_keys, weights=c_w, k=1)[0]
+            # keshdagi hisobni darhol yangilaymiz: bir vaqtda ko'p guruhga tashlanganda ham teng taqsimlanadi
+            for _ak, _lst in by_anime.items():
+                if _lst is anime_cards:
+                    anime_counts[_ak] = anime_counts.get(_ak, 0) + 1
+                    break
+            char_counts[chosen_char] = char_counts.get(chosen_char, 0) + 1
+
+            # 3) KARTA: shu personajning kartalaridan rank og'irligi bo'yicha (nusxasi tugamaganlari)
+            char_cards = by_char[chosen_char]
+            card_weights = [_card_weight(c) for c in char_cards]
+            return random.choices(char_cards, weights=card_weights, k=1)[0], False
         return None, False
 
     @staticmethod
@@ -496,6 +579,8 @@ class DropService:
                 return ClaimResult(success=False, reason="not_found")
             if drop.is_claimed:
                 return ClaimResult(success=False, reason="already_claimed")
+            if drop.expired_at is not None:
+                return ClaimResult(success=False, reason="not_found")
 
             card = await session.get(Card, drop.card_id)
             winner = await session.get(User, claimer_user_id)
@@ -507,7 +592,7 @@ class DropService:
             now = utcnow()
             upd = await session.execute(
                 update(ActiveDrop)
-                .where(ActiveDrop.id == drop_id, ActiveDrop.is_claimed.is_(False))
+                .where(ActiveDrop.id == drop_id, ActiveDrop.is_claimed.is_(False), ActiveDrop.expired_at.is_(None))
                 .values(
                     is_claimed=True,
                     claimed_by_user_id=claimer_user_id,
@@ -534,6 +619,7 @@ class DropService:
                         acquired_via="drop",
                         acquired_group_id=drop.group_id,
                         card_state="OWNED",
+                        acquired_price_coins=0,
                     )
                     session.add(uc)
                     await session.flush()
@@ -565,7 +651,7 @@ class DropService:
             await AuctionWishlistService.record_history(
                 session, card.id, "claimed", uc.id, to_user_id=winner.id, group_id=drop.group_id
             )
-            await GameplayService.add_season_points(session, winner.id, points=10, xp=20, card_claimed=True)
+            await GameplayService.add_season_points(session, winner.id, points=10, xp=20, card_claimed=True, source="drop")
             await GameplayService.sync_user_achievements(session, winner)
             await SecurityBackupService.check_claim_speed(session, winner, drop.created_at, drop.group_id)
             await session.flush()
