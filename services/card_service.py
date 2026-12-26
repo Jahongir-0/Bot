@@ -30,25 +30,7 @@ def _slugify(value: str, prefix: str) -> str:
     return f"{prefix}_{digest}"
 
 
-# Bir personajning HAMMA kartalarida bir xil bo'ladigan (umumiy) profil maydonlari.
-# Rasm, rank, narx, drop kabi har bir kartaga xos maydonlar bu yerga kirmaydi.
-SHARED_PROFILE_KEYS = ("description", "birthday", "age", "height", "weight", "personality", "history", "abilities", "element")
-
-
 class CardService:
-    @staticmethod
-    def restore_dropped_copy(card: Card, user_card: UserCard) -> None:
-        if user_card.acquired_via != "drop":
-            return
-        card.dropped_count = max(0, int(card.dropped_count or 0) - 1)
-        if (
-            not card.is_deleted
-            and not card.is_event_card
-            and card.dropped_count < card.drop_limit
-        ):
-            card.is_available = True
-            card.card_state = "AVAILABLE"
-
     @staticmethod
     async def generate_next_card_code(session: AsyncSession) -> str:
         max_id = (await session.execute(select(func.max(Card.id)))).scalar_one_or_none() or 0
@@ -125,122 +107,7 @@ class CardService:
         )
         session.add(card)
         await session.flush()
-        await CardService.sync_character_profile(session, card, aliases or [], metadata_json or {})
         return card
-
-    @staticmethod
-    async def sync_character_profile(
-        session: AsyncSession, card: Card, incoming_aliases: List[str], incoming_meta: dict
-    ) -> None:
-        """Bir personaj (bir asar + bir ism) uchun umumiy ma'lumotni yagona qiladi.
-
-        • Yangi karta qo'shilganda uning umumiy ma'lumoti (tavsif, tug'ilgan kun, aliaslar va h.k.) bo'lsa —
-          shu personajning BARCHA kartalarida eskisini yangisiga almashtiradi.
-        • Yangi kartada ma'lumot bo'lmasa — oldingi ma'lumot saqlanib qoladi va yangi kartaga ham beriladi.
-        • Rasm, rank, narx va drop sozlamalari har kartada alohida qoladi.
-        """
-        siblings = (
-            await session.execute(
-                select(Card)
-                .where(
-                    Card.anime_id == card.anime_id,
-                    Card.character_id == card.character_id,
-                    Card.id != card.id,
-                    Card.is_deleted.is_(False),
-                )
-                .order_by(Card.id.desc())
-            )
-        ).scalars().all()
-        base_meta: dict = {}
-        base_aliases: list = []
-        for sib in siblings:  # eng yangisidan boshlab
-            sm = sib.metadata_json if isinstance(sib.metadata_json, dict) else {}
-            for k in SHARED_PROFILE_KEYS:
-                if k not in base_meta and sm.get(k) not in (None, ""):
-                    base_meta[k] = sm[k]
-            if not base_aliases and sib.aliases:
-                base_aliases = list(sib.aliases)
-        new_shared = {k: v for k, v in (incoming_meta or {}).items() if k in SHARED_PROFILE_KEYS and v not in (None, "")}
-        merged_meta = {**base_meta, **new_shared}
-        merged_aliases = [a for a in (incoming_aliases or []) if str(a).strip()] or base_aliases
-        per_card = {k: v for k, v in (incoming_meta or {}).items() if k not in SHARED_PROFILE_KEYS}
-        card.metadata_json = {**per_card, **merged_meta}
-        card.aliases = merged_aliases
-        for sib in siblings:
-            sm = sib.metadata_json if isinstance(sib.metadata_json, dict) else {}
-            own = {k: v for k, v in sm.items() if k not in SHARED_PROFILE_KEYS}
-            new_sm = {**own, **merged_meta}
-            if new_sm != sm:
-                sib.metadata_json = new_sm
-            if list(sib.aliases or []) != list(merged_aliases):
-                sib.aliases = list(merged_aliases)
-        await session.flush()
-
-    @staticmethod
-    async def find_character_profile(session: AsyncSession, anime_name: str, character_name: str) -> Optional[dict]:
-        """Shu asardagi personajni ism YOKI alias bo'yicha topadi (katta-kichik harf farq qilmaydi).
-
-        Qaytaradi: {character_name, anime_name, has_description, description, has_aliases, aliases} yoki None.
-        Admin karta qo'shayotganda ma'lumot/alias bor-yo'qligini shu bilan darhol bilib oladi.
-        """
-        anime_l = normalize_name(anime_name).lower()
-        name_l = normalize_name(character_name).lower()
-        if not anime_l or not name_l:
-            return None
-        rows = (
-            await session.execute(
-                select(Card.character_name, Card.anime_name, Card.aliases, Card.metadata_json)
-                .where(func.lower(func.trim(Card.anime_name)) == anime_l, Card.is_deleted.is_(False))
-                .order_by(Card.id.desc())
-            )
-        ).all()
-        found = None
-        desc, aliases = "", []
-        for cname, aname, als, meta in rows:
-            als = [str(a).strip() for a in (als or []) if str(a).strip()]
-            match = normalize_name(cname).lower() == name_l or name_l in {a.lower() for a in als}
-            if not match:
-                continue
-            if found is None:
-                found = (cname, aname)
-            if not desc and isinstance(meta, dict) and str(meta.get("description") or "").strip():
-                desc = str(meta["description"]).strip()
-            if not aliases and als:
-                aliases = als
-            if found and desc and aliases:
-                break
-        if found is None:
-            return None
-        return {
-            "character_name": found[0], "anime_name": found[1],
-            "has_description": bool(desc), "description": desc,
-            "has_aliases": bool(aliases), "aliases": aliases,
-        }
-
-    @staticmethod
-    async def apply_shared_profile(
-        session: AsyncSession, card: Card, *, description: Optional[str] = None, aliases: Optional[List[str]] = None
-    ) -> int:
-        """Personaj ma'lumoti yoki aliasi tahrirlansa — shu personajning HAMMA kartalarida o'zgaradi.
-        O'zgargan kartalar sonini qaytaradi."""
-        sibs = (
-            await session.execute(
-                select(Card).where(
-                    Card.anime_id == card.anime_id, Card.character_id == card.character_id, Card.is_deleted.is_(False)
-                )
-            )
-        ).scalars().all()
-        if card not in sibs:
-            sibs = list(sibs) + [card]
-        for c in sibs:
-            if description is not None:
-                meta = dict(c.metadata_json or {})
-                meta["description"] = description
-                c.metadata_json = meta
-            if aliases is not None:
-                c.aliases = list(aliases)
-        await session.flush()
-        return len(sibs)
 
     @staticmethod
     async def restore_card(session: AsyncSession, card_id: int) -> Optional[Card]:

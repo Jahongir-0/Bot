@@ -204,48 +204,39 @@ async def cb_rank(callback: CallbackQuery, callback_data: AdmV2Cb, state: FSMCon
 
 
 # ---------------------------------------------------------------- core: bitta kartani qo'shish
-async def quick_create(rank: str, media: str, media_type: str, file_id: str, character: str, admin_tg_id: int,
-                       uid: Optional[str] = None) -> tuple:
-    """Bitta kartani yaratadi (bot va web bir xil yo'ldan foydalanadi).
-
-    Qaytaradi: ("ok", card_id, card_code) | ("dup", None, None) | (xato_matni, None, None).
-    Takroriy = BIR XIL RASM; bir personajning turli rasmli kartalari qo'shiladi.
-    """
+async def _add_one(data: dict, file_id: str, character: str, admin_tg_id: int, uid: Optional[str] = None) -> str:
+    """'ok' | 'dup' | xato matni"""
+    rarity = data["q_rank"]
+    media = data["q_media"]
     try:
         async with get_session() as session:
+            # Takroriy = BIR XIL RASM. Bir personajning turli rasmli kartalari qo'shiladi.
             if uid:
                 for meta in (await session.execute(select(Card.metadata_json).where(Card.is_deleted.is_(False)))).scalars().all():
                     if isinstance(meta, dict) and meta.get("src_uid") == uid:
-                        return "dup", None, None
+                        return "dup"
             rcfg = await SettingsService.get_rarity_config(session)
             card = await CardService.create_card(
                 session,
                 character_name=character,
                 anime_name=media,
                 image=file_id,
-                rarity=rank,
-                base_value=rcfg.get(rank, {}).get("value", 1000),
-                drop_limit=rcfg.get(rank, {}).get("drops", 1),
-                media_type=media_type,
+                rarity=rarity,
+                base_value=rcfg.get(rarity, {}).get("value", 1000),
+                drop_limit=rcfg.get(rarity, {}).get("drops", 1),
+                media_type=data["q_type"],
                 metadata_json={"src_uid": uid} if uid else None,
             )
             card.image_file_id = file_id
             await CommunityService.log_audit(
                 session, admin_tg_id, "card_quick_add", "card", str(card.id),
-                details={"name": character, "media": media, "rank": rank},
+                details={"name": character, "media": media, "rank": rarity},
             )
             await session.commit()
-            return "ok", card.id, card.card_code
+        return "ok"
     except Exception as exc:
         logger.exception("Tezkor qo'shishda xato")
-        return f"xato: {str(exc)[:80]}", None, None
-
-
-async def _add_one(data: dict, file_id: str, character: str, admin_tg_id: int, uid: Optional[str] = None) -> str:
-    """'ok' | 'dup' | xato matni"""
-    status, _card_id, _code = await quick_create(
-        data["q_rank"], data["q_media"], data["q_type"], file_id, character, admin_tg_id, uid)
-    return status
+        return f"xato: {str(exc)[:80]}"
 
 
 async def _process_queue(message: Message, state: FSMContext, admin_tg_id: int) -> None:

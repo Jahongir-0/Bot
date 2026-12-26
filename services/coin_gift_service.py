@@ -55,6 +55,13 @@ class CoinGiftService:
         else:
             raise ValueError("Noma’lum sozlama.")
         await SettingsService.set_value(session, CONFIG_KEY, cfg)
+        if field == "fee_percent":
+            comm_cfg = await SettingsService.get_commission_config(session)
+            entry = dict(comm_cfg.get("coin_gift") or {})
+            entry["enabled"] = cfg["fee_percent"] > 0
+            entry["percent"] = cfg["fee_percent"]
+            comm_cfg["coin_gift"] = entry
+            await SettingsService.set_value(session, "commission_config", comm_cfg)
         return cfg
 
     @staticmethod
@@ -102,11 +109,11 @@ class CoinGiftService:
                 if amount > left:
                     return False, f"Kunlik limit: {cfg['daily_limit']:,} 🪙. Bugun yana {max(0, left):,} 🪙 yubora olasiz.", 0, 0
             comm_cfg = await SettingsService.get_commission_config(session)
-            fee, _pct = SettingsService.compute_commission(amount, comm_cfg, "coin_gift")
-            if fee == 0 and cfg["fee_percent"] > 0:
-                cg_entry = comm_cfg.get("coin_gift") or {}
-                if cg_entry.get("enabled", True):
-                    fee = amount * cfg["fee_percent"] // 100
+            cg_entry = comm_cfg.get("coin_gift")
+            if isinstance(cg_entry, dict) and "enabled" in cg_entry:
+                fee, _pct = SettingsService.compute_commission(amount, comm_cfg, "coin_gift")
+            else:
+                fee = amount * cfg["fee_percent"] // 100
             received = amount - fee
             if received <= 0:
                 return False, "Miqdor juda kichik.", 0, 0
