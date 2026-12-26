@@ -10,7 +10,6 @@ class Rarity(str, Enum):
     LEGENDARY = "Legend"
     MYTHIC = "Mythic"
     DIVINE = "Divine"
-    ETERNAL = "Eternal"
 
 
 MEDIA_TYPES: List[str] = [
@@ -35,8 +34,6 @@ CARD_STATES: List[str] = [
     "AUCTION",
     "LOCKED",
     "DELETED",
-    "PRIZE",
-    "ADMIN_USED",
 ]
 
 ADMIN_PERMISSION_SECTIONS: List[Tuple[str, str]] = [
@@ -54,7 +51,6 @@ ADMIN_PERMISSION_SECTIONS: List[Tuple[str, str]] = [
     ("settings", "⚙️ Sozlamalar"),
     ("message", "📨 Xabar yuborish"),
     ("report", "📈 Faollik hisoboti"),
-    ("history", "📜 Tarix va hisobot"),
     ("auction", "🔨 Auksionlar"),
     ("season", "🏆 Mavsum"),
     ("reklama", "📣 Reklama"),
@@ -86,7 +82,7 @@ RARITY_REGISTRY: Dict[str, RarityMeta] = {
         default_drop_weight=48,
         rank_weight=1,
         order=1,
-        default_drop_limit=6,
+        default_drop_limit=3,
     ),
     Rarity.RARE.value: RarityMeta(
         name="Elita",
@@ -96,7 +92,7 @@ RARITY_REGISTRY: Dict[str, RarityMeta] = {
         default_drop_weight=25,
         rank_weight=3,
         order=2,
-        default_drop_limit=5,
+        default_drop_limit=2,
     ),
     Rarity.EPIC.value: RarityMeta(
         name="Epic",
@@ -106,7 +102,7 @@ RARITY_REGISTRY: Dict[str, RarityMeta] = {
         default_drop_weight=14,
         rank_weight=7,
         order=3,
-        default_drop_limit=4,
+        default_drop_limit=2,
     ),
     Rarity.LEGENDARY.value: RarityMeta(
         name="Legend",
@@ -116,7 +112,7 @@ RARITY_REGISTRY: Dict[str, RarityMeta] = {
         default_drop_weight=8,
         rank_weight=15,
         order=4,
-        default_drop_limit=3,
+        default_drop_limit=1,
     ),
     Rarity.MYTHIC.value: RarityMeta(
         name="Mythic",
@@ -126,7 +122,7 @@ RARITY_REGISTRY: Dict[str, RarityMeta] = {
         default_drop_weight=4,
         rank_weight=40,
         order=5,
-        default_drop_limit=2,
+        default_drop_limit=1,
     ),
     Rarity.DIVINE.value: RarityMeta(
         name="Divine",
@@ -138,24 +134,7 @@ RARITY_REGISTRY: Dict[str, RarityMeta] = {
         order=6,
         default_drop_limit=1,
     ),
-    # Eternal: eng oliy rank. Hech qayerda (drop, event, auksion, paket, do'kon, qidiruv) chiqmaydi,
-    # faqat admin tomonidan maxsus sovrinlar uchun beriladi.
-    Rarity.ETERNAL.value: RarityMeta(
-        name="Eternal",
-        emoji="🌌",
-        default_reward=0,
-        default_base_value=1_000_000,
-        default_drop_weight=0,
-        rank_weight=500,
-        order=7,
-        default_drop_limit=1,
-    ),
 }
-
-
-def is_eternal(rarity: object) -> bool:
-    """Karta rank'i Eternal (yashirin sovrin darajasi) ekanini tekshiradi."""
-    return str(rarity or "").strip().lower() == Rarity.ETERNAL.value.lower()
 
 
 _RUNTIME_RANKS: List[Dict[str, object]] = []
@@ -170,7 +149,6 @@ LEGACY_RANK_ORDER_ALIASES: Dict[str, int] = {
     "legend": 4,
     "mythic": 5,
     "divine": 6,
-    "eternal": 7,
 }
 
 
@@ -223,17 +201,8 @@ def get_rank_name_by_order(order: int, default: str = "") -> str:
     return str(ranks[0]["name"]) if ranks else Rarity.COMMON.value
 
 
-EVENT_RARITY = "Event"
-EVENT_META = RarityMeta(
-    name="Event", emoji="🎯", default_reward=0, default_base_value=1000,
-    default_drop_weight=0, rank_weight=7, order=4, default_drop_limit=0,
-)
-
-
 def get_rarity_meta(rarity: str) -> RarityMeta:
     key = (rarity or "").strip().lower()
-    if key == "event":  # Event kartasi: oddiy rank emas, o'z nomi bilan ko'rinadi (Basic bo'lib qolmaydi)
-        return EVENT_META
     ranks = get_runtime_ranks()
     for idx, item in enumerate(ranks, start=1):
         if str(item.get("name", "")).strip().lower() == key:
@@ -466,7 +435,6 @@ DEFAULT_SETTINGS: Dict[str, object] = {
         "base_coins": 150,
         "streak_step": 50,
         "max_streak_bonus": 1000,
-        "max_total_coins": 1000,
     },
     "daily_random_card": DEFAULT_DAILY_RANDOM_CARD,
     "ranking_mode": RankingMode.WEIGHTED.value,
@@ -553,7 +521,5 @@ def get_quest_definitions() -> List[Dict[str, object]]:
 PAGE_SIZE = 20
 MAX_CARD_PRICE = 10_000_000
 MIN_CARD_PRICE = 10
-
-
-# Bot versiyasi (admin panelda ko'rinadi)
 BOT_VERSION = "4.0"
+EVENT_RARITY = "Event"

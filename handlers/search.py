@@ -56,17 +56,19 @@ class SearchStates(StatesGroup):
     waiting_query = State()
 
 
-SEARCH_GUIDE = (
-    "📖 <b>QANDAY QIDIRILADI?</b>\n"
-    "• <b>Personaj ismi</b> — <code>Gojo</code>, <code>Naruto</code>\n"
-    "• <b>Anime / asar nomi</b> — <code>Jujutsu Kaisen</code>\n"
-    "• <b>Rank</b> — tugmadan tanlang (masalan Epic, Legendary)\n"
-    "• <b>Karta kodi / ID</b> — <code>CRD-0001</code> yoki <code>12</code>\n"
-    "• <b>Tez qidirish</b> — <code>/search Gojo</code>\n"
-    "• <b>Inline qidirish</b> — istalgan chatda <code>@bot_username Gojo</code> deb yozing\n"
-    "  (nom, anime, rank yoki kod bo‘yicha; bo‘sh qoldirsangiz tasodifiy kartalar chiqadi)\n\n"
-    "ℹ️ Natijada kartaning <b>barcha egalari</b> va <b>eng yuqori daraja</b> ko‘rsatiladi."
-)
+def _search_guide(bot_user: str = "") -> str:
+    tag = f"@{bot_user}" if bot_user else "@bot"
+    return (
+        "📖 <b>QANDAY QIDIRILADI?</b>\n"
+        "• <b>Personaj ismi</b> — <code>Gojo</code>, <code>Naruto</code>\n"
+        "• <b>Anime / asar nomi</b> — <code>Jujutsu Kaisen</code>\n"
+        "• <b>Rank</b> — tugmadan tanlang (masalan Epic, Legendary)\n"
+        "• <b>Karta kodi / ID</b> — <code>CRD-0001</code> yoki <code>12</code>\n"
+        "• <b>Tez qidirish</b> — <code>/search Gojo</code>\n"
+        f"• <b>Inline qidirish</b> — istalgan chatda <code>{tag} Gojo</code> deb yozing\n"
+        "  (nom, anime, rank yoki kod bo‘yicha; bo‘sh qoldirsangiz tasodifiy kartalar chiqadi)\n\n"
+        "ℹ️ Natijada kartaning <b>barcha egalari</b> va <b>eng yuqori daraja</b> ko‘rsatiladi."
+    )
 
 
 def _owners_brief(owners: list) -> str:
@@ -211,10 +213,11 @@ async def cmd_search(message: Message, state: FSMContext) -> None:
         await state.update_data(last_search_query=q, last_search_mode="any")
         await _render_results(message, message.from_user.id, "any", q, 1)
         return
+    bot_user = await _bot_username(message.bot)
     await message.answer(
         f"{header('🔍 <b>KARTA QIDIRUVI</b>')}\n"
         "Hamma foydalanuvchilar kartalari va umumiy katalog bo‘yicha qidiring.\n\n"
-        + SEARCH_GUIDE,
+        + _search_guide(bot_user),
         reply_markup=search_menu_kb(message.from_user.id),
     )
 
@@ -223,9 +226,10 @@ async def cmd_search(message: Message, state: FSMContext) -> None:
 @router.callback_query(SearchCb.filter(F.action == "menu"))
 async def cb_search_menu(callback: CallbackQuery, state: FSMContext) -> None:
     await state.clear()
+    bot_user = await _bot_username(callback.bot)
     await edit_or_answer(
         callback,
-        f"{header('🔍 <b>KARTA QIDIRUVI</b>')}\n{SEARCH_GUIDE}",
+        f"{header('🔍 <b>KARTA QIDIRUVI</b>')}\n{_search_guide(bot_user)}",
         reply_markup=search_menu_kb(callback.from_user.id),
     )
 
@@ -587,10 +591,25 @@ async def _bot_username(bot) -> str:
 
 def _inline_card_result(card, caption: str, title: str, desc: str, kb, result_id: str):
     """Rasmli inline natija (file_id yoki URL), rasm bo'lmasa matnli natija."""
+    import os
+    from config.settings import get_settings
     from utils.tg_helpers import card_image_ref
 
     caption = (caption or "")[:1020]
     ref = (card_image_ref(card) or "").strip()
+    if ref.startswith("local:"):
+        base = os.getenv("WEBAPP_URL", "").strip().rstrip("/")
+        if not base:
+            rd = os.getenv("RAILWAY_PUBLIC_DOMAIN", "").strip()
+            if rd:
+                base = f"https://{rd}"
+        if base.startswith("https://"):
+            from webapp.auth import sign
+
+            tok = get_settings().bot_token
+            ref = f"{base}/img/{card.id}?s={sign(card.id, tok)}"
+        else:
+            ref = ""
     if ref.startswith("http://") or ref.startswith("https://"):
         return InlineQueryResultPhoto(
             id=result_id, photo_url=ref, thumbnail_url=ref, title=title, description=desc, caption=caption, reply_markup=kb
@@ -631,7 +650,7 @@ async def _admin_inline(inline_query: InlineQuery, rest: str) -> bool:
                         title="🛠 Admin qidiruv",
                         description="admin <karta> · admin user <foydalanuvchi>",
                         input_message_content=InputTextMessageContent(
-                            message_text="🛠 Admin inline: <code>@bot admin Gojo</code> (karta) yoki <code>@bot admin user @username</code>",
+                            message_text=f"🛠 Admin inline: <code>@{bot_user} admin Gojo</code> (karta) yoki <code>@{bot_user} admin user @username</code>",
                         ),
                     )
                 )
@@ -748,6 +767,7 @@ async def inline_card_search(inline_query: InlineQuery) -> None:
 
     results = []
     if offset == 0:
+        tag = f"@{bot_user}" if bot_user else "@bot"
         results.append(
             InlineQueryResultArticle(
                 id="help_search",
@@ -756,10 +776,10 @@ async def inline_card_search(inline_query: InlineQuery) -> None:
                 input_message_content=InputTextMessageContent(
                     message_text=(
                         "🔍 Qanday qidiriladi?\n"
-                        "• @bot_username Gojo — personaj ismi (barcha rasmlari chiqadi)\n"
-                        "• @bot_username Jujutsu Kaisen — anime nomi\n"
-                        "• @bot_username Epic — rank\n"
-                        "• @bot_username CRD-0001 — karta kodi\n"
+                        f"• {tag} Gojo — personaj ismi (barcha rasmlari chiqadi)\n"
+                        f"• {tag} Jujutsu Kaisen — anime nomi\n"
+                        f"• {tag} Epic — rank\n"
+                        f"• {tag} CRD-0001 — karta kodi\n"
                         "Bo‘sh qoldirsangiz — tasodifiy kartalar chiqadi."
                     )
                 ),
