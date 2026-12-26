@@ -57,6 +57,18 @@ def test_upload_deduplicates_identical_bytes(tmp_path, monkeypatch):
     assert len(list(tmp_path.iterdir())) == 1
 
 
+def test_cleanup_local_upload_only_removes_safe_file(tmp_path, monkeypatch):
+    from webapp import admin_api
+
+    monkeypatch.setattr(admin_api, "UPLOAD_DIR", tmp_path)
+    orphan = tmp_path / "orphan.webp"
+    orphan.write_bytes(b"orphan")
+    assert admin_api._cleanup_local_upload_file("local:orphan.webp") is True
+    assert not orphan.exists()
+    assert admin_api._cleanup_local_upload_file("https://example.com/remote.webp") is False
+    assert admin_api._cleanup_local_upload_file("local:../outside.webp") is False
+
+
 @pytest.mark.asyncio
 async def test_stale_transfer_lock_reconcile_and_manual_unlock(db_session):
     sender = await UserService.upsert_user(db_session, 70001, "sender70", "Sender")

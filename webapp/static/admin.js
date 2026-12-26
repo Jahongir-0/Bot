@@ -941,6 +941,13 @@
     }
   }
 
+  async function cleanupStudioUpload(ref) {
+    if (!String(ref || "").startsWith("local:")) return;
+    try {
+      await admApi("/api/admin/upload/cleanup", "POST", { ref });
+    } catch (_) {}
+  }
+
   async function saveAllStudio() {
     const todo = A.studio.items.filter(it => it.status !== "saved" && it.ref && it.character_name.trim());
     if (!todo.length) {
@@ -1027,6 +1034,8 @@
           notify(ok ? "AI JSON promt nusxalandi 📋" : "Nusxalab bo‘lmadi");
         } }, "📋 AI promt"),
         h("button", { class: "adm-btn ghost sm", onclick: () => {
+          const removed = st.items.filter(it => it.status === "saved");
+          removed.forEach(it => cleanupStudioUpload(it.ref));
           st.items = st.items.filter(it => it.status !== "saved");
           rerenderStudioOnly();
         } }, "Tozalash (saqlangan)")
@@ -1239,6 +1248,16 @@
           const parts = e.target.value.split("|").map(x => x.trim());
           it.i18n.ru.character_name = parts[0] || "";
           it.i18n.ru.anime_name = parts[1] || "";
+        } }),
+        h("textarea", { class: "adm-textarea", placeholder: "EN tavsif", value: it.i18n?.en?.description || "", oninput: e => {
+          it.i18n = it.i18n || {};
+          it.i18n.en = it.i18n.en || {};
+          it.i18n.en.description = e.target.value;
+        } }),
+        h("textarea", { class: "adm-textarea", placeholder: "RU tavsif", value: it.i18n?.ru?.description || "", oninput: e => {
+          it.i18n = it.i18n || {};
+          it.i18n.ru = it.i18n.ru || {};
+          it.i18n.ru.description = e.target.value;
         } })
       ) : null;
 
@@ -1287,7 +1306,11 @@
         h("b", {}, `${readyCnt}`), ` tayyor · ${st.items.length} jami`
       ),
       h("div", { style: "display:flex;gap:8px" },
-        h("button", { class: "adm-btn ghost sm", type: "button", onclick: () => { st.items = []; rerenderStudioOnly(); } }, "Barchasini o‘chir"),
+        h("button", { class: "adm-btn ghost sm", type: "button", onclick: () => {
+          st.items.forEach(it => cleanupStudioUpload(it.ref));
+          st.items = [];
+          rerenderStudioOnly();
+        } }, "Barchasini o‘chir"),
         h("button", { class: "adm-btn gold", type: "button", disabled: st.saving || !readyCnt, onclick: saveAllStudio },
           st.saving ? "Saqlanmoqda..." : `⚡ Hammasini saqlash (${readyCnt})`
         )
@@ -1510,6 +1533,22 @@
       };
       const preview = imgEl(c.img, "adm-ed-img", cName);
       const replaceFile = h("input", { type: "file", accept: "image/*", hidden: true });
+      const nameInput = h("input", { class: "adm-input", value: form.name, oninput: e => { form.name = e.target.value; } });
+      const animeInput = h("input", { class: "adm-input", value: form.anime, oninput: e => {
+        if (e.target.value !== form.anime) {
+          form.anime = e.target.value;
+          form.name = "";
+          nameInput.value = "";
+        }
+      } });
+      const mediaSelect = h("select", { class: "adm-select", onchange: e => {
+        form.media_type = e.target.value;
+        form.anime = "";
+        form.name = "";
+        animeInput.value = "";
+        nameInput.value = "";
+        form.i18n = {};
+      } }, ...MEDIA_TYPES.map(m => h("option", { value: m, selected: form.media_type === m }, m)));
       replaceFile.onchange = async () => {
         const f = replaceFile.files?.[0];
         if (!f) return;
@@ -1529,11 +1568,9 @@
           h("button", { class: "adm-btn ghost sm", style: "width:100%;margin-top:8px", onclick: () => replaceFile.click() }, "🖼 Rasmni almashtir")
         ),
         h("div", { class: "adm-form-grid", style: "align-content:start" },
-          field("Personaj nomi", h("input", { class: "adm-input", value: form.name, oninput: e => { form.name = e.target.value; } })),
-          field("Anime", h("input", { class: "adm-input", value: form.anime, oninput: e => { form.anime = e.target.value; } })),
-          field("Media turi", h("select", { class: "adm-select", onchange: e => { form.media_type = e.target.value; } },
-            ...MEDIA_TYPES.map(m => h("option", { value: m, selected: form.media_type === m }, m))
-          )),
+          field("Personaj nomi", nameInput),
+          field("Anime", animeInput),
+          field("Media turi", mediaSelect),
           field("Rank", h("select", { class: "adm-select", onchange: e => { form.rarity = e.target.value; } },
             ...A.ranks.map(r => h("option", { value: r.name, selected: form.rarity === r.name }, r.name))
           )),
@@ -1558,6 +1595,18 @@
               const parts = e.target.value.split("|").map(x => x.trim());
               form.i18n.ru.character_name = parts[0] || "";
               form.i18n.ru.anime_name = parts[1] || "";
+            } }))
+          ),
+          h("div", { style: "grid-column:1/-1" },
+            field("EN tavsif", h("textarea", { class: "adm-textarea", value: form.i18n?.en?.description || "", oninput: e => {
+              form.i18n.en = form.i18n.en || {};
+              form.i18n.en.description = e.target.value;
+            } }))
+          ),
+          h("div", { style: "grid-column:1/-1" },
+            field("RU tavsif", h("textarea", { class: "adm-textarea", value: form.i18n?.ru?.description || "", oninput: e => {
+              form.i18n.ru = form.i18n.ru || {};
+              form.i18n.ru.description = e.target.value;
             } }))
           ),
           h("label", { style: "grid-column:1/-1;display:flex;gap:8px;align-items:center;font-size:13px" },

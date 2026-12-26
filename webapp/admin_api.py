@@ -125,6 +125,42 @@ def _upload_preview(ref: str, token: str) -> str:
     return ref
 
 
+def _cleanup_local_upload_file(ref: Optional[str]) -> bool:
+    """Delete an orphan local upload; never touch remote or unsafe paths."""
+    if not ref or not ref.startswith("local:"):
+        return False
+    fname = ref[6:].strip()
+    if not fname or "/" in fname or "\\" in fname or ".." in fname:
+        return False
+    base = UPLOAD_DIR.resolve()
+    target = (base / fname).resolve()
+    try:
+        target.relative_to(base)
+    except ValueError:
+        return False
+    try:
+        target.unlink(missing_ok=True)
+        return True
+    except OSError:
+        logger.warning("Could not delete orphan upload: %s", target)
+        return False
+
+
+async def _cleanup_unused_local_upload(session, ref: Optional[str]) -> bool:
+    if not ref or not ref.startswith("local:"):
+        return False
+    referenced = (
+        await session.execute(
+            select(Card.id)
+            .where(or_(Card.image == ref, Card.image_file_id == ref))
+            .limit(1)
+        )
+    ).scalar_one_or_none()
+    if referenced is not None:
+        return False
+    return _cleanup_local_upload_file(ref)
+
+
 def _parse_filename_guess(filename: str, rank_names: List[str]) -> Dict[str, str]:
     """Smart filename parser: 'Gojo_Satoru_-_Jujutsu_Kaisen_Epic.png' -> name, anime, rank."""
     stem = Path(filename).stem
@@ -625,6 +661,19 @@ async def admin_check_dups(request: web.Request) -> web.Response:
     return web.json_response({"dups": dups})
 
 
+async def admin_upload_cleanup(request: web.Request) -> web.Response:
+    """Delete an unreferenced local Studio upload immediately."""
+    async with get_session() as session:
+        await _require_admin(request, session, "cards.edit")
+        try:
+            body = await request.json()
+        except Exception:
+            body = {}
+        ref = str(body.get("ref") or "").strip()
+        deleted = await _cleanup_unused_local_upload(session, ref)
+    return web.json_response({"ok": deleted, "deleted": deleted})
+
+
 async def admin_upload(request: web.Request) -> web.Response:
     """Instant single-image upload for Express Card Studio (magic-byte validated)."""
     async with get_session() as session:
@@ -888,6 +937,10 @@ async def admin_card_create(request: web.Request) -> web.Response:
         sync_runtime_ranks(ranks)
         try:
             card = await _create_one_card(session, int(tg["id"]), body, ranks)
+            await session.flush()
+            from services.card_i18n_service import refresh_card_names
+
+            await refresh_card_names(session)
             await AdminService.log_action(session, int(tg["id"]), "webapp_add_card", "card", str(card.id), {"code": card.card_code})
             await session.commit()
         except ValueError as exc:
@@ -927,6 +980,9 @@ async def admin_cards_batch(request: web.Request) -> web.Response:
             except Exception as exc:
                 errors.append({"index": idx, "name": str(it.get("name") or ""), "message": str(exc)})
         if created:
+            from services.card_i18n_service import refresh_card_names
+
+            await refresh_card_names(session)
             await AdminService.log_action(
                 session, admin_id, "webapp_batch_add", "cards", str(len(created)), {"created": len(created), "errors": len(errors)}
             )
@@ -955,6 +1011,7 @@ async def admin_card_update(request: web.Request) -> web.Response:
         ranks = await GameplayService.get_rank_definitions(session)
         sync_runtime_ranks(ranks)
         tok = set_current_admin(int(tg["id"]))
+        old_image_ref = str(card.image or "")
         try:
             if "name" in body and str(body["name"]).strip():
                 card.character_name = normalize_name(str(body["name"]))[:128]
@@ -1001,7 +1058,13 @@ async def admin_card_update(request: web.Request) -> web.Response:
                     card.image_file_id = None
             await AdminService.log_action(session, int(tg["id"]), "webapp_edit_card", "card", str(cid), {"code": card.card_code})
             mark_dirty(cid)
+            await session.flush()
+            from services.card_i18n_service import refresh_card_names
+
+            await refresh_card_names(session)
             await session.commit()
+            if old_image_ref and old_image_ref != str(card.image or ""):
+                await _cleanup_unused_local_upload(session, old_image_ref)
         except (ValueError, TypeError) as exc:
             await session.rollback()
             return web.json_response({"ok": False, "message": str(exc)}, status=400)
@@ -1055,10 +1118,14 @@ async def admin_card_delete(request: web.Request) -> web.Response:
         pass
     async with get_session() as session:
         tg, _is_super, _perms = await _require_admin(request, session, "cards.delete")
+        card = await session.get(Card, cid)
+        old_ref = str(card.image or "") if card is not None else ""
         affected = await CardService.soft_delete_card(session, cid, migration_mode=mode)
         await AdminService.log_action(session, int(tg["id"]), "webapp_delete_card", "card", str(cid), {"mode": mode, "affected": affected})
         mark_dirty(cid)
         await session.commit()
+        if mode == "refund":
+            await _cleanup_unused_local_upload(session, old_ref)
     return web.json_response({"ok": True, "affected": affected, "message": "Karta o‘chirildi."})
 
 
@@ -1858,6 +1925,7 @@ def register_admin_routes(app: web.Application, bot, token: str) -> None:
         web.get("/api/admin/meta-suggest", admin_meta_suggest),
         web.post("/api/admin/check-dups", admin_check_dups),
         web.post("/api/admin/upload", admin_upload),
+        web.post("/api/admin/upload/cleanup", admin_upload_cleanup),
         web.post("/api/admin/upload-zip", admin_upload_zip),
         web.get("/api/admin/cards", admin_cards_list),
         web.post("/api/admin/cards", admin_card_create),
