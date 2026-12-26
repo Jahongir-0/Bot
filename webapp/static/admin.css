@@ -208,6 +208,34 @@
   background: linear-gradient(135deg, rgba(157,107,255,.28), rgba(79,216,255,.16));
   border-color: rgba(157,107,255,.45);
 }
+.adm-nav button:focus-visible,
+.adm-btn:focus-visible,
+.adm-subtabs button:focus-visible {
+  outline: 2px solid var(--adm-accent2);
+  outline-offset: 2px;
+}
+.adm-nav-btn {
+  min-width: 82px;
+  flex-direction: column;
+  justify-content: center;
+  gap: 2px !important;
+  min-height: 54px !important;
+  padding: 6px 8px !important;
+  text-align: center;
+}
+.adm-nav-icon { font-size: 17px; line-height: 1; }
+.adm-nav-label { max-width: 92px; overflow: hidden; text-overflow: ellipsis; }
+@media (min-width: 920px) {
+  .adm-nav-btn {
+    min-width: 0;
+    min-height: 46px !important;
+    flex-direction: row;
+    justify-content: flex-start;
+    gap: 9px !important;
+    text-align: left;
+  }
+  .adm-nav-label { max-width: none; }
+}
 
 .adm-main {
   flex: 1;

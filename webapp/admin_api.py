@@ -477,7 +477,7 @@ async def admin_me(request: web.Request) -> web.Response:
 
 async def admin_dashboard(request: web.Request) -> web.Response:
     async with get_session() as session:
-        await _require_admin(request, session, "stats")
+        await _require_admin(request, session)
         now = utcnow()
         day_ago = now - timedelta(hours=24)
 
@@ -1328,7 +1328,13 @@ async def admin_cards_bulk(request: web.Request) -> web.Response:
     if not ids or not action:
         return web.json_response({"ok": False, "message": "Kartalar tanlanmagan."}, status=400)
 
-    needed_perm = "cards.delete" if action in ("delete_archive", "restore") else "cards.edit"
+    needed_perm = (
+        "cards.delete"
+        if action in ("delete_archive", "restore")
+        else "cards.level"
+        if action in ("set_rank", "set_limit")
+        else "cards.edit"
+    )
     async with get_session() as session:
         tg, _is_super, _perms = await _require_admin(request, session, needed_perm)
         cards = (await session.execute(select(Card).where(Card.id.in_(ids)))).scalars().all()

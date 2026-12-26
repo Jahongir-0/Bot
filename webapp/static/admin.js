@@ -574,15 +574,15 @@
 
   const NAV = [
     ["dash", "📊", "Boshqaruv"],
-    ["studio", "➕", "Karta qo‘shish"],
     ["cards", "🗂", "Kartalar"],
-    ["users", "👥", "Foydalanuvchi"],
-    ["market", "🛒", "Bozor / Event"],
-    ["settings", "⚙️", "Sozlamalar"],
+    ["studio", "➕", "Karta qo‘shish"],
+    ["users", "👥", "Foydalanuvchilar"],
     ["groups", "🏘", "Guruhlar"],
+    ["market", "🛒", "Bozor / Event"],
     ["support", "🛟", "Murojaatlar"],
     ["history", "📜", "Tarix"],
     ["broadcast", "📣", "Xabar"],
+    ["settings", "⚙️", "Sozlamalar"],
   ];
   const NAV_PERMS = {
     dash: null,
@@ -601,7 +601,7 @@
     if (A.meta?.is_super) return true;
     const perms = A.meta?.perms || [];
     if (perms.includes("*")) return true;
-    if (id === "dash") return false;
+    if (id === "dash") return true;
     const needed = NAV_PERMS[id];
     if (!needed) return false;
     const checks = Array.isArray(needed) ? needed : [needed];
@@ -670,9 +670,12 @@
     const nav = h("nav", { class: "adm-nav" },
       ...NAV.filter(([id]) => navAllowed(id)).map(([id, ic, label]) =>
         h("button", {
-          class: A.view === id ? "on" : "",
+          class: "adm-nav-btn" + (A.view === id ? " on" : ""),
+          "aria-current": A.view === id ? "page" : null,
+          title: label,
           onclick: () => { A.view = id; renderShell(); }
-        }, ic, " ", label)
+        }, h("span", { class: "adm-nav-icon", "aria-hidden": "true" }, ic),
+           h("span", { class: "adm-nav-label" }, label))
       )
     );
     const main = h("main", { class: "adm-main", id: "admMain" });
@@ -1791,6 +1794,31 @@
     return h("div", { class: "adm-field" }, h("label", { class: "adm-label" }, label), control);
   }
 
+  function prettySettingLabel(key) {
+    const labels = {
+      enabled: "Yoqilgan",
+      min_amount: "Minimal summa",
+      daily_limit: "Kunlik limit",
+      fee_percent: "Komissiya foizi",
+      drop_probability: "Tushish ehtimoli",
+      drop_limit: "Drop limiti",
+      base_value: "Bazaviy qiymat",
+      per_member: "Har a'zo uchun",
+      per_member_coins: "A'zo uchun coin",
+      flat_coins: "Bir martalik coin",
+      min_members: "Minimal a'zolar",
+      give_epic_card: "Epic karta berish",
+      inviter_coins: "Taklif qilgan foydalanuvchi",
+      invitee_coins: "Taklif qilingan foydalanuvchi",
+      base_power: "Bazaviy kuch",
+      win_coins: "G'alaba coin",
+      daily_limit_games: "Kunlik o'yin limiti",
+    };
+    return labels[key] || String(key)
+      .replace(/_/g, " ")
+      .replace(/\b\w/g, ch => ch.toUpperCase());
+  }
+
   /* ==================== 4. USERS MANAGER ==================== */
   async function renderUsers(main) {
     const qIn = h("input", { class: "adm-input", placeholder: "Ism, @username yoki Telegram ID...", value: A.users.q });
@@ -2025,7 +2053,7 @@
           const chk = h("input", { type: "checkbox", checked: Boolean(obj.enabled), style: "width:auto;margin:0", onchange: e => { obj.enabled = e.target.checked; } });
           const pct = h("input", { class: "adm-input adm-num", type: "number", value: Number(obj.percent || 0), style: "width:80px", oninput: e => { obj.percent = Number(e.target.value || 0); } });
           return h("div", { class: "adm-row" },
-            h("label", { style: "display:flex;align-items:center;gap:8px;font-weight:700" }, chk, key),
+            h("label", { style: "display:flex;align-items:center;gap:8px;font-weight:700" }, chk, prettySettingLabel(key)),
             h("div", { style: "display:flex;align-items:center;gap:6px" }, pct, "%")
           );
         }).filter(Boolean);
@@ -2042,9 +2070,9 @@
       for (const [k, v] of Object.entries(sec)) {
         if (typeof v === "boolean") {
           const chk = h("input", { type: "checkbox", checked: v, style: "width:auto;margin:0", onchange: e => { edited[k] = e.target.checked; } });
-          grid.append(h("label", { style: "display:flex;align-items:center;gap:8px;padding:10px;border-radius:12px;background:rgba(255,255,255,.04);border:1px solid var(--adm-line);font-size:13px" }, chk, k));
+          grid.append(h("label", { style: "display:flex;align-items:center;gap:8px;padding:10px;border-radius:12px;background:rgba(255,255,255,.04);border:1px solid var(--adm-line);font-size:13px" }, chk, prettySettingLabel(k)));
         } else if (typeof v === "number" || typeof v === "string") {
-          grid.append(field(k, h("input", {
+          grid.append(field(prettySettingLabel(k), h("input", {
             class: "adm-input" + (typeof v === "number" ? " adm-num" : ""),
             type: typeof v === "number" ? "number" : "text",
             value: v,

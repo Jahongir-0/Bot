@@ -164,6 +164,17 @@ def test_webapp_simple_card_studio_is_present():
     assert "Yana rasm qo‘shish" in source
 
 
+def test_admin_panel_navigation_is_structured_and_dashboard_is_open():
+    from pathlib import Path
+    js = (Path(__file__).resolve().parents[1] / "webapp" / "static" / "admin.js").read_text(encoding="utf-8")
+    css = (Path(__file__).resolve().parents[1] / "webapp" / "static" / "admin.css").read_text(encoding="utf-8")
+    assert '["dash", "📊", "Boshqaruv"]' in js
+    assert '["studio", "➕", "Karta qo‘shish"]' in js
+    assert 'if (id === "dash") return true;' in js
+    assert "adm-nav-btn" in js
+    assert ".adm-nav-btn" in css
+
+
 def test_duplicate_channel_config_is_deduplicated():
     from services.card_channel_service import dedupe_channels
 
