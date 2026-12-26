@@ -3,7 +3,7 @@ import random
 import re
 from typing import List, Optional, Tuple
 
-from sqlalchemy import delete, func, select
+from sqlalchemy import and_, delete, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from models.base import utcnow
@@ -270,28 +270,242 @@ class CardService:
         *,
         description: Optional[str] = None,
         aliases: Optional[List[str]] = None,
+        i18n: Optional[dict] = None,
     ) -> int:
         """Bir xil personajning barcha faol nusxalariga umumiy profilni qo‘llaydi."""
+        rows = (
+            await session.execute(select(Card).where(Card.is_deleted.is_(False)).order_by(Card.id.desc()))
+        ).scalars().all()
+
+        anime = normalize_name(card.anime_name).casefold()
+        names = {normalize_name(card.character_name).casefold()}
+        names.update(normalize_name(str(alias)).casefold() for alias in (card.aliases or []) if str(alias).strip())
+        ids = {
+            normalize_name(str(card.anime_id)).casefold(),
+            normalize_name(str(card.character_id)).casefold(),
+        }
+        ids.discard("")
+
+        siblings = []
+        for sibling in rows:
+            sibling_anime = normalize_name(sibling.anime_name).casefold()
+            if sibling_anime and sibling_anime != anime:
+                continue
+            sibling_names = {normalize_name(sibling.character_name).casefold()}
+            sibling_names.update(normalize_name(str(alias)).casefold() for alias in (sibling.aliases or []) if str(alias).strip())
+            sibling_ids = {
+                normalize_name(str(sibling.anime_id)).casefold(),
+                normalize_name(str(sibling.character_id)).casefold(),
+            }
+            sibling_ids.discard("")
+            if names & sibling_names or (ids and ids & sibling_ids):
+                siblings.append(sibling)
+        if card not in siblings:
+            siblings = list(siblings) + [card]
+
+        shared_description = description
+        if shared_description is None:
+            shared_description = ""
+            for sibling in siblings:
+                metadata = sibling.metadata_json if isinstance(sibling.metadata_json, dict) else {}
+                shared_description = str(metadata.get("description") or "").strip()
+                if shared_description:
+                    break
+
+        shared_aliases: Optional[List[str]] = aliases
+        if shared_aliases is None:
+            shared_aliases = []
+            seen_aliases: set[str] = set()
+            for sibling in siblings:
+                for alias in sibling.aliases or []:
+                    value = normalize_name(str(alias))[:64]
+                    key = value.casefold()
+                    if value and key not in seen_aliases:
+                        seen_aliases.add(key)
+                        shared_aliases.append(value)
+
+        for sibling in siblings:
+            if description is not None:
+                metadata = dict(sibling.metadata_json or {})
+                if description:
+                    metadata["description"] = description
+                else:
+                    metadata.pop("description", None)
+                sibling.metadata_json = metadata
+            elif shared_description:
+                metadata = dict(sibling.metadata_json or {})
+                if str(metadata.get("description") or "").strip() != shared_description:
+                    metadata["description"] = shared_description
+                    sibling.metadata_json = metadata
+            if aliases is not None:
+                sibling.aliases = list(aliases)
+            elif shared_aliases and list(sibling.aliases or []) != shared_aliases:
+                sibling.aliases = list(shared_aliases)
+            if i18n is not None:
+                sibling.i18n = dict(i18n)
+            try:
+                from services.card_channel_service import mark_dirty
+                mark_dirty(int(sibling.id))
+            except Exception:
+                pass
+        await session.flush()
+        return len(siblings)
+
+    @staticmethod
+    async def sync_shared_profile(session: AsyncSession, card: Card) -> int:
+        """Merge the richest existing profile and propagate description/aliases to every variant."""
         siblings = (
             await session.execute(
-                select(Card).where(
-                    Card.anime_id == card.anime_id,
-                    Card.character_id == card.character_id,
+                select(Card)
+                .where(
                     Card.is_deleted.is_(False),
+                    or_(
+                        and_(
+                            Card.anime_id == card.anime_id,
+                            Card.character_id == card.character_id,
+                        ) if card.anime_id and card.character_id else False,
+                        and_(
+                            func.lower(func.trim(Card.anime_name)) == normalize_name(card.anime_name).lower(),
+                            func.lower(func.trim(Card.character_name)) == normalize_name(card.character_name).lower(),
+                        ),
+                    ),
                 )
+                .order_by(Card.id.desc())
             )
         ).scalars().all()
         if card not in siblings:
             siblings = list(siblings) + [card]
+
+        description = ""
+        aliases: List[str] = []
+        alias_seen: set[str] = set()
         for sibling in siblings:
-            if description is not None:
+            metadata = sibling.metadata_json if isinstance(sibling.metadata_json, dict) else {}
+            if not description:
+                description = str(metadata.get("description") or "").strip()
+            for alias in sibling.aliases or []:
+                value = normalize_name(str(alias))[:64]
+                key = value.casefold()
+                if value and key not in alias_seen:
+                    alias_seen.add(key)
+                    aliases.append(value)
+
+        for sibling in siblings:
+            changed = False
+            if description:
                 metadata = dict(sibling.metadata_json or {})
-                metadata["description"] = description
-                sibling.metadata_json = metadata
-            if aliases is not None:
+                if str(metadata.get("description") or "").strip() != description:
+                    metadata["description"] = description
+                    sibling.metadata_json = metadata
+                    changed = True
+            if aliases and list(sibling.aliases or []) != aliases:
                 sibling.aliases = list(aliases)
+                changed = True
+            if changed:
+                pass
         await session.flush()
         return len(siblings)
+
+    @staticmethod
+    async def reconcile_shared_profiles(session: AsyncSession) -> int:
+        """Fill all missing descriptions/aliases from sibling variants across the active card set."""
+        rows = (
+            await session.execute(
+                select(Card)
+                .where(Card.is_deleted.is_(False))
+                .order_by(Card.id.asc())
+            )
+        ).scalars().all()
+        groups: list[list[Card]] = []
+        unassigned = list(rows)
+        while unassigned:
+            seed = unassigned.pop(0)
+            group = [seed]
+            anime = normalize_name(seed.anime_name).casefold()
+            names = {normalize_name(seed.character_name).casefold()}
+            names.update(normalize_name(str(alias)).casefold() for alias in (seed.aliases or []) if str(alias).strip())
+            ids = {
+                normalize_name(str(seed.anime_id)).casefold(),
+                normalize_name(str(seed.character_id)).casefold(),
+            }
+            ids.discard("")
+            changed = True
+            while changed:
+                changed = False
+                remaining = []
+                for card in unassigned:
+                    if normalize_name(card.anime_name).casefold() != anime:
+                        remaining.append(card)
+                        continue
+                    card_names = {normalize_name(card.character_name).casefold()}
+                    card_names.update(normalize_name(str(alias)).casefold() for alias in (card.aliases or []) if str(alias).strip())
+                    card_ids = {
+                        normalize_name(str(card.anime_id)).casefold(),
+                        normalize_name(str(card.character_id)).casefold(),
+                    }
+                    card_ids.discard("")
+                    if names & card_names or (ids and ids & card_ids):
+                        group.append(card)
+                        names.update(card_names)
+                        ids.update(card_ids)
+                        changed = True
+                    else:
+                        remaining.append(card)
+                unassigned = remaining
+            groups.append(group)
+
+        updated = 0
+        for group in groups:
+            if not group:
+                continue
+            descriptions = []
+            aliases: List[str] = []
+            alias_seen: set[str] = set()
+            i18n: dict = {}
+            for card in group:
+                metadata = card.metadata_json if isinstance(card.metadata_json, dict) else {}
+                desc = str(metadata.get("description") or "").strip()
+                if desc:
+                    descriptions.append((int(card.id), desc))
+                if isinstance(card.i18n, dict):
+                    for lang, values in card.i18n.items():
+                        if not isinstance(values, dict):
+                            continue
+                        target = i18n.setdefault(str(lang), {})
+                        for field, value in values.items():
+                            if str(field) in ("character_name", "anime_name", "description") and str(value or "").strip():
+                                target.setdefault(str(field), str(value).strip())
+                for alias in card.aliases or []:
+                    value = normalize_name(str(alias))[:64]
+                    key_alias = value.casefold()
+                    if value and key_alias not in alias_seen:
+                        alias_seen.add(key_alias)
+                        aliases.append(value)
+
+            if not descriptions and not aliases and not i18n:
+                continue
+            description = max(descriptions, key=lambda item: item[0])[1] if descriptions else ""
+            for card in group:
+                md = dict(card.metadata_json or {})
+                before_md = str(md.get("description") or "").strip()
+                before_aliases = list(card.aliases or [])
+                before_i18n = card.i18n if isinstance(card.i18n, dict) else {}
+                if description and before_md != description:
+                    md["description"] = description
+                    card.metadata_json = md
+                if aliases and before_aliases != aliases:
+                    card.aliases = list(aliases)
+                if i18n and before_i18n != i18n:
+                    card.i18n = dict(i18n)
+                if (description and before_md != description) or (aliases and before_aliases != aliases) or (i18n and before_i18n != i18n):
+                    updated += 1
+                    try:
+                        from services.card_channel_service import mark_dirty
+                        mark_dirty(int(card.id))
+                    except Exception:
+                        pass
+        await session.flush()
+        return updated
 
     @staticmethod
     async def soft_delete_card(

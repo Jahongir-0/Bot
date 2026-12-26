@@ -95,6 +95,10 @@ async def main() -> None:
     await card_channel_service.resume_backfills(bot)
     async def _startup_card_channel_reconcile() -> None:
         try:
+            async with get_session() as session:
+                from services.card_service import CardService
+                await CardService.reconcile_shared_profiles(session)
+                await session.commit()
             reconciled = await card_channel_service.reconcile_missing_cards(bot)
             if reconciled:
                 logger.info("Karta kanallariga %s ta yetib qolgan karta postlandi", reconciled)

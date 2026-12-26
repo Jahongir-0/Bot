@@ -91,6 +91,33 @@ def test_webapp_nav_permission_filter_is_present():
 
 
 @pytest.mark.asyncio
+async def test_character_profile_description_aliases_reconcile_across_variants(db_session):
+    first = await CardService.create_card(
+        db_session, "Shared Hero", "Shared Anime", "https://x/first.png", "Epic",
+        1000,
+        aliases=["Shared"],
+        metadata_json={"description": "Canonical shared description"},
+    )
+    second = await CardService.create_card(
+        db_session, "Shared Hero", "Shared Anime", "https://x/second.png", "Legend",
+        1000,
+        aliases=["Hero"],
+        metadata_json={},
+    )
+    await db_session.flush()
+
+    updated = await CardService.reconcile_shared_profiles(db_session)
+    await db_session.refresh(first)
+    await db_session.refresh(second)
+
+    assert updated >= 1
+    assert first.aliases == ["Shared", "Hero"]
+    assert second.aliases == ["Shared", "Hero"]
+    assert (first.metadata_json or {}).get("description") == "Canonical shared description"
+    assert (second.metadata_json or {}).get("description") == "Canonical shared description"
+
+
+@pytest.mark.asyncio
 async def test_stale_transfer_lock_reconcile_and_manual_unlock(db_session):
     sender = await UserService.upsert_user(db_session, 70001, "sender70", "Sender")
     receiver = await UserService.upsert_user(db_session, 70002, "recv70", "Receiver")

@@ -38,6 +38,16 @@ _OWNER_SIG: Dict[int, tuple] = {}     # karta_id -> (egalar soni, yig'indi, kvad
 _BOT_USERNAME: Optional[str] = None
 MARKUP_VER = "|btn1"                  # tugmalar tuzilishi o'zgarsa, eski postlar bir marta qayta tahrirlanadi
 RECONCILE_EVERY = 45.0                # soniya: egalar ro'yxati o'zgarganini tekshirish
+_SYNC_LOCKS: Dict[str, asyncio.Lock] = {}
+
+
+def _sync_lock(card_id: int, chat_id: int) -> asyncio.Lock:
+    key = f"{card_id}:{chat_id}"
+    lock = _SYNC_LOCKS.get(key)
+    if lock is None:
+        lock = asyncio.Lock()
+        _SYNC_LOCKS[key] = lock
+    return lock
 
 
 def mark_dirty(card_id: int) -> None:
@@ -252,7 +262,7 @@ async def _post(bot, chat_id: int, card: Card, caption: str, markup=None):
     return msg, False
 
 
-async def sync_card(bot, card_id: int, channels: Optional[List[Dict[str, Any]]] = None, force_post: bool = False) -> None:
+async def _sync_card_impl(bot, card_id: int, channels: Optional[List[Dict[str, Any]]] = None, force_post: bool = False) -> None:
     """Bitta kartani barcha kanallar bilan moslashtiradi (yuborish / tahrirlash / o'chirish)."""
     from utils.tg_helpers import card_image_ref
 
@@ -324,6 +334,13 @@ async def sync_card(bot, card_id: int, channels: Optional[List[Dict[str, Any]]] 
                 logger.exception("Kanal sinxronlash kutilmagan xato (karta %s)", card_id)
 
 
+async def sync_card(bot, card_id: int, channels: Optional[List[Dict[str, Any]]] = None, force_post: bool = False) -> None:
+    """Serialize concurrent sync callers so one card cannot be posted twice."""
+    lock = _sync_lock(card_id, 0)
+    async with lock:
+        await _sync_card_impl(bot, card_id, channels, force_post)
+
+
 # ───────────────────────── fon ishchisi va to'liq yuborish ─────────────────────────
 
 async def reconcile_owners() -> int:
@@ -387,6 +404,27 @@ async def reconcile_missing_cards(bot) -> int:
             posted_by_chat.setdefault(int(chat_id), set()).add(int(card_id))
 
     sent = 0
+    removed_duplicates = 0
+    async with get_session() as session:
+        rows = (
+            await session.execute(
+                select(CardChannelPost).order_by(CardChannelPost.card_id.asc(), CardChannelPost.chat_id.asc(), CardChannelPost.id.asc())
+            )
+        ).scalars().all()
+        seen = set()
+        for post in rows:
+            key = (int(post.card_id), int(post.chat_id))
+            if key not in seen:
+                seen.add(key)
+                continue
+            try:
+                await _call(lambda p=post: bot.delete_message(p.chat_id, p.message_id), int(post.chat_id))
+            except (TelegramBadRequest, TelegramForbiddenError):
+                pass
+            await session.delete(post)
+            removed_duplicates += 1
+        if removed_duplicates:
+            await session.commit()
     for stale_card_id in stale_card_ids:
         cid = int(stale_card_id)
         if cid not in active_ids:
@@ -400,7 +438,7 @@ async def reconcile_missing_cards(bot) -> int:
                 continue
             await sync_card(bot, cid, [ch], force_post=True)
             sent += 1
-    return sent
+    return sent + removed_duplicates
 
 
 async def run_worker(bot, stop_event: asyncio.Event) -> None:

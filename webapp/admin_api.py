@@ -407,26 +407,14 @@ async def _create_one_card(
             card.drop_limit = 0
             card.drop_weight = 0
         await session.flush()
-        # Keep shared description/aliases fresh across siblings only when provided explicitly
-        if item.get("description") or item.get("aliases"):
-            siblings = (
-                await session.execute(
-                    select(Card).where(
-                        Card.id != card.id,
-                        Card.is_deleted.is_(False),
-                        func.lower(func.trim(Card.anime_name)) == card.anime_name.lower(),
-                        func.lower(func.trim(Card.character_name)) == card.character_name.lower(),
-                    )
-                )
-            ).scalars().all()
-            for sib in siblings:
-                if item.get("aliases") and aliases:
-                    sib.aliases = aliases
-                if item.get("description") and desc_text:
-                    smd = dict(sib.metadata_json or {})
-                    if not smd.get("description") or item.get("sync_shared") is True:
-                        smd["description"] = desc_text
-                        sib.metadata_json = smd
+        # Always merge profile data with sibling variants; explicit fields replace, missing fields inherit.
+        await CardService.apply_shared_profile(
+            session,
+            card,
+            description=desc_text if item.get("description") or item.get("sync_shared") is True else None,
+            aliases=aliases if item.get("aliases") else None,
+            i18n=_clean_i18n(item.get("i18n")) if item.get("i18n") is not None else None,
+        )
         return card
     finally:
         reset_current_admin(tok)
@@ -1045,6 +1033,16 @@ async def admin_card_update(request: web.Request) -> web.Response:
                 else:
                     md.pop("description", None)
                 card.metadata_json = md
+            await session.flush()
+            description_for_sync = str(body.get("description")).strip()[:1000] if "description" in body else None
+            aliases_for_sync = _clean_aliases(body["aliases"]) if "aliases" in body else None
+            await CardService.apply_shared_profile(
+                session,
+                card,
+                description=description_for_sync,
+                aliases=aliases_for_sync,
+                i18n=_clean_i18n(body["i18n"]) if "i18n" in body else None,
+            )
             if "image_ref" in body and str(body["image_ref"]).strip():
                 ref = str(body["image_ref"]).strip()
                 if ref.startswith("local:"):
@@ -1099,6 +1097,14 @@ async def admin_card_duplicate(request: web.Request) -> web.Response:
             )
             clone.image_file_id = src.image_file_id
             clone.preset_level = int(getattr(src, "preset_level", 1) or 1)
+            await session.flush()
+            await CardService.apply_shared_profile(
+                session,
+                clone,
+                description=str((dict(src.metadata_json or {}).get("description") or "")).strip() or None,
+                aliases=list(src.aliases or []),
+                i18n=dict(src.i18n or {}) if isinstance(src.i18n, dict) else None,
+            )
             await AdminService.log_action(session, int(tg["id"]), "webapp_clone_card", "card", str(clone.id), {"from": cid})
             await session.commit()
         finally:
