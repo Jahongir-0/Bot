@@ -116,8 +116,8 @@ async def _is_webapp_admin(session, tg: dict) -> bool:
     uname = tg.get("username")
     if get_settings().is_admin(uid, uname):
         return True
-    perms = await CommunityService.get_admin_permissions(session, uid)
-    return bool(perms)
+    is_admin, _perms = await CommunityService.get_admin_permissions(session, uid, uname)
+    return bool(is_admin)
 
 
 async def _current_user(request: web.Request, session) -> User:

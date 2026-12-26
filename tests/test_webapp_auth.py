@@ -4,6 +4,8 @@ import hmac
 import time
 from urllib.parse import urlencode
 
+import pytest
+
 from webapp.auth import sign, too_fast, verify_init_data
 
 TOKEN = "123:TEST"
@@ -49,3 +51,27 @@ def test_flood_limit():
     assert too_fast("u1", 100.3)
     assert not too_fast("u2", 100.3)
     assert not too_fast("u1", 101.0)
+
+
+@pytest.mark.asyncio
+async def test_webapp_admin_check_uses_admin_role_boolean(monkeypatch):
+    from types import SimpleNamespace
+    from webapp import server
+
+    monkeypatch.setattr(
+        server,
+        "get_settings",
+        lambda: SimpleNamespace(is_admin=lambda _uid, _uname: False),
+    )
+
+    async def ordinary_admin(_session, _uid, _uname=None):
+        return False, set()
+
+    async def role_admin(_session, _uid, _uname=None):
+        return True, {"cards"}
+
+    monkeypatch.setattr(server.CommunityService, "get_admin_permissions", ordinary_admin)
+    assert await server._is_webapp_admin(object(), {"id": 5, "username": "user"}) is False
+
+    monkeypatch.setattr(server.CommunityService, "get_admin_permissions", role_admin)
+    assert await server._is_webapp_admin(object(), {"id": 5, "username": "admin"}) is True

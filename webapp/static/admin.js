@@ -594,7 +594,12 @@
     if (!needed) return false;
     const checks = Array.isArray(needed) ? needed : [needed];
     return checks.some(required =>
-      perms.some(p => p === required || p === `${required}.view` || required.startsWith(`${p}.`) || p.startsWith(`${required}.`) || p === "cards")
+      perms.some(p =>
+        p === required ||
+        p === `${required}.view` ||
+        required.startsWith(`${p}.`) ||
+        p.startsWith(`${required}.`)
+      )
     );
   }
 

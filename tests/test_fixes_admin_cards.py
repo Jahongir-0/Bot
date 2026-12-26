@@ -152,6 +152,7 @@ def test_webapp_nav_permission_filter_is_present():
     assert "const NAV_PERMS" in source
     assert "function navAllowed(id)" in source
     assert "NAV.filter(([id]) => navAllowed(id))" in source
+    assert 'p === "cards"' not in source
 
 
 def test_duplicate_channel_config_is_deduplicated():

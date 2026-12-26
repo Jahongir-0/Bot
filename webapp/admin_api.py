@@ -99,6 +99,21 @@ async def _require_admin(
     return tg, False, perm_set
 
 
+async def _require_any_admin_permission(
+    request: web.Request,
+    session,
+    permissions: Tuple[str, ...],
+) -> Tuple[dict, bool, Optional[Set[str]]]:
+    """Berilgan bo‘lim/amal ruxsatlaridan kamida bittasini talab qiladi."""
+    tg, is_super, perm_set = await _require_admin(request, session)
+    if is_super:
+        return tg, True, perm_set
+    allowed = perm_set or set()
+    if not any(perm_ok(allowed, permission) for permission in permissions):
+        raise web.HTTPForbidden(text="Sizda bu bo‘lim uchun ruxsat yo‘q.")
+    return tg, False, allowed
+
+
 def _save_upload_bytes(raw: bytes) -> str:
     if not raw:
         raise ValueError("Bo‘sh fayl yuborildi.")
@@ -462,7 +477,7 @@ async def admin_me(request: web.Request) -> web.Response:
 
 async def admin_dashboard(request: web.Request) -> web.Response:
     async with get_session() as session:
-        await _require_admin(request, session)
+        await _require_admin(request, session, "stats")
         now = utcnow()
         day_ago = now - timedelta(hours=24)
 
@@ -1644,7 +1659,11 @@ async def admin_settings(request: web.Request) -> web.Response:
 async def admin_market(request: web.Request) -> web.Response:
     async with get_session() as session:
         if request.method == "GET":
-            await _require_admin(request, session)
+            await _require_any_admin_permission(
+                request,
+                session,
+                ("auction", "cards.botstore", "cards.event", "events"),
+            )
             token = request.app[TOKEN_KEY]
             aucs, _ = await AuctionWishlistService.list_active_auctions(session, page=1, page_size=40)
             evts = await EventService.get_active_events(session)
@@ -1763,7 +1782,15 @@ async def admin_group_action(request: web.Request) -> web.Response:
     body = await request.json()
     action = str(body.get("action") or "")
     async with get_session() as session:
-        tg, _is_super, _perms = await _require_admin(request, session, "groups")
+        action_permissions = {
+            "toggle_drop": "groups.drop_settings",
+            "toggle_auto": "groups.drop_settings",
+            "set_limit": "groups.drop_settings",
+            "drop_now": "groups.drop_now",
+            "toggle_block": "groups.block",
+        }
+        needed = action_permissions.get(action, "groups")
+        tg, _is_super, _perms = await _require_admin(request, session, needed)
         g = await session.get(Group, gid)
         if g is None:
             raise web.HTTPNotFound(text="Guruh topilmadi.")
@@ -1789,7 +1816,10 @@ async def admin_group_action(request: web.Request) -> web.Response:
 async def admin_support(request: web.Request) -> web.Response:
     tid = int(request.match_info.get("tid", 0))
     async with get_session() as session:
-        tg, _is_super, _perms = await _require_admin(request, session, "support")
+        body = await request.json() if request.method == "POST" else {}
+        action = str(body.get("action") or "")
+        needed = "support.close" if action == "close" else ("support.reply" if "text" in body else "support")
+        tg, _is_super, _perms = await _require_admin(request, session, needed)
         if request.method == "GET":
             if not tid:
                 tickets = await CommunityService.list_tickets(session)
@@ -1813,7 +1843,6 @@ async def admin_support(request: web.Request) -> web.Response:
                 "user": {"id": u.id, "name": u.first_name, "username": u.username or ""} if u else None,
                 "messages": [{"mine": m.sender_type == "admin", "text": m.body} for m in msgs[-50:]],
             })
-        body = await request.json()
         if body.get("action") == "close":
             ticket = await session.get(SupportTicket, tid)
             if ticket is None:
