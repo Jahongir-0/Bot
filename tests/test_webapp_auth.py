@@ -75,3 +75,10 @@ async def test_webapp_admin_check_uses_admin_role_boolean(monkeypatch):
 
     monkeypatch.setattr(server.CommunityService, "get_admin_permissions", role_admin)
     assert await server._is_webapp_admin(object(), {"id": 5, "username": "admin"}) is True
+
+
+def test_user_webapp_api_sends_json_content_type():
+    from pathlib import Path
+    source = (Path(__file__).resolve().parents[1] / "webapp" / "index.html").read_text(encoding="utf-8")
+    assert 'headers["Content-Type"] = "application/json"' in source
+    assert "Content-Type" in source

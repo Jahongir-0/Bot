@@ -514,16 +514,39 @@ function failed(message) {
 }
 
 async function api(path, method = "GET", body) {
-  const res = await fetch(path, {method, headers: {"X-Init-Data": tg?.initData || ""}, body: body && JSON.stringify(body)});
+  const headers = {"X-Init-Data": tg?.initData || ""};
+  if (body !== undefined && body !== null) headers["Content-Type"] = "application/json";
+  const res = await fetch(path, {
+    method,
+    headers,
+    body: body !== undefined && body !== null ? JSON.stringify(body) : undefined,
+  });
   if (!res.ok) {
-    const text = res.status < 500 ? await res.text() : "Serverda xato, keyinroq urinib ko‘ring.";
-    if (res.status === 403 && text.startsWith("{")) {
-      setTimeout(() => subscribe(JSON.parse(text).channels));
-      throw new Error("Avval kanallarga obuna bo‘ling.");
+    let text = "";
+    try { text = await res.text(); } catch (_) {}
+    if (res.status === 403 && text) {
+      try {
+        const parsed = JSON.parse(text);
+        if (Array.isArray(parsed.channels)) {
+          setTimeout(() => subscribe(parsed.channels));
+          throw new Error("Avval kanallarga obuna bo‘ling.");
+        }
+      } catch (e) {
+        if (e instanceof Error && e.message === "Avval kanallarga obuna bo‘ling.") throw e;
+      }
     }
-    throw new Error(text);
+    if (text) {
+      try {
+        const parsed = JSON.parse(text);
+        throw new Error(parsed.message || parsed.error || text);
+      } catch (e) {
+        if (e instanceof Error && e.message !== text) throw e;
+      }
+    }
+    throw new Error(res.status < 500 ? (text || `HTTP ${res.status}`) : "Serverda xato, keyinroq urinib ko‘ring.");
   }
-  return res.json();
+  try { return await res.json(); }
+  catch (_) { return {}; }
 }
 
 async function openOwners(c) {
@@ -839,6 +862,7 @@ function confirmBuy(c) {
         show([], r.message);
         if (r.ok) await loadShop(true);
       } catch (e) { show([], e.message); }
+      finally { back.disabled = false; }
     };
     $("modal").lastChild.before(back);
     return;
@@ -851,6 +875,7 @@ function confirmBuy(c) {
       show(r.ok ? [cardEl(r.card)] : [], r.ok ? "Karta sizniki! 🎉" : r.message);
       if (r.ok) { burst(); tg?.HapticFeedback?.notificationOccurred("success"); await load(true); await loadShop(true); }
     } catch (e) { show([], e.message); }
+    finally { buy.disabled = false; }
   };
   $("modal").insertBefore(buy, $("modal").lastChild);
   $("modal").lastChild.before(wishButton(c));
@@ -938,6 +963,7 @@ function openCard(c, replace) {
       show([], r.message);
       if (r.ok) await load(true);
     } catch (e) { show([], e.message); }
+    finally { sell.disabled = false; }
   };
   price.classList.add("wide"); add(price, true); add(sell, true, true);
   place();
@@ -954,6 +980,7 @@ function openGift(c, target) {
         if (r.ok) { burst(); tg?.HapticFeedback?.notificationOccurred("success"); await refreshHeader(); }
         show([], r.message);
       } catch (e) { show([], e.message); }
+      finally { go.disabled = false; }
     };
     $("modal").lastChild.before(el("div", "", "Yuborilgan karta qaytmaydi"), go);
     return;
@@ -977,9 +1004,11 @@ function openGift(c, target) {
           if (r.ok) { burst(); tg?.HapticFeedback?.notificationOccurred("success"); await load(true); }
           show([], r.message);
         } catch (e) { show([], e.message); }
+        finally { go.disabled = false; }
       };
       $("modal").lastChild.before(el("div", "", "Yuborilgan karta qaytmaydi"), go);
     } catch (e) { show([], e.message); }
+    finally { find.disabled = false; }
   };
   $("modal").lastChild.before(to, find);
 }
@@ -1153,6 +1182,7 @@ function openAuction(c) {
       show([], r.message);
       if (r.ok) { tg?.HapticFeedback?.notificationOccurred("success"); await loadAuc(); }
     } catch (e) { show([], e.message); }
+    finally { send.disabled = false; }
   };
   $("modal").lastChild.before(info, input, send);
 }
@@ -1471,6 +1501,7 @@ function openSendCoins(p) {
       if (r.ok) { burst(); await refreshHeader(); }
       show([], r.message);
     } catch (e) { show([], e.message); }
+    finally { send.disabled = false; }
   };
   show([amount], `🪙 ${p.name}`);
   $("modal").lastChild.before(send);
