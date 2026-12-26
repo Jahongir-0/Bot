@@ -219,12 +219,31 @@ async def _adder_info(session, card: Card) -> tuple[Optional[str], Optional[str]
 async def get_channels() -> List[Dict[str, Any]]:
     async with get_session() as session:
         data = await SettingsService.get_value(session, CONFIG_KEY, [])
-    return list(data) if isinstance(data, list) else []
+    return dedupe_channels(list(data) if isinstance(data, list) else [])
+
+
+def dedupe_channels(channels: Optional[List[Dict[str, Any]]]) -> List[Dict[str, Any]]:
+    """One chat ID may appear only once in channel configuration."""
+    unique_channels: List[Dict[str, Any]] = []
+    seen: Set[int] = set()
+    for channel in channels or []:
+        if not isinstance(channel, dict):
+            continue
+        try:
+            chat_id = int(channel["id"])
+        except (KeyError, TypeError, ValueError):
+            continue
+        if chat_id in seen:
+            continue
+        seen.add(chat_id)
+        unique_channels.append(dict(channel))
+    return unique_channels
 
 
 async def save_channels(channels: List[Dict[str, Any]]) -> None:
+    unique_channels = dedupe_channels(channels)
     async with get_session() as session:
-        await SettingsService.set_value(session, CONFIG_KEY, channels)
+        await SettingsService.set_value(session, CONFIG_KEY, unique_channels)
         await session.commit()
 
 
@@ -269,6 +288,7 @@ async def _sync_card_impl(bot, card_id: int, channels: Optional[List[Dict[str, A
     channels = channels if channels is not None else await get_channels()
     if not channels:
         return
+    channels = dedupe_channels(channels)
     async with get_session() as session:
         card = await session.get(Card, card_id)
         posts = {

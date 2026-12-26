@@ -148,11 +148,23 @@ async def test_card_channel_missing_reconcile_has_safe_no_channel_result(monkeyp
 
 def test_webapp_nav_permission_filter_is_present():
     from pathlib import Path
-
     source = (Path(__file__).resolve().parents[1] / "webapp" / "static" / "admin.js").read_text(encoding="utf-8")
     assert "const NAV_PERMS" in source
     assert "function navAllowed(id)" in source
     assert "NAV.filter(([id]) => navAllowed(id))" in source
+
+
+def test_duplicate_channel_config_is_deduplicated():
+    from services.card_channel_service import dedupe_channels
+
+    result = dedupe_channels([
+        {"id": -100123, "auto": True},
+        {"id": "-100123", "auto": False},
+        {"id": -100456, "auto": True},
+    ])
+
+    assert [item["id"] for item in result] == [-100123, -100456]
+    assert result[0]["auto"] is True
 
 
 @pytest.mark.asyncio
