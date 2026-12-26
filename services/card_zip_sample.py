@@ -61,8 +61,8 @@ Javobni FAQAT to'g'ri JSON ko'rinishida ber, boshqa matn yozma:
   "unknown_images": ["rasm_7.jpg"]
 }}
 
-ESLATMA: bir asardan ko'p karta bo'lsa, botdagi "⚡ Tezkor qo'shish" tezroq: asar nomi va rankni
-bir marta yozasiz, keyin rasmlarni izohi bilan (personaj ismi) yuborasiz.
+ESLATMA: bir asardan ko'p karta bo'lsa, botdagi "📝 Qo‘lda qo‘shish" usulidan foydalaning.
+Har bir rasm uchun media, personaj ismi va rank maydonlari alohida tekshirilib saqlanadi.
 """
 
 

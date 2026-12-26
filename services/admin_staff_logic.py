@@ -121,7 +121,6 @@ def title_for(profession: Optional[str], level: int) -> str:
 # action_type -> (yorliq, asosiy XP, statistika kaliti)
 ACTIONS: Dict[str, Tuple[str, int, str]] = {
     "create_card": ("🎴 Karta qo‘shdi", 10, "cards_added"),
-    "card_quick_add": ("⚡ Tezkor karta qo‘shdi", 10, "cards_added"),
     "batch_add_cards": ("📦 Ommaviy karta qo‘shdi", 5, "cards_added"),
     "zip_import": ("🗜 ZIP orqali karta qo‘shdi", 5, "cards_added"),
     "json_import_cards": ("📄 JSON orqali karta qo‘shdi", 5, "cards_added"),
@@ -187,7 +186,7 @@ DEFAULT_XP = 0   # ro'yxatda yo'q harakatlar XP bermaydi (avval 1 XP edi — may
 
 # ───────────────────────── ADOLATLI XP QOIDALARI ─────────────────────────
 # 1) Karta qo'shish: XP faqat QO'SHILGAN KARTALAR SONIGA bog'liq — qaysi usulda (bittalab, ZIP, JSON, ommaviy) qo'shilgani farq qilmaydi.
-CARD_ADD_ACTIONS = frozenset({"create_card", "card_quick_add", "batch_add_cards", "zip_import", "json_import_cards"})
+CARD_ADD_ACTIONS = frozenset({"create_card", "batch_add_cards", "zip_import", "json_import_cards"})
 CARD_ADD_XP = 4            # har bir qo'shilgan karta uchun
 CARD_ADD_MAX_PER_ACTION = 500
 # 2) Tahrirlash, daraja/holat o'zgartirish, o'chirish, olish/berish, sozlama o'zgartirish — XP BERMAYDI.
@@ -292,7 +291,7 @@ def describe_action(action_type: str, target_type: str = "", target_id: Optional
     d = details or {}
     label = action_label(action_type)
     extra = ""
-    if action_type in ("create_card", "card_quick_add"):
+    if action_type == "create_card":
         name = d.get("character") or d.get("name")
         rank = d.get("rarity") or d.get("rank")
         extra = f": {name}" + (f" ({rank})" if rank else "") if name else ""

@@ -31,7 +31,7 @@ PER_PAGE = 10
 ACTION_LABELS = {
     "card_create": "🎴 Karta qo‘shdi", "card_edit": "✏️ Karta tahrirladi", "card_delete": "🗑 Karta o‘chirdi",
     "give_card": "🎁 Foydalanuvchiga karta berdi", "set_card_element": "🧬 Karta turini o‘zgartirdi",
-    "json_import_cards": "📄 JSON orqali karta qo‘shdi", "quick_add": "⚡ Tezkor qo‘shdi",
+    "json_import_cards": "📄 JSON orqali karta qo‘shdi",
     "ban_user": "🚫 Foydalanuvchini blokladi", "unban_user": "🔓 Blokdan chiqardi",
     "adjust_coins": "🪙 Coin o‘zgartirdi", "give_coins": "🪙 Coin berdi",
     "support_reply": "💬 Murojaatga javob berdi", "broadcast": "📢 Xabar yubordi",

@@ -30,7 +30,6 @@ def test_xp_depends_only_on_number_of_cards_added():
     """Karta qo'shish XP si faqat soniga bog'liq — usuli (bittalab/ZIP/ommaviy) farq qilmaydi."""
     per = L.CARD_ADD_XP
     assert L.action_xp("create_card") == (per, "cards_added", 1)
-    assert L.action_xp("card_quick_add")[0] == per
     xp, stat, n = L.action_xp("zip_import", None, {"added": 40})
     assert (stat, n) == ("cards_added", 40) and xp == per * 40
     xp, _, n = L.action_xp("batch_add_cards", "12", {})

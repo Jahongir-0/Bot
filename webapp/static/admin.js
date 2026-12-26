@@ -501,7 +501,7 @@
     document.getElementById("admLaunchBtn")?.remove();
     if (data && data.is_admin) {
       const btn = h("button", { id: "admLaunchBtn", class: "adm-launch-btn", onclick: openAdmin },
-        h("span", {}, "🛡️", h("b", {}, "Admin Panel & Karta Studiyasi")),
+        h("span", {}, "🛡️", h("b", {}, "Admin Panel & Karta qo‘shish")),
         h("small", {}, "Ochish ›")
       );
       const actions = document.getElementById("actions");
@@ -707,7 +707,7 @@
           h("div", {}, h("h3", {}, "Boshqaruv paneli"), h("p", {}, "Bot va WebApp real vaqtda bitta bazada ishlaydi."))
         ),
         kpiBox,
-        h("div", { class: "adm-panel" }, h("b", { style: "display:block;margin-bottom:10px" }, "Tezkor amallar"), quick),
+        h("div", { class: "adm-panel" }, h("b", { style: "display:block;margin-bottom:10px" }, "Tezkor boshqaruv"), quick),
         h("div", { class: "adm-panel" }, h("b", { style: "display:block;margin-bottom:4px" }, "Ranklar bo‘yicha kartalar"), chart),
         h("div", { class: "adm-panel" }, h("b", { style: "display:block;margin-bottom:10px" }, "Oxirgi admin amallari"), recent)
       );
@@ -1312,7 +1312,7 @@
           rerenderStudioOnly();
         } }, "Barchasini o‘chir"),
         h("button", { class: "adm-btn gold", type: "button", disabled: st.saving || !readyCnt, onclick: saveAllStudio },
-          st.saving ? "Saqlanmoqda..." : `⚡ Hammasini saqlash (${readyCnt})`
+          st.saving ? "Saqlanmoqda..." : `➕ Hammasini saqlash (${readyCnt})`
         )
       )
     ) : null;
