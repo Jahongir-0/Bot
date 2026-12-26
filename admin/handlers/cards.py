@@ -249,15 +249,15 @@ async def cb_admin_add_card_start(callback: CallbackQuery, state: FSMContext, ad
         await callback.answer("⛔ Ruxsatingiz yo‘q.", show_alert=True)
         return
     await state.clear()
-    await state.set_state(AdminStates.add_card_character)
+    await state.set_state(AdminStates.add_card_media_type)
     kb = InlineKeyboardMarkup(
         inline_keyboard=[[InlineKeyboardButton(text="❌ Bekor", callback_data=AdmV2Cb(owner_id=callback.from_user.id, sec="cards", act="v").pack())]]
     )
     await edit_or_answer(
         callback,
         "➕ <b>YANGI KARTA QO‘SHISH</b>\n\n"
-        "1/6: <b>Personaj ismini</b> yozing (masalan: <code>Gojo Satoru</code>):",
-        reply_markup=kb,
+        "1/6: Avval <b>media turini</b> tanlang:",
+        reply_markup=_media_type_pick_kb(callback.from_user.id),
     )
 
 
@@ -268,11 +268,20 @@ async def fsm_add_card_char(message: Message, state: FSMContext) -> None:
         await message.answer("⚠️ Personaj ismini matn bilan yozing (1–128 belgi).")
         return
     await state.update_data(character_name=name)
-    await state.set_state(AdminStates.add_card_media_type)
-    await message.answer(
-        "2/6: <b>Media turini</b> tanlang:",
-        reply_markup=_media_type_pick_kb(message.from_user.id),
-    )
+    data = await state.get_data()
+    async with get_session() as session:
+        prof = await CardService.find_character_profile(session, data.get("anime_name", ""), name)
+    if prof:
+        await state.update_data(
+            character_name=prof["character_name"],
+            has_description=prof["has_description"],
+            has_aliases=prof["has_aliases"],
+            metadata_json={"description": prof.get("description", "")} if prof.get("description") else {},
+            aliases=prof.get("aliases", []),
+        )
+    else:
+        await state.update_data(has_description=False, has_aliases=False, desc_done=False, alias_done=False, metadata_json={}, aliases=[])
+    await _next_profile_step(message, state, message.from_user.id)
 
 
 @router.callback_query(AdminCb.filter((F.section == "cards") & (F.action == "add_mtype")))
@@ -283,7 +292,7 @@ async def cb_admin_add_card_mtype(callback: CallbackQuery, callback_data: AdminC
     await edit_or_answer(
         callback,
         f"✅ Media turi: <b>{esc(mtype)}</b>\n\n"
-        f"3/6: <b>{esc(mtype)} nomini</b> yozing (masalan: <code>Jujutsu Kaisen</code>):",
+        f"2/6: <b>{esc(mtype)} nomini</b> yozing (masalan: <code>Jujutsu Kaisen</code>):",
     )
 
 
@@ -326,30 +335,20 @@ async def fsm_add_card_anime(message: Message, state: FSMContext) -> None:
         await message.answer("⚠️ Media nomini matn bilan yozing (1–128 belgi).")
         return
     data = await state.get_data()
-    async with get_session() as session:
-        prof = await CardService.find_character_profile(session, anime, data.get("character_name", ""))
-    upd = {"anime_name": anime, "has_description": False, "has_aliases": False, "desc_done": False, "alias_done": False,
-           "metadata_json": {}, "aliases": []}
-    note = ""
-    if prof:
-        # Alias orqali topilgan bo'lsa — asl (kanonik) nom ishlatiladi, dublikat personaj yaratilmaydi
-        upd.update(
-            anime_name=prof["anime_name"], character_name=prof["character_name"],
-            has_description=prof["has_description"], has_aliases=prof["has_aliases"],
-        )
-        if prof["character_name"].lower() != (data.get("character_name") or "").lower():
-            note += f"🔗 Bu personaj bazada <b>{esc(prof['character_name'])}</b> nomi bilan bor — shu nom ishlatiladi.\n"
-        have = []
-        if prof["has_description"]:
-            have.append("ma’lumot")
-        if prof["has_aliases"]:
-            have.append("aliaslar")
-        if have:
-            note += f"✅ Personajda {' va '.join(have)} allaqachon bor — qayta so‘ralmaydi.\n"
-    await state.update_data(**upd)
-    if note:
-        await message.answer(note)
-    await _next_profile_step(message, state, message.from_user.id)
+    await state.update_data(
+        anime_name=anime,
+        has_description=False,
+        has_aliases=False,
+        desc_done=False,
+        alias_done=False,
+        metadata_json={},
+        aliases=[],
+    )
+    await state.set_state(AdminStates.add_card_character)
+    await message.answer(
+        f"✅ Media: <b>{esc(data.get('media_type') or 'Anime')}</b> · <b>{esc(anime)}</b>\n\n"
+        "3/6: <b>Personaj ismini</b> yozing:",
+    )
 
 
 async def _proceed_to_rarity_pick(target, state: FSMContext, owner_id: int) -> None:

@@ -209,6 +209,91 @@ class CardService:
         return int(owners or 0), int(copies or 0)
 
     @staticmethod
+    async def find_character_profile(
+        session: AsyncSession,
+        anime_name: str,
+        character_name: str,
+    ) -> Optional[dict]:
+        """Asar va personaj bo‘yicha mavjud tavsif/alias profilini topadi."""
+        anime_l = normalize_name(anime_name).lower()
+        name_l = normalize_name(character_name).lower()
+        if not anime_l or not name_l:
+            return None
+        rows = (
+            await session.execute(
+                select(Card.character_name, Card.anime_name, Card.aliases, Card.metadata_json)
+                .where(
+                    func.lower(func.trim(Card.anime_name)) == anime_l,
+                    Card.is_deleted.is_(False),
+                )
+                .order_by(Card.id.desc())
+            )
+        ).all()
+        found = None
+        description = ""
+        aliases: List[str] = []
+        for canonical_name, canonical_anime, card_aliases, metadata in rows:
+            normalized_aliases = [
+                str(alias).strip()
+                for alias in (card_aliases or [])
+                if str(alias).strip()
+            ]
+            matches = (
+                normalize_name(canonical_name).lower() == name_l
+                or name_l in {alias.lower() for alias in normalized_aliases}
+            )
+            if not matches:
+                continue
+            if found is None:
+                found = (canonical_name, canonical_anime)
+            if not description and isinstance(metadata, dict):
+                description = str(metadata.get("description") or "").strip()
+            if not aliases:
+                aliases = normalized_aliases
+            if found and description and aliases:
+                break
+        if found is None:
+            return None
+        return {
+            "character_name": found[0],
+            "anime_name": found[1],
+            "has_description": bool(description),
+            "description": description,
+            "has_aliases": bool(aliases),
+            "aliases": aliases,
+        }
+
+    @staticmethod
+    async def apply_shared_profile(
+        session: AsyncSession,
+        card: Card,
+        *,
+        description: Optional[str] = None,
+        aliases: Optional[List[str]] = None,
+    ) -> int:
+        """Bir xil personajning barcha faol nusxalariga umumiy profilni qo‘llaydi."""
+        siblings = (
+            await session.execute(
+                select(Card).where(
+                    Card.anime_id == card.anime_id,
+                    Card.character_id == card.character_id,
+                    Card.is_deleted.is_(False),
+                )
+            )
+        ).scalars().all()
+        if card not in siblings:
+            siblings = list(siblings) + [card]
+        for sibling in siblings:
+            if description is not None:
+                metadata = dict(sibling.metadata_json or {})
+                metadata["description"] = description
+                sibling.metadata_json = metadata
+            if aliases is not None:
+                sibling.aliases = list(aliases)
+        await session.flush()
+        return len(siblings)
+
+    @staticmethod
     async def soft_delete_card(
         session: AsyncSession,
         card_id: int,

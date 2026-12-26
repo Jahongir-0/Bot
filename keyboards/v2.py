@@ -147,7 +147,8 @@ def admin_v2_add_choice_kb(owner_id: int) -> InlineKeyboardMarkup:
         InlineKeyboardButton(text="⚡ Tezkor qo‘shish", callback_data=AdmV2Cb(owner_id=owner_id, sec="qadd", act="start").pack()),
     )
     b.row(
-        InlineKeyboardButton(text="▫️ Boshqa usullar", callback_data=AdmV2Cb(owner_id=owner_id, sec="cards", act="add_more").pack()),
+        InlineKeyboardButton(text="📝 Qo‘lda qo‘shish", callback_data=AdminCb(owner_id=owner_id, section="cards", action="add_start").pack()),
+        InlineKeyboardButton(text="📄 JSON bilan qo‘shish", callback_data=AdmV2Cb(owner_id=owner_id, sec="cards", act="jsonq").pack()),
     )
     b.row(
         InlineKeyboardButton(text="⬅️ ORQAGA", callback_data=AdmV2Cb(owner_id=owner_id, sec="cards", act="v").pack()),

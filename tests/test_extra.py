@@ -419,3 +419,24 @@ async def test_v2_admin_media_titles_ranks_and_auction_cancel(db_session):
     row = await db_session.get(Auction, auc.id)
     assert row.status == "cancelled" and bidder.locked_coins == 0
 
+
+
+@pytest.mark.asyncio
+async def test_card_character_profile_lookup(db_session):
+    card = await CardService.create_card(
+        db_session,
+        "Kuroiwa Medaka",
+        "Kawaii towa?",
+        "https://x/medaka.png",
+        "Epic",
+        1000,
+        aliases=["Medaka", "Kuroiwa"],
+        metadata_json={"description": "Test description"},
+    )
+    await db_session.flush()
+
+    profile = await CardService.find_character_profile(db_session, "Kawaii towa?", "Medaka")
+    assert profile is not None
+    assert profile["character_name"] == card.character_name
+    assert profile["has_description"] is True
+    assert profile["has_aliases"] is True
