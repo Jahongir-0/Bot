@@ -15,6 +15,7 @@ from typing import Any, Dict, List, Optional, Set
 
 from aiogram.exceptions import TelegramBadRequest, TelegramForbiddenError, TelegramRetryAfter
 from sqlalchemy import BigInteger, cast, func, select
+from sqlalchemy.exc import IntegrityError
 
 from database.session import get_session
 from models.card import Card
@@ -326,6 +327,7 @@ async def _sync_card_impl(bot, card_id: int, channels: Optional[List[Dict[str, A
         cap_h, img_h = _h(caption + MARKUP_VER), _h(str(card.image or ""))
         changed = False
         posted = False
+        failed = False
         for ch in channels:
             chat_id = int(ch["id"])
             post = posts.get(chat_id)
@@ -334,9 +336,47 @@ async def _sync_card_impl(bot, card_id: int, channels: Optional[List[Dict[str, A
                     if not (ch.get("auto") or force_post):
                         continue
                     msg, is_photo = await _post(bot, chat_id, card, caption, markup)
-                    session.add(CardChannelPost(card_id=card_id, chat_id=chat_id, message_id=msg.message_id,
-                                                is_photo=is_photo, cap_hash=cap_h, img_hash=img_h))
-                    await session.commit()
+                    try:
+                        async with session.begin_nested():
+                            session.add(CardChannelPost(
+                                card_id=card_id,
+                                chat_id=chat_id,
+                                message_id=msg.message_id,
+                                is_photo=is_photo,
+                                cap_hash=cap_h,
+                                img_hash=img_h,
+                            ))
+                            await session.flush()
+                        await session.commit()
+                    except IntegrityError:
+                        # Another worker won the unique (card, channel) race.
+                        # Remove the untracked Telegram post so the physical
+                        # channel does not receive a duplicate either.
+                        try:
+                            await _call(
+                                lambda: bot.delete_message(chat_id, msg.message_id),
+                                chat_id,
+                            )
+                        except (TelegramBadRequest, TelegramForbiddenError):
+                            pass
+                        existing = (
+                            await session.execute(
+                                select(CardChannelPost).where(
+                                    CardChannelPost.card_id == card_id,
+                                    CardChannelPost.chat_id == chat_id,
+                                )
+                            )
+                        ).scalar_one_or_none()
+                        if existing is not None:
+                            posts[chat_id] = existing
+                            continue
+                        failed = True
+                        logger.exception(
+                            "Kanal posti unique xatosidan keyin bazadan topilmadi (karta %s, chat %s)",
+                            card_id,
+                            chat_id,
+                        )
+                        continue
                     posted = True
                     continue
                 if post.cap_hash == cap_h and post.img_hash == img_h:
@@ -365,11 +405,17 @@ async def _sync_card_impl(bot, card_id: int, channels: Optional[List[Dict[str, A
                     await session.delete(post)       # post qo'lda o'chirilgan: keyingi safar qayta yuboriladi
                     await session.commit()
                 else:
+                    failed = True
                     logger.warning("Kanal sinxronlash xatosi (karta %s, chat %s): %s", card_id, chat_id, exc)
             except TelegramForbiddenError:
+                failed = True
                 logger.warning("Bot kanalga yoza olmaydi (chat %s) — huquqni tekshiring", chat_id)
             except Exception:
+                failed = True
+                await session.rollback()
                 logger.exception("Kanal sinxronlash kutilmagan xato (karta %s)", card_id)
+        if failed:
+            return "partial" if (posted or changed) else "failed"
         return "posted" if posted else ("updated" if changed else "unchanged")
 
 
@@ -541,7 +587,9 @@ async def sync_all_active_cards(bot, return_details: bool = False):
     failed = 0
     for card_id in card_ids:
         try:
-            await sync_card(bot, int(card_id), channels, force_post=True)
+            result = await sync_card(bot, int(card_id), channels, force_post=True)
+            if result in {"failed", "partial"}:
+                failed += 1
         except Exception:
             failed += 1
             logger.exception("Bitta kartani kanal bilan sinxronlashda xato: %s", card_id)

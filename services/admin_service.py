@@ -2,6 +2,7 @@ from datetime import timedelta
 from typing import Dict, List, Optional, Tuple
 
 from sqlalchemy import func, select, update
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from models.admin import AdminAction, Ban
@@ -238,16 +239,33 @@ class AdminService:
             else:
                 acq_price = max(0, int(acquired_price_coins))
             grant_lvl = max(1, int(level if level is not None else (getattr(card, "preset_level", 1) or 1)))
-            new_uc = UserCard(
-                user_id=user.id,
-                card_id=card.id,
-                level=grant_lvl,
-                acquired_via="admin_grant",
-                acquired_price_coins=acq_price,
-            )
-            session.add(new_uc)
-            await session.flush()
-            new_uc.serial_number = 10000 + new_uc.id
+            try:
+                async with session.begin_nested():
+                    new_uc = UserCard(
+                        user_id=user.id,
+                        card_id=card.id,
+                        level=grant_lvl,
+                        acquired_via="admin_grant",
+                        acquired_price_coins=acq_price,
+                    )
+                    session.add(new_uc)
+                    await session.flush()
+                    new_uc.serial_number = 10000 + new_uc.id
+            except IntegrityError:
+                # A concurrent grant may commit after owns_card() checked the
+                # table. Treat that row as the owned card and apply the normal
+                # duplicate-card behavior without poisoning this transaction.
+                existing = (
+                    await session.execute(
+                        select(UserCard).where(
+                            UserCard.user_id == user.id,
+                            UserCard.card_id == card.id,
+                        )
+                    )
+                ).scalar_one_or_none()
+                if existing is None:
+                    raise
+                dup = await CardLevelService.apply_duplicate(session, user.id, card)
         await UserService.recompute_card_counts(session, user.id, add_xp=10)
         await AdminService.log_action(
             session,

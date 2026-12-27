@@ -10,6 +10,11 @@ from database.redis_client import get_lock_manager
 logger = logging.getLogger(__name__)
 
 
+def callback_replay_key(user_id: int, raw_data: str) -> str:
+    cb_hash = hashlib.sha1((raw_data or "").encode("utf-8")).hexdigest()[:12]
+    return f"cb_replay:{int(user_id)}:{cb_hash}"
+
+
 class CallbackSecurityMiddleware(BaseMiddleware):
     """
     Protects against:
@@ -27,13 +32,13 @@ class CallbackSecurityMiddleware(BaseMiddleware):
             return await handler(event, data)
 
         raw_data = event.data or ""
-        msg_id = event.message.message_id if event.message else 0
         user_id = event.from_user.id
 
-        # Debounce identical callback replay within 0.8 seconds
-        cb_hash = hashlib.sha1(raw_data.encode("utf-8")).hexdigest()[:12]
-        dedupe_key = f"cb_replay:{user_id}:{msg_id}:{cb_hash}"
-        if not await get_lock_manager().check_and_set_cooldown(dedupe_key, seconds=0.8):
+        # The same callback may be present in several messages/chats. Use the
+        # callback and actor as the identity so a cross-chat double tap cannot
+        # execute the same mutating operation concurrently.
+        dedupe_key = callback_replay_key(user_id, raw_data)
+        if not await get_lock_manager().check_and_set_cooldown(dedupe_key, seconds=5.0):
             await event.answer("⏳ So‘rov bajarilmoqda...", show_alert=False)
             return None
 

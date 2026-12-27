@@ -5,9 +5,11 @@ import pytest
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 
+from middlewares.callback_guard import callback_replay_key
 from models.card import Card
 from models.user_card import UserCard
 from services.admin_service import AdminService
+from services.card_level_service import CardLevelService
 from services.card_service import CardService
 from services.daily_service import DailyService
 from services.drop_service import DropService
@@ -67,6 +69,91 @@ async def test_upsert_user_recovers_when_concurrent_insert_rolls_back(monkeypatc
     )
 
     assert user.telegram_id == 1810320938
+
+
+def test_callback_replay_key_is_shared_across_messages():
+    first = callback_replay_key(6826046029, "av2:6826046029:cards:give_go:3693:70:1")
+    forwarded = callback_replay_key(6826046029, "av2:6826046029:cards:give_go:3693:70:1")
+    other_user = callback_replay_key(6124845862, "av2:6826046029:cards:give_go:3693:70:1")
+
+    assert first == forwarded
+    assert first != other_user
+
+
+@pytest.mark.asyncio
+async def test_admin_card_grant_recovers_from_concurrent_unique_insert(monkeypatch):
+    card = SimpleNamespace(
+        id=44,
+        card_code="RACE-44",
+        preset_level=1,
+        rarity="Epic",
+        base_value=500,
+    )
+    user = SimpleNamespace(id=77)
+    existing = SimpleNamespace(id=123, user_id=user.id, card_id=card.id, level=1)
+    applied_duplicates = []
+
+    class Result:
+        def scalar_one_or_none(self):
+            return existing
+
+    class Nested:
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, exc_type, exc, tb):
+            raise IntegrityError("insert", {}, Exception("concurrent grant"))
+
+    class RaceSession:
+        def __init__(self):
+            self.added = None
+
+        async def get(self, model, _pk):
+            return card if model is Card else user
+
+        async def execute(self, _stmt):
+            return Result()
+
+        def add(self, obj):
+            self.added = obj
+
+        async def flush(self):
+            self.added.id = 123
+
+        def begin_nested(self):
+            return Nested()
+
+    async def not_owned(_session, _user_id, _card_id):
+        return False
+
+    async def apply_duplicate(_session, _user_id, _card):
+        applied_duplicates.append((_user_id, _card.id))
+        return SimpleNamespace(level_after=2)
+
+    async def no_op(*_args, **_kwargs):
+        return None
+
+    monkeypatch.setattr(UserService, "owns_card", not_owned)
+    monkeypatch.setattr(UserService, "recompute_card_counts", no_op)
+    monkeypatch.setattr(CardLevelService, "apply_duplicate", apply_duplicate)
+    monkeypatch.setattr(CardLevelService, "rank_value_for_card", lambda _card, _cfg: 500)
+    monkeypatch.setattr(AdminService, "log_action", no_op)
+
+    from services.card_cycle_service import CardCycleService
+    from services.settings_service import SettingsService
+
+    monkeypatch.setattr(CardCycleService, "mark_admin_used", lambda _card: None)
+    monkeypatch.setattr(SettingsService, "get_rarity_config", no_op)
+
+    granted = await AdminService.give_card_to_user(
+        RaceSession(),
+        admin_telegram_id=999,
+        user_id=user.id,
+        card_id=card.id,
+    )
+
+    assert granted is card
+    assert applied_duplicates == [(user.id, card.id)]
 
 
 @pytest.mark.asyncio

@@ -127,6 +127,13 @@ async def main() -> None:
                         )
 
         last_progress_at = 0.0
+        profile_stats = {
+            "checked_cards": 0,
+            "updated_cards": 0,
+            "api_profiles": 0,
+            "failed_profiles": 0,
+        }
+        profile_error = False
         try:
             async def _profile_progress(
                 checked: int,
@@ -152,28 +159,52 @@ async def main() -> None:
                     progress=_profile_progress,
                 )
                 await session.commit()
+        except Exception:
+            profile_error = True
+            logger.exception("Karta profillarini startupda sinxronlashda xato")
+
+        removed = 0
+        duplicate_error = False
+        try:
             removed = await card_channel_service.remove_duplicate_channel_posts(bot)
             if removed:
                 logger.warning("Bot ishga tushishida %s ta takroriy karta kanali posti o'chirildi", removed)
-            sync_stats = await card_channel_service.sync_all_active_cards(bot, return_details=True)
-            await _edit_status(
-                "✅ <b>Karta kanali sinxronlash tugadi.</b>\n"
-                f"• Tekshirilgan anime kartalar: <b>{profile_stats['checked_cards']}</b> ta\n"
-                f"• Yangilangan kartalar: <b>{profile_stats['updated_cards']}</b> ta\n"
-                f"• AniList'dan topilgan profillar: <b>{profile_stats['api_profiles']}</b> ta\n"
-                f"• AniList'da topilmagan profillar: <b>{profile_stats['failed_profiles']}</b> ta\n"
-                f"• O'chirilgan dublikat postlar: <b>{removed}</b>\n"
-                f"• Yangi/tiklangan postlar: <b>{sync_stats['posted']}</b>\n"
-                f"• Yangilangan kanal postlari: <b>{sync_stats['updated_posts']}</b>\n"
-                f"• Sinxronlashda xato bo'lgan kartalar: <b>{sync_stats['failed']}</b>\n"
-                f"• Tekshirilgan faol kartalar: <b>{sync_stats['checked']}</b>",
-            )
         except Exception:
-            logger.exception("Bot ishga tushganda karta kanali sinxronlanmadi")
-            await _edit_status(
-                "⚠️ <b>Karta kanali sinxronlash xato bilan to'xtadi.</b>\n"
-                "Bot loglarida batafsil xato ko'rinadi.",
-            )
+            duplicate_error = True
+            logger.exception("Karta kanali dublikat postlarini startupda tozalashda xato")
+
+        sync_stats = {"checked": 0, "updated_posts": 0, "posted": 0, "failed": 0}
+        sync_error = False
+        try:
+            sync_stats = await card_channel_service.sync_all_active_cards(bot, return_details=True)
+        except Exception:
+            sync_error = True
+            logger.exception("Karta kanalini startupda sinxronlashda xato")
+
+        had_error = profile_error or duplicate_error or sync_error or sync_stats["failed"] > 0
+        heading = (
+            "⚠️ <b>Karta ma’lumotlari sinxronlandi, lekin xatolar bor.</b>"
+            if had_error
+            else "✅ <b>Karta kanali sinxronlash tugadi.</b>"
+        )
+        error_note = (
+            "\n\n<i>Profil/dublikat/kanal bosqichlaridan birida xato bo‘ldi; "
+            "xabar va boshqa bosqichlar davom etdi. Batafsil bot loglarida.</i>"
+            if had_error
+            else ""
+        )
+        await _edit_status(
+            f"{heading}\n"
+            f"• Tekshirilgan anime kartalar: <b>{profile_stats['checked_cards']}</b> ta\n"
+            f"• Yangilangan kartalar: <b>{profile_stats['updated_cards']}</b> ta\n"
+            f"• AniList'dan topilgan profillar: <b>{profile_stats['api_profiles']}</b> ta\n"
+            f"• AniList'da topilmagan profillar: <b>{profile_stats['failed_profiles']}</b> ta\n"
+            f"• O'chirilgan dublikat postlar: <b>{removed}</b>\n"
+            f"• Yangi/tiklangan postlar: <b>{sync_stats['posted']}</b>\n"
+            f"• Yangilangan kanal postlari: <b>{sync_stats['updated_posts']}</b>\n"
+            f"• Sinxronlashda xato bo'lgan kartalar: <b>{sync_stats['failed']}</b>\n"
+            f"• Tekshirilgan faol kartalar: <b>{sync_stats['checked']}</b>{error_note}",
+        )
 
     asyncio.create_task(_startup_card_channel_reconcile())
 
