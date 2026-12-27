@@ -62,16 +62,6 @@ def _h(value: str) -> str:
     return hashlib.md5((value or "").encode("utf-8")).hexdigest()
 
 
-def _duplicate_key(card: Card) -> tuple[str, str, str, str]:
-    """Exact visual duplicate key; different artwork variants remain separate."""
-    return (
-        str(card.anime_name or "").strip().casefold(),
-        str(card.character_name or "").strip().casefold(),
-        str(card.rarity or "").strip().casefold(),
-        str(card.image_file_id or card.image or "").strip(),
-    )
-
-
 def _fit_names(names: List[str], budget: int) -> str:
     """Ismlarni vergul bilan, `budget` belgiga sig'adigancha qo'shadi; sig'masa «+N» yoziladi."""
     if not names:
@@ -329,19 +319,6 @@ async def _sync_card_impl(bot, card_id: int, channels: Optional[List[Dict[str, A
                 if post is None:
                     if not (ch.get("auto") or force_post):
                         continue
-                    equivalent = (
-                        await session.execute(
-                            select(Card)
-                            .join(CardChannelPost, CardChannelPost.card_id == Card.id)
-                            .where(
-                                CardChannelPost.chat_id == chat_id,
-                                Card.id != card.id,
-                                Card.is_deleted.is_(False),
-                            )
-                        )
-                    ).scalars().all()
-                    if any(_duplicate_key(other) == _duplicate_key(card) for other in equivalent):
-                        continue
                     msg, is_photo = await _post(bot, chat_id, card, caption, markup)
                     session.add(CardChannelPost(card_id=card_id, chat_id=chat_id, message_id=msg.message_id,
                                                 is_photo=is_photo, cap_hash=cap_h, img_hash=img_h))
@@ -424,24 +401,23 @@ async def reconcile_owners() -> int:
 
 
 async def remove_duplicate_channel_posts(bot) -> int:
-    """Keep the newest post for the same card artwork in each channel."""
+    """Keep the newest tracked post for the same card ID in each channel."""
     removed = 0
     async with get_session() as session:
         rows = (
             await session.execute(
-                select(CardChannelPost, Card)
-                .join(Card, Card.id == CardChannelPost.card_id)
+                select(CardChannelPost)
                 .order_by(
                     CardChannelPost.card_id.asc(),
                     CardChannelPost.chat_id.asc(),
                     CardChannelPost.id.asc(),
                 )
             )
-        ).all()
-        keep: Dict[tuple[int, tuple[str, str, str, str]], CardChannelPost] = {}
+        ).scalars().all()
+        keep: Dict[tuple[int, int], CardChannelPost] = {}
         extra_posts: List[CardChannelPost] = []
-        for post, card in rows:
-            key = (int(post.chat_id), _duplicate_key(card))
+        for post in rows:
+            key = (int(post.card_id), int(post.chat_id))
             current = keep.get(key)
             if current is None:
                 keep[key] = post

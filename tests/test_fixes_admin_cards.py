@@ -54,8 +54,6 @@ def test_search_callback_text_with_colon_is_safe_and_collection_has_search():
 
 @pytest.mark.asyncio
 async def test_duplicate_card_channel_posts_remove_extra(monkeypatch):
-    from types import SimpleNamespace
-
     from services import card_channel_service
 
     first = card_channel_service.CardChannelPost(
@@ -68,7 +66,7 @@ async def test_duplicate_card_channel_posts_remove_extra(monkeypatch):
     )
     first.id = 1
     extra = card_channel_service.CardChannelPost(
-        card_id=124,
+        card_id=123,
         chat_id=-100123,
         message_id=101,
         is_photo=True,
@@ -76,26 +74,13 @@ async def test_duplicate_card_channel_posts_remove_extra(monkeypatch):
         img_hash="image",
     )
     extra.id = 2
-    first_card = SimpleNamespace(
-        id=123,
-        anime_name="Shared Anime",
-        character_name="Shared Hero",
-        rarity="Epic",
-        image_file_id=None,
-        image="same-image.png",
-    )
-    duplicate_card = SimpleNamespace(
-        id=124,
-        anime_name="Shared Anime",
-        character_name="Shared Hero",
-        rarity="Epic",
-        image_file_id=None,
-        image="same-image.png",
-    )
 
     class Result:
+        def scalars(self):
+            return self
+
         def all(self):
-            return [(first, first_card), (extra, duplicate_card)]
+            return [first, extra]
 
     class Session:
         async def __aenter__(self):
