@@ -19,6 +19,7 @@ from models.base import ensure_utc, utcnow
 from models.user import User
 from models.v2_features import AdminRole
 from services import admin_staff_logic as L
+from utils.background import spawn
 
 logger = logging.getLogger(__name__)
 
@@ -45,8 +46,7 @@ def _bot():
 def _spawn(coro) -> None:
     """Fon vazifasi (xabar yuborish) — asosiy amalni sekinlashtirmaydi va xatosi uni buzmaydi."""
     try:
-        task = asyncio.get_running_loop().create_task(coro)
-        task.add_done_callback(lambda t: t.exception() and logger.debug("fon vazifasi xatosi: %s", t.exception()))
+        spawn(coro)
     except RuntimeError:  # pragma: no cover
         coro.close()
 

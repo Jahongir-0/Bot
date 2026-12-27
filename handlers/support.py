@@ -227,6 +227,24 @@ async def cb_support_view(callback: CallbackQuery, callback_data: SupCb, db_user
                 pass
 
 
+@router.callback_query(SupCb.filter(F.act == "close"))
+async def cb_support_close(callback: CallbackQuery, callback_data: SupCb, db_user: User) -> None:
+    async with get_session() as session:
+        res = await CommunityService.get_ticket_with_messages(session, callback_data.tid)
+        if res is None or res[0].user_id != db_user.id:
+            await callback.answer("Murojaat topilmadi.", show_alert=True)
+            return
+        ticket = res[0]
+        ticket.status = "closed"
+        await session.commit()
+    await callback.answer("🔒 Murojaat yopildi.")
+    await edit_or_answer(
+        callback,
+        f"🔒 Murojaat <b>#{callback_data.tid}</b> yopildi.",
+        reply_markup=support_ticket_detail_kb(callback.from_user.id, ticket),
+    )
+
+
 @router.callback_query(SupCb.filter(F.act == "check_sub"))
 async def cb_check_sub(callback: CallbackQuery, db_user: User, is_bot_admin: bool = False) -> None:
     async with get_session() as session:

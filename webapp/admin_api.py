@@ -35,10 +35,12 @@ from services.auction_wishlist_service import AuctionWishlistService
 from services.battle_service import BattleService
 from services.bot_store_service import BotStoreService
 from services.card_channel_service import mark_dirty
+from services.card_image_service import persist_local_images
 from services.card_level_service import CardLevelService
 from services.card_service import CardService, normalize_name
 from services.coin_gift_service import CoinGiftService
 from services.community_service import CommunityService
+from services.drop_delivery import deliver_drop
 from services.event_service import EventService
 from services.gameplay_service import GameplayService
 from services.passive_income_service import PassiveIncomeService
@@ -47,6 +49,7 @@ from services.search_service import SearchService
 from services.settings_service import SettingsService
 from services.welcome_bonus_service import WelcomeBonusService
 from utils.actor import reset_current_admin, set_current_admin
+from utils.background import spawn
 from utils.constants import MEDIA_TYPES, RankingMode, get_rarity_meta, sync_runtime_ranks
 from webapp.auth import detect_image_ext, safe_http_url, sign, sign_upload, verify_init_data
 
@@ -1009,6 +1012,12 @@ async def admin_card_detail(request: web.Request) -> web.Response:
         return web.json_response(data)
 
 
+def _persist_images_later(request: web.Request, admin_tg_id: int) -> None:
+    bot = request.app.get(BOT_KEY)
+    if bot is not None:
+        spawn(persist_local_images(bot, admin_tg_id))
+
+
 async def admin_card_create(request: web.Request) -> web.Response:
     async with get_session() as session:
         tg, _is_super, _perms = await _require_admin(request, session, "cards.add")
@@ -1026,6 +1035,7 @@ async def admin_card_create(request: web.Request) -> web.Response:
             await refresh_card_names(session)
             await AdminService.log_action(session, int(tg["id"]), "webapp_add_card", "card", str(card.id), {"code": card.card_code})
             await session.commit()
+            _persist_images_later(request, int(tg["id"]))
         except ValueError as exc:
             await session.rollback()
             return web.json_response({"ok": False, "message": str(exc)}, status=400)
@@ -1070,6 +1080,7 @@ async def admin_cards_batch(request: web.Request) -> web.Response:
                 session, admin_id, "webapp_batch_add", "cards", str(len(created)), {"created": len(created), "errors": len(errors)}
             )
             await session.commit()
+            _persist_images_later(request, admin_id)
         else:
             await session.rollback()
         return web.json_response({
@@ -1156,6 +1167,7 @@ async def admin_card_update(request: web.Request) -> web.Response:
 
             await refresh_card_names(session)
             await session.commit()
+            _persist_images_later(request, int(tg["id"]))
             if old_image_ref and old_image_ref != str(card.image or ""):
                 await _cleanup_unused_local_upload(session, old_image_ref)
         except (ValueError, TypeError) as exc:
@@ -1335,12 +1347,13 @@ async def admin_card_store(request: web.Request) -> web.Response:
 
 
 async def _dispatch_manual_drop(bot, session, group: Group, forced_card: Optional[Card] = None, admin_tg_id: int = 0) -> tuple[bool, str]:
-    from models.schedule import ActiveDrop
     from services.drop_service import DropService
     from utils.formatting import format_drop_message
-    from utils.tg_helpers import get_bot_username, send_card_visual
+    from utils.tg_helpers import get_bot_username
 
-    card = forced_card or await DropService.pick_card_for_group(session, group)
+    card = forced_card
+    if card is None:
+        card, _forced = await DropService.pick_card_for_group(session, group)
     if card is None:
         return False, "Drop uchun mos karta topilmadi."
     if card.is_event_card:
@@ -1358,14 +1371,7 @@ async def _dispatch_manual_drop(bot, session, group: Group, forced_card: Optiona
     await session.commit()
     caption = format_drop_message(card, active_event=active_event, ad_footer=ad_footer)
     try:
-        sent_msg = await send_card_visual(
-            bot=bot, chat_id=group.telegram_chat_id, image=card.image, caption=caption, reply_markup=None
-        )
-        async with get_session() as s2:
-            d2 = await s2.get(ActiveDrop, drop.id)
-            if d2 is not None:
-                d2.telegram_message_id = sent_msg.message_id
-                await s2.commit()
+        await deliver_drop(bot, group.telegram_chat_id, card, drop.id, caption)
     except Exception as exc:
         logger.warning("WebApp manual drop send failed: card=%s grp=%s err=%s", card.id, group.telegram_chat_id, exc)
         return False, "Guruhga xabar yuborib bo‘lmadi (bot huquqlarini tekshiring)."
@@ -2033,7 +2039,7 @@ async def admin_broadcast(request: web.Request) -> web.Response:
             await asyncio.sleep(0.05)
         logger.info("WebApp broadcast completed: %s/%s", sent, len(tg_ids))
 
-    asyncio.create_task(_send_bg())
+    spawn(_send_bg())
     return web.json_response({"ok": True, "queued": len(tg_ids), "message": f"{len(tg_ids)} ta foydalanuvchiga yuborish boshlandi ✅"})
 
 

@@ -16,11 +16,11 @@ from keyboards.admin import admin_pick_group_for_card_kb
 from keyboards.v2 import admin_v2_cards_menu_kb
 from models.card import Card
 from models.group import Group
-from models.schedule import ActiveDrop
 from services.admin_service import AdminService
 from services.auction_wishlist_service import AuctionWishlistService
 from services.card_service import CardService
 from services.community_service import CommunityService
+from services.drop_delivery import deliver_drop
 from services.drop_service import DropService
 from services.gameplay_service import GameplayService
 from services.settings_service import SettingsService
@@ -29,13 +29,7 @@ from utils.callback_data import AdmV2Cb, AdminCb
 from utils.constants import MEDIA_TYPES
 from utils.formatting import esc, format_card_block, format_drop_message
 from utils.image_check import ERR_FORMAT, validate_image_url
-from utils.tg_helpers import (
-    NotCommandFilter,
-    edit_or_answer,
-    get_bot_username,
-    send_card_message,
-    send_card_visual,
-)
+from utils.tg_helpers import NotCommandFilter, edit_or_answer, get_bot_username, send_card_message
 
 logger = logging.getLogger(__name__)
 router = Router(name="admin_cards")
@@ -129,14 +123,7 @@ async def cb_admin_card_drop_to_group(callback: CallbackQuery, callback_data: Ad
 
     caption = format_drop_message(card, active_event=active_event, ad_footer=ad_footer)
     try:
-        sent_msg = await send_card_visual(
-            bot=callback.bot, chat_id=group.telegram_chat_id, image=card.image, caption=caption, reply_markup=None
-        )
-        async with get_session() as s2:
-            d2 = await s2.get(ActiveDrop, drop.id)
-            if d2 is not None:
-                d2.telegram_message_id = sent_msg.message_id
-                await s2.commit()
+        await deliver_drop(callback.bot, group.telegram_chat_id, card, drop.id, caption)
     except Exception as exc:
         logger.warning("Failed dropping card %s to group %s: %s", card.id, group.telegram_chat_id, exc)
         await callback.answer("❌ Guruhga yuborib bo‘lmadi.", show_alert=True)

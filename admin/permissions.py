@@ -192,6 +192,18 @@ _ADM_CARDS: Dict[str, str] = {
 }
 
 
+# «adm:» bo'limi -> huquq bo'limi. Xaritada alohida ko'rsatilmagan amal ham shu huquqni talab qiladi.
+_ADM_SECTIONS: Dict[str, str] = {
+    "settings": "settings",
+    "stars": "stars",
+    "events": "events",
+    "evt": "events",
+    "groups": "groups",
+    "schedule": "groups",
+    "priority": "groups",
+}
+
+
 def required_perm(callback_data: Optional[str]) -> Optional[str]:
     """callback_data uchun talab qilinadigan FUNKSIYA huquqi (xaritada bo'lmasa None — bo'lim tekshiruvi ishlayveradi)."""
     if not callback_data:
@@ -218,6 +230,7 @@ def required_perm(callback_data: Optional[str]) -> Optional[str]:
             return "users.ban"
         if sec == "cards":
             return _ADM_CARDS.get(act, "cards")
+        return _ADM_SECTIONS.get(sec)
     return None
 
 

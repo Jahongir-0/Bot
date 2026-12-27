@@ -67,3 +67,9 @@ async def cb_games_hub(callback: CallbackQuery) -> None:
         games_hub_text(has_games, has_pack),
         reply_markup=games_hub_kb(callback.from_user.id, has_games, has_pack),
     )
+
+
+@router.callback_query(F.data == "noop")
+async def cb_noop(callback: CallbackQuery) -> None:
+    """Sahifa raqami kabi ma'lumot tugmalari: «yuklanmoqda» belgisi osilib qolmasin."""
+    await callback.answer()

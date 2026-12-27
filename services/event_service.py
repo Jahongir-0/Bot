@@ -251,6 +251,8 @@ class EventService:
             return EventResult(False, OWN_MSG, "owned", event=event, card=card)
 
         now = utcnow()
+        # Alohida savepoint: xato bo'lsa faqat shu urinish bekor bo'ladi, tashqi tranzaksiya buzilmaydi
+        savepoint = await session.begin_nested()
         # Hisoblagich faqat bazada, atomik yangilanadi (ORM obyektini qo'lda o'zgartirmaymiz: ikki marta sanash xavfi)
         upd = await session.execute(
             update(LimitedEvent)
@@ -264,6 +266,7 @@ class EventService:
             .execution_options(synchronize_session=False)
         )
         if upd.rowcount != 1:
+            await savepoint.rollback()
             fresh = await session.get(LimitedEvent, event.id)
             sold_out = fresh is not None and fresh.sold_count >= fresh.total_copies
             return EventResult(
@@ -289,7 +292,7 @@ class EventService:
             await session.flush()
             uc.serial_number = 10000 + uc.id
         except IntegrityError:
-            await session.rollback()
+            await savepoint.rollback()
             return EventResult(False, OWN_MSG, "owned", event=event, card=card)
 
         await session.execute(
@@ -310,8 +313,10 @@ class EventService:
         await session.refresh(event)
         if int(event.sold_count) > int(event.total_copies):
             # Hech qachon limitdan oshmasin (himoya)
-            await session.rollback()
+            await savepoint.rollback()
+            await session.refresh(event)
             return EventResult(False, "😔 Event kartalari sotilib bo‘ldi.", "sold_out", event=event, card=card)
+        await savepoint.commit()
         return EventResult(True, "ok", "ok", event=event, card=card)
 
     # ------------------------------------------------------------------

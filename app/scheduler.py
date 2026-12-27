@@ -6,19 +6,20 @@ from zoneinfo import ZoneInfo
 
 from aiogram import Bot
 from aiogram.exceptions import TelegramBadRequest, TelegramForbiddenError, TelegramMigrateToChat, TelegramRetryAfter
-from sqlalchemy import delete, select, update
+from sqlalchemy import select, update
 
 from app.event_announcer import finalize_ended_events
 from config.settings import get_settings
 from database.session import get_session
 from models.base import ensure_utc, utcnow
 from models.group import Group
-from models.schedule import ActiveDrop, DropSchedule
+from models.schedule import DropSchedule
 from models.user import User
 from models.v2_features import ForcedChannel, ScheduledMessage
 from services.auction_wishlist_service import AuctionWishlistService
 from services.card_service import CardService
 from services.community_service import CommunityService
+from services.drop_delivery import deliver_drop
 from services.drop_service import DropService
 from services.group_policy_service import GroupPolicyService
 from services.gameplay_service import GameplayService
@@ -27,8 +28,9 @@ from services.quiz_announce import build_quiz_announcement
 from services.security_backup_service import SecurityBackupService
 from services.settings_service import SettingsService
 from services.transfer_service import TransferService
+from utils.background import spawn
 from utils.formatting import esc, format_drop_message
-from utils.tg_helpers import get_bot_username, send_card_message
+from utils.tg_helpers import get_bot_username
 
 logger = logging.getLogger(__name__)
 
@@ -260,78 +262,144 @@ async def _dispatch_slot(bot: Bot, schedule_id: int) -> None:
 
     caption = format_drop_message(card, active_event=active_event, ad_footer=ad_footer)
     try:
-        msg = await send_card_message(bot, chat_id, card, caption, reply_markup=None)
-    except TelegramRetryAfter as exc:
-        await asyncio.sleep(float(exc.retry_after) + 0.5)
-        try:
-            msg = await send_card_message(bot, chat_id, card, caption, reply_markup=None)
-        except Exception as retry_exc:
-            logger.exception("Drop retry failed for chat %s: %s", chat_id, retry_exc)
-            async with get_session() as s_fail:
-                await s_fail.execute(delete(ActiveDrop).where(ActiveDrop.id == drop.id))
-                await s_fail.execute(
-                    update(DropSchedule)
-                    .where(DropSchedule.id == schedule_id)
-                    .values(status="failed", updated_at=utcnow())
-                )
-                await s_fail.commit()
-            return
-    except TelegramForbiddenError as send_exc:
-        # Bot removed/blocked: this is a reliable signal that the group should be disabled.
-        logger.warning("Cannot send drop to chat %s (%s). Deactivating group.", chat_id, send_exc)
-        async with get_session() as s_fail:
-            await s_fail.execute(delete(ActiveDrop).where(ActiveDrop.id == drop.id))
-            await s_fail.execute(
-                update(DropSchedule)
-                .where(DropSchedule.id == schedule_id)
-                .values(status="failed", updated_at=utcnow())
-            )
-            g_fail = await s_fail.get(Group, group_pk)
-            if g_fail is not None:
-                g_fail.is_active = False
-                g_fail.drop_enabled = False
-                g_fail.bot_status = "kicked"
-                g_fail.left_at = utcnow()
-                g_fail.status_reason = f"Drop yuborilmadi: {str(send_exc)[:120]}"
-            await s_fail.commit()
-        return
-    except TelegramBadRequest as send_exc:
-        # A malformed media/message must not automatically disable an otherwise healthy group.
-        logger.warning("Drop message rejected for chat %s: %s", chat_id, send_exc)
-        try:
-            from utils.chat_guard import handle_chat_access_error
-
-            await handle_chat_access_error(send_exc, chat_id)  # "huquq yo'q" bo'lsa sabab guruhga yoziladi
-        except Exception:  # pragma: no cover
-            pass
-        async with get_session() as s_fail:
-            await s_fail.execute(delete(ActiveDrop).where(ActiveDrop.id == drop.id))
-            await s_fail.execute(
-                update(DropSchedule)
-                .where(DropSchedule.id == schedule_id)
-                .values(status="failed", updated_at=utcnow())
-            )
-            await s_fail.commit()
-        return
+        await deliver_drop(bot, chat_id, card, drop.id, caption)
     except Exception as send_exc:
-        logger.exception("Unexpected drop send failure for chat %s: %s", chat_id, send_exc)
-        async with get_session() as s_fail:
-            await s_fail.execute(delete(ActiveDrop).where(ActiveDrop.id == drop.id))
-            await s_fail.execute(
-                update(DropSchedule)
-                .where(DropSchedule.id == schedule_id)
-                .values(status="failed", updated_at=utcnow())
-            )
-            await s_fail.commit()
+        await _handle_drop_failure(send_exc, chat_id, group_pk, schedule_id)
         return
-
-    async with get_session() as s2:
-        d2 = await s2.get(ActiveDrop, drop.id)
-        if d2 is not None:
-            d2.telegram_message_id = msg.message_id
-            await s2.commit()
 
     logger.info("Dropped card %s (%s) to group %s", card.card_code, card.character_name, chat_id)
+
+
+async def _handle_drop_failure(exc: Exception, chat_id: int, group_pk: int, schedule_id: int) -> None:
+    async with get_session() as session:
+        await session.execute(
+            update(DropSchedule)
+            .where(DropSchedule.id == schedule_id)
+            .values(status="failed", updated_at=utcnow())
+        )
+        if isinstance(exc, TelegramForbiddenError):
+            # Bot chiqarilgan/bloklangan: guruhni o'chirib qo'yishga ishonchli sabab.
+            group = await session.get(Group, group_pk)
+            if group is not None:
+                group.is_active = False
+                group.drop_enabled = False
+                group.bot_status = "kicked"
+                group.left_at = utcnow()
+                group.status_reason = f"Drop yuborilmadi: {str(exc)[:120]}"
+        await session.commit()
+
+    if isinstance(exc, TelegramBadRequest):
+        # Noto'g'ri rasm/xabar sog'lom guruhni o'chirmasligi kerak; "huquq yo'q" bo'lsa sabab yoziladi.
+        from utils.chat_guard import handle_chat_access_error
+
+        await handle_chat_access_error(exc, chat_id)
+    logger.warning("Drop yuborilmadi (chat %s): %s", chat_id, exc)
+
+
+# ---------------------------------------------------------------------------
+# 3. Rejalashtirilgan ommaviy yuborishlar (fonda: drop va auksionlarni to'xtatib qo'ymaydi)
+# ---------------------------------------------------------------------------
+async def _send_scheduled_message(bot: Bot, sm: ScheduledMessage) -> None:
+    sent_cnt = 0
+    targets: List[int] = []
+    async with get_session() as s_msg:
+        if sm.target_scope in ("users", "all"):
+            u_ids = (await s_msg.execute(select(User.telegram_id).where(User.is_banned.is_(False)))).scalars().all()
+            targets.extend(int(x) for x in u_ids)
+        if sm.target_scope in ("groups", "all"):
+            g_ids = (
+                await s_msg.execute(
+                    select(Group.telegram_chat_id).where(Group.is_active.is_(True), Group.is_banned.is_(False))
+                )
+            ).scalars().all()
+            targets.extend(int(x) for x in g_ids)
+    targets = list(dict.fromkeys(targets))
+
+    migrated_msgs: List[Tuple[int, int]] = []
+    sem = asyncio.Semaphore(4)
+
+    async def _send_one(cid: int) -> None:
+        nonlocal sent_cnt
+        async with sem:
+            target_cid = cid
+            for attempt in range(3):
+                try:
+                    if sm.from_chat_id and sm.forward_message_id:
+                        await bot.copy_message(chat_id=target_cid, from_chat_id=sm.from_chat_id, message_id=sm.forward_message_id)
+                    else:
+                        await bot.send_message(target_cid, sm.body)
+                    sent_cnt += 1
+                    break
+                except TelegramRetryAfter as exc:
+                    await asyncio.sleep(float(exc.retry_after) + 0.5)
+                except TelegramMigrateToChat as exc:
+                    new_cid = int(exc.migrate_to_chat_id)
+                    migrated_msgs.append((target_cid, new_cid))
+                    target_cid = new_cid
+                except Exception:
+                    if attempt == 0 and sm.from_chat_id and sm.forward_message_id and sm.body:
+                        try:
+                            await bot.send_message(target_cid, sm.body)
+                            sent_cnt += 1
+                        except Exception:
+                            pass
+                    break
+            await asyncio.sleep(0.05)
+
+    if targets:
+        await asyncio.gather(*[_send_one(c) for c in targets])
+
+    async with get_session() as s_done:
+        from services.group_migration import apply_group_migrations
+
+        await apply_group_migrations(s_done, migrated_msgs)
+        row = await s_done.get(ScheduledMessage, sm.id)
+        if row is not None:
+            row.status = "sent"
+            row.sent_count = sent_cnt
+        await s_done.commit()
+
+
+async def _announce_scheduled_quiz(bot: Bot, q) -> None:
+    async with get_session() as s_q:
+        qs_res = await GameplayService.get_quiz_with_questions(s_q, q.id)
+        q_targets: List[int] = []
+        if q.target_scope == "group" and q.target_group_id:
+            grp = await s_q.get(Group, q.target_group_id)
+            if grp and grp.is_active and not grp.is_banned:
+                q_targets.append(grp.telegram_chat_id)
+        else:
+            g_ids = (
+                await s_q.execute(
+                    select(Group.telegram_chat_id).where(Group.is_active.is_(True), Group.is_banned.is_(False))
+                )
+            ).scalars().all()
+            u_ids = (await s_q.execute(select(User.telegram_id).where(User.is_banned.is_(False)))).scalars().all()
+            q_targets.extend(int(x) for x in g_ids)
+            q_targets.extend(int(x) for x in u_ids)
+    q_targets = list(dict.fromkeys(q_targets))
+
+    _bot_un = await get_bot_username(bot)
+    q_text, q_markup = build_quiz_announcement(q, len(qs_res[1]) if qs_res else 0, _bot_un)
+    sem_q = asyncio.Semaphore(4)
+
+    async def _send_quiz_msg(cid: int) -> None:
+        async with sem_q:
+            target_cid = cid
+            for _attempt in range(2):
+                try:
+                    await bot.send_message(target_cid, q_text, reply_markup=q_markup)
+                    break
+                except TelegramRetryAfter as exc:
+                    await asyncio.sleep(float(exc.retry_after) + 0.5)
+                except TelegramMigrateToChat as exc:
+                    target_cid = int(exc.migrate_to_chat_id)
+                except Exception:
+                    break
+            await asyncio.sleep(0.05)
+
+    if q_targets:
+        await asyncio.gather(*[_send_quiz_msg(c) for c in q_targets])
 
 
 async def _process_v2_periodic_jobs(bot: Bot, tick: int) -> None:
@@ -358,6 +426,8 @@ async def _process_v2_periodic_jobs(bot: Bot, tick: int) -> None:
             )
             due_msgs = await CommunityService.get_due_scheduled_messages(session)
             due_quizzes = await GameplayService.get_due_scheduled_quizzes(session)
+            for sm in due_msgs:
+                sm.status = "sending"  # keyingi siklda qayta yuborilmasin
             for q in due_quizzes:
                 q.status = "active"
                 q.is_active = True
@@ -365,108 +435,10 @@ async def _process_v2_periodic_jobs(bot: Bot, tick: int) -> None:
             if finalized_auc or ending_auc_notifs or finalized_seasons or expired_bans or expired_ads or expired_ch.rowcount or due_msgs or due_quizzes:
                 await session.commit()
 
-        # Rejalashtirilgan xabarlarni yuborish
         for sm in due_msgs:
-            sent_cnt = 0
-            targets: List[int] = []
-            async with get_session() as s_msg:
-                if sm.target_scope in ("users", "all"):
-                    u_ids = (await s_msg.execute(select(User.telegram_id).where(User.is_banned.is_(False)))).scalars().all()
-                    targets.extend(int(x) for x in u_ids)
-                if sm.target_scope in ("groups", "all"):
-                    g_ids = (
-                        await s_msg.execute(
-                            select(Group.telegram_chat_id).where(Group.is_active.is_(True), Group.is_banned.is_(False))
-                        )
-                    ).scalars().all()
-                    targets.extend(int(x) for x in g_ids)
-            targets = list(dict.fromkeys(targets))
-
-            migrated_msgs: List[Tuple[int, int]] = []
-            sem = asyncio.Semaphore(4)
-
-            async def _send_one(cid: int) -> None:
-                nonlocal sent_cnt
-                async with sem:
-                    target_cid = cid
-                    for attempt in range(3):
-                        try:
-                            if sm.from_chat_id and sm.forward_message_id:
-                                await bot.copy_message(chat_id=target_cid, from_chat_id=sm.from_chat_id, message_id=sm.forward_message_id)
-                            else:
-                                await bot.send_message(target_cid, sm.body)
-                            sent_cnt += 1
-                            break
-                        except TelegramRetryAfter as exc:
-                            await asyncio.sleep(float(exc.retry_after) + 0.5)
-                        except TelegramMigrateToChat as exc:
-                            new_cid = int(exc.migrate_to_chat_id)
-                            migrated_msgs.append((target_cid, new_cid))
-                            target_cid = new_cid
-                        except Exception:
-                            if attempt == 0 and sm.from_chat_id and sm.forward_message_id and sm.body:
-                                try:
-                                    await bot.send_message(target_cid, sm.body)
-                                    sent_cnt += 1
-                                except Exception:
-                                    pass
-                            break
-                    await asyncio.sleep(0.05)
-
-            if targets:
-                await asyncio.gather(*[_send_one(c) for c in targets])
-
-            async with get_session() as s_done:
-                from services.group_migration import apply_group_migrations
-
-                await apply_group_migrations(s_done, migrated_msgs)
-                row = await s_done.get(ScheduledMessage, sm.id)
-                if row is not None:
-                    row.status = "sent"
-                    row.sent_count = sent_cnt
-                await s_done.commit()
-
-        # Rejalashtirilgan viktorinalarni e'lon qilish
+            spawn(_send_scheduled_message(bot, sm))
         for q in due_quizzes:
-            async with get_session() as s_q:
-                qs_res = await GameplayService.get_quiz_with_questions(s_q, q.id)
-                q_targets: List[int] = []
-                if q.target_scope == "group" and q.target_group_id:
-                    grp = await s_q.get(Group, q.target_group_id)
-                    if grp and grp.is_active and not grp.is_banned:
-                        q_targets.append(grp.telegram_chat_id)
-                else:
-                    g_ids = (
-                        await s_q.execute(
-                            select(Group.telegram_chat_id).where(Group.is_active.is_(True), Group.is_banned.is_(False))
-                        )
-                    ).scalars().all()
-                    u_ids = (await s_q.execute(select(User.telegram_id).where(User.is_banned.is_(False)))).scalars().all()
-                    q_targets.extend(int(x) for x in g_ids)
-                    q_targets.extend(int(x) for x in u_ids)
-            q_targets = list(dict.fromkeys(q_targets))
-
-            _bot_un = await get_bot_username(bot)
-            q_text, q_markup = build_quiz_announcement(q, len(qs_res[1]) if qs_res else 0, _bot_un)
-            sem_q = asyncio.Semaphore(4)
-
-            async def _send_quiz_msg(cid: int) -> None:
-                async with sem_q:
-                    target_cid = cid
-                    for _attempt in range(2):
-                        try:
-                            await bot.send_message(target_cid, q_text, reply_markup=q_markup)
-                            break
-                        except TelegramRetryAfter as exc:
-                            await asyncio.sleep(float(exc.retry_after) + 0.5)
-                        except TelegramMigrateToChat as exc:
-                            target_cid = int(exc.migrate_to_chat_id)
-                        except Exception:
-                            break
-                    await asyncio.sleep(0.05)
-
-            if q_targets:
-                await asyncio.gather(*[_send_quiz_msg(c) for c in q_targets])
+            spawn(_announce_scheduled_quiz(bot, q))
 
     # 2. Avtomatik kunlik backup + eski backuplarni tozalash (~24 soatda bir: 2880 tick * 30s)
     if tick > 0 and tick % 2880 == 120:
@@ -477,101 +449,116 @@ async def _process_v2_periodic_jobs(bot: Bot, tick: int) -> None:
 
 
 # ---------------------------------------------------------------------------
+# Alohida vazifalar
+# ---------------------------------------------------------------------------
+async def _refresh_translations(bot: Bot, tick: int) -> None:
+    from services.card_i18n_service import refresh_card_names
+
+    async with get_session() as session:
+        await refresh_card_names(session)
+
+
+async def _card_cycle(bot: Bot, tick: int) -> None:
+    from services.card_cycle_service import CardCycleService
+
+    async with get_session() as session:
+        await CardCycleService.apply_copy_limits_once(session)
+        await CardCycleService.expire_old_drops(bot, session)
+        await session.commit()
+
+
+async def _season_warning(bot: Bot, tick: int) -> None:
+    """Sezon tugashiga 1 kun qolganda sovrin karta tanlanmagan bo'lsa bosh adminga xabar."""
+    from services.admin_staff_service import AdminNotifier
+    from services.prize_service import WARNED_KEY, PrizeService
+
+    async with get_session() as session:
+        warn = await PrizeService.season_warning_text(session)
+        if warn is None:
+            return
+        season_id, warn_text = warn
+        await AdminNotifier.send(bot, "season", warn_text)
+        await SettingsService.set_value(session, WARNED_KEY, season_id)
+        await session.commit()
+
+
+async def _group_activity(bot: Bot, tick: int) -> None:
+    from services.group_activity_service import GroupActivityService
+
+    async with get_session() as session:
+        await GroupActivityService.flush(session)
+        if tick % 2880 == 7:
+            await GroupActivityService.cleanup(session)
+        await session.commit()
+
+
+async def _expire_deals(bot: Bot, tick: int) -> None:
+    async with get_session() as session:
+        expired = await OfferService.expire_stale_offers(session)
+        expired_transfers = await TransferService.expire_stale_transfers(session)
+        expired_trades = await AuctionWishlistService.expire_stale_trades(session)
+        if expired or expired_transfers or expired_trades:
+            await session.commit()
+
+
+async def _admin_feed(bot: Bot, tick: int) -> None:
+    from services.history_service import AdminFeedService
+
+    await AdminFeedService.run(bot)
+
+
+async def _hub_jobs(bot: Bot, tick: int) -> None:
+    from services.hub_service import HubService
+
+    await HubService.run_daily_top()
+    await HubService.run_tournament()
+    await HubService.close_due_polls()
+    await HubService.announce_auction_results()
+
+
+async def _fraud_recheck(bot: Bot, tick: int) -> None:
+    from services.fraud_guard_service import FraudGuardService
+
+    await FraudGuardService.recheck_rewarded_groups(bot)
+
+
+# (nomi, vazifa, qachon ishlaydi). Bir sikl = 30 soniya.
+_JOBS = (
+    ("kunlik jadval", lambda bot, tick: _daily_schedule_pass(bot), lambda t: True),
+    ("droplar", lambda bot, tick: _process_due_drops(bot), lambda t: True),
+    ("karta tarjimalari", _refresh_translations, lambda t: t % 10 == 1),
+    ("karta aylanishi", _card_cycle, lambda t: t % 120 == 3),
+    ("sezon ogohlantirishi", _season_warning, lambda t: t % 20 == 3),
+    ("guruh faolligi", _group_activity, lambda t: True),
+    ("eventlarni yakunlash", lambda bot, tick: finalize_ended_events(bot), lambda t: t % 2 == 0),
+    ("davriy ishlar", _process_v2_periodic_jobs, lambda t: True),
+    ("eskirgan takliflar", _expire_deals, lambda t: t % 10 == 0),
+    ("admin digest", _admin_feed, lambda t: t % 10 == 3),
+    ("kanal markazi", _hub_jobs, lambda t: t % 2 == 1),
+    ("nakrutka tekshiruvi", _fraud_recheck, lambda t: t % 720 == 5),
+)
+
+
+async def _run_tick(bot: Bot, tick: int) -> None:
+    """Har bir vazifa alohida himoyalangan: bittasi yiqilsa qolganlari ishlayveradi."""
+    for name, job, is_due in _JOBS:
+        if not is_due(tick):
+            continue
+        try:
+            await job(bot, tick)
+        except Exception:
+            logger.exception("Jadval vazifasi xatosi: %s", name)
+
+
+# ---------------------------------------------------------------------------
 # Asosiy sikl
 # ---------------------------------------------------------------------------
 async def run_scheduler_loop(bot: Bot, stop_event: asyncio.Event) -> None:
     logger.info("Drop scheduler loop started.")
     tick = 0
     while not stop_event.is_set():
-        try:
-            await _daily_schedule_pass(bot)
-            await _process_due_drops(bot)
-            if tick == 1 or tick % 10 == 1:
-                try:  # boshqa tillardagi karta nomlari (har ~5 daqiqada)
-                    from services.card_i18n_service import refresh_card_names
-
-                    async with get_session() as _is:
-                        await refresh_card_names(_is)
-                except Exception as exc:
-                    logger.debug("Karta tarjimalari yangilanmadi: %s", exc)
-            if tick == 3 or tick % 120 == 3:
-                try:  # nusxalar soni (6/5/4/3/2/1/1) — bir marta; olinmagan 7 kunlik droplarni qaytarish — har ~1 soatda
-                    from services.card_cycle_service import CardCycleService
-
-                    async with get_session() as _cs:
-                        await CardCycleService.apply_copy_limits_once(_cs)
-                        await CardCycleService.expire_old_drops(bot, _cs)
-                        await _cs.commit()
-                except Exception as exc:
-                    logger.warning("Karta aylanishi ishi xatosi: %s", exc)
-            if tick % 20 == 3:
-                try:  # sezon tugashiga 1 kun qolganda sovrin karta tanlanmagan bo'lsa katta adminga xabar
-                    from services.prize_service import PrizeService, WARNED_KEY
-                    from services.settings_service import SettingsService as _SetSvc
-
-                    async with get_session() as _ws:
-                        warn = await PrizeService.season_warning_text(_ws)
-                        if warn is not None:
-                            season_id, warn_text = warn
-                            from services.admin_staff_service import AdminNotifier
-
-                            await AdminNotifier.send(bot, "season", warn_text)
-                            await _SetSvc.set_value(_ws, WARNED_KEY, season_id)
-                            await _ws.commit()
-                except Exception as exc:
-                    logger.warning("Sezon ogohlantirishi xatosi: %s", exc)
-            try:  # guruh faolligi hisoblagichlarini bazaga yozish (har ~30 soniya) va eskilarini tozalash (kuniga 1 marta)
-                from services.group_activity_service import GroupActivityService
-
-                async with get_session() as _s:
-                    await GroupActivityService.flush(_s)
-                    if tick % 2880 == 7:
-                        await GroupActivityService.cleanup(_s)
-                    await _s.commit()
-            except Exception as exc:
-                logger.warning("Group activity flush xatosi: %s", exc)
-            if tick % 2 == 0:
-                await finalize_ended_events(bot)
-            await _process_v2_periodic_jobs(bot, tick)
-            # Muddati o'tgan takliflar/transferlar/tradelar ~5 daqiqada bir (10 tick * 30s)
-            if tick % 10 == 0:
-                async with get_session() as session:
-                    expired = await OfferService.expire_stale_offers(session)
-                    expired_transfers = await TransferService.expire_stale_transfers(session)
-                    expired_trades = await AuctionWishlistService.expire_stale_trades(session)
-                    if expired or expired_transfers or expired_trades:
-                        await session.commit()
-            # Adminlarga jonli harakatlar digesti (~5 daqiqada tekshiriladi, interval sozlamadan)
-            if tick % 10 == 3:
-                try:
-                    from services.history_service import AdminFeedService
-
-                    await AdminFeedService.run(bot)
-                except Exception as exc:
-                    logger.warning("Admin feed xatosi: %s", exc)
-            # Kanal va jamoa markazi: kunlik top, turnir, so'rovnoma natijasi, auksion natijalari (har ~1 daqiqa tekshiriladi)
-            if tick % 2 == 1:
-                try:
-                    from services.hub_service import HubService
-
-                    await HubService.run_daily_top()
-                    await HubService.run_tournament()
-                    await HubService.close_due_polls()
-                    await HubService.announce_auction_results()
-                except Exception as exc:
-                    logger.warning("Hub vazifalari xatosi: %s", exc)
-            # Mukofot olgan guruhlarni qayta tekshirish (~6 soatda bir): nakrutka belgilari
-            if tick % 720 == 5:
-                try:
-                    from services.fraud_guard_service import FraudGuardService
-
-                    await FraudGuardService.recheck_rewarded_groups(bot)
-                except Exception as exc:
-                    logger.warning("Fraud recheck xatosi: %s", exc)
-            tick += 1
-        except Exception as exc:
-            logger.exception("Scheduler loop error: %s", exc)
-
+        await _run_tick(bot, tick)
+        tick += 1
         try:
             await asyncio.wait_for(stop_event.wait(), timeout=30.0)
         except asyncio.TimeoutError:

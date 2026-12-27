@@ -22,18 +22,18 @@ from keyboards.v2 import admin_v2_home_kb
 from models.base import utcnow
 from models.card import Card
 from models.group import Group
-from models.schedule import ActiveDrop
 from models.user import User
 from services.admin_service import AdminService
 from services.card_service import CardService
 from services.community_service import CommunityService
+from services.drop_delivery import deliver_drop
 from services.drop_service import DropService
 from services.security_backup_service import SecurityBackupService
 from services.settings_service import SettingsService
 from utils.callback_data import AdminCb
 from utils.constants import PAGE_SIZE, get_rarity_meta
 from utils.formatting import esc, format_drop_message, format_group_settings
-from utils.tg_helpers import NotCommandFilter, edit_or_answer, get_bot_username, send_card_visual
+from utils.tg_helpers import NotCommandFilter, edit_or_answer, get_bot_username
 from utils.timeutils import fmt_tashkent
 
 logger = logging.getLogger(__name__)
@@ -424,14 +424,7 @@ async def cb_admin_group_control(callback: CallbackQuery, callback_data: AdminCb
             await session.commit()
             caption = format_drop_message(card, active_event=active_event, ad_footer=ad_footer)
             try:
-                msg = await send_card_visual(
-                    bot=callback.bot, chat_id=group.telegram_chat_id, image=card.image, caption=caption, reply_markup=None
-                )
-                async with get_session() as s2:
-                    d2 = await s2.get(ActiveDrop, drop.id)
-                    if d2:
-                        d2.telegram_message_id = msg.message_id
-                        await s2.commit()
+                await deliver_drop(callback.bot, group.telegram_chat_id, card, drop.id, caption)
                 await callback.answer("⚡ Drop guruhga yuborildi!", show_alert=True)
             except Exception:
                 await callback.answer("❌ Guruhga yuborib bo‘lmadi.", show_alert=True)

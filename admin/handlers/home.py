@@ -15,19 +15,19 @@ from database.session import get_session
 from keyboards.v2 import admin_v2_home_kb
 from models.card import Card
 from models.group import Group
-from models.schedule import ActiveDrop
 from models.user import User
 from models.v2_features import SecurityIncident, SupportTicket
 from services.admin_service import AdminService
 from services.card_service import CardService
 from services.community_service import CommunityService
+from services.drop_delivery import deliver_drop
 from services.drop_service import DropService
 from services.gameplay_service import GameplayService
 from services.settings_service import SettingsService
 from utils.constants import BOT_VERSION
 from utils.callback_data import AdminCb
 from utils.formatting import format_drop_message
-from utils.tg_helpers import edit_or_answer, get_bot_username, send_card_message
+from utils.tg_helpers import edit_or_answer, get_bot_username
 
 logger = logging.getLogger(__name__)
 router = Router(name="admin_home")
@@ -109,12 +109,11 @@ async def cmd_admin_instant_drop(message: Message, db_group: Optional[Group] = N
         await session.commit()
 
     caption = format_drop_message(card, active_event=active_event, ad_footer=ad_footer)
-    sent_msg = await send_card_message(message.bot, group.telegram_chat_id, card, caption, reply_markup=None)
-    async with get_session() as session:
-        d_row = await session.get(ActiveDrop, drop.id)
-        if d_row is not None:
-            d_row.telegram_message_id = sent_msg.message_id
-            await session.commit()
+    try:
+        await deliver_drop(message.bot, group.telegram_chat_id, card, drop.id, caption)
+    except Exception as exc:
+        logger.warning("Qo'lda drop yuborilmadi (%s): %s", group.telegram_chat_id, exc)
+        await message.answer("❌ Kartani yuborib bo‘lmadi. Bot huquqlarini tekshiring.")
 
 
 @router.callback_query(AdminCb.filter(F.section == "home"))

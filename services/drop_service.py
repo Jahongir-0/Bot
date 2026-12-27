@@ -386,6 +386,20 @@ class DropService:
         return drop
 
     @staticmethod
+    async def discard_failed_drop(session: AsyncSession, drop_id: int) -> None:
+        """Xabari yuborilmagan drop'ni bekor qiladi va sarflangan nusxani kartaga qaytaradi."""
+        drop = await session.get(ActiveDrop, drop_id)
+        if drop is None or drop.is_claimed:
+            return
+        await session.execute(
+            update(Card)
+            .where(Card.id == drop.card_id, Card.dropped_count > 0)
+            .values(dropped_count=Card.dropped_count - 1)
+        )
+        await session.delete(drop)
+        await session.flush()
+
+    @staticmethod
     async def _recent_drop_counts(session: AsyncSession, akey_fn, days: int = 7):
         """Oxirgi N kunda (barcha guruhlarda) har bir anime va personaj necha marta tushgani."""
         now_m = time_module.monotonic()

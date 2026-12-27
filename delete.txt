@@ -1,0 +1,7 @@
+Procfile
+AUDIT_REPORT.md
+docs/COPILOT_PROMPT.txt
+backups/anime_bot_backup_manual_20261219_125459.zip
+backups/anime_bot_backup_manual_20261220_184406.zip
+backups/anime_bot_backup_manual_20261220_184520.zip
+backups/anime_bot_backup_manual_20261220_184621.zip

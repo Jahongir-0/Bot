@@ -318,7 +318,7 @@ async def import_cards_from_zip(
             report.failed_files.append(f"{label} — rasm ZIP ichida topilmadi: {img_ref}")
             continue
         try:
-            jpeg = _to_jpeg(raw)
+            jpeg = await asyncio.to_thread(_to_jpeg, raw)
         except Exception as exc:
             report.failed += 1
             report.failed_files.append(f"{label} — rasm buzilgan yoki rasm emas ({exc})")

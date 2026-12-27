@@ -11,15 +11,15 @@ from database.session import get_session
 from keyboards.v2 import admin_undropped_cards_kb
 from models.card import Card
 from models.group import Group
-from models.schedule import ActiveDrop
 from services.admin_service import AdminService
 from services.card_service import CardService
 from services.community_service import CommunityService
+from services.drop_delivery import deliver_drop
 from services.drop_service import DropService
 from utils.callback_data import AdmV2Cb, AdminCb
 from utils.constants import PAGE_SIZE
 from utils.formatting import esc, format_drop_message
-from utils.tg_helpers import show_card_with_prompt, edit_or_answer, get_bot_username, send_card_visual
+from utils.tg_helpers import show_card_with_prompt, edit_or_answer, get_bot_username
 
 logger = logging.getLogger(__name__)
 router = Router(name="admin_v2_groups_drop")
@@ -104,14 +104,7 @@ async def cb_v2_group_drop_selected(callback: CallbackQuery, callback_data: AdmV
 
     caption = format_drop_message(card, active_event=active_event, ad_footer=ad_footer)
     try:
-        sent_msg = await send_card_visual(
-            bot=callback.bot, chat_id=group.telegram_chat_id, image=card.image, caption=caption, reply_markup=None
-        )
-        async with get_session() as s2:
-            d2 = await s2.get(ActiveDrop, drop.id)
-            if d2 is not None:
-                d2.telegram_message_id = sent_msg.message_id
-                await s2.commit()
+        await deliver_drop(callback.bot, group.telegram_chat_id, card, drop.id, caption)
     except Exception as exc:
         logger.warning("Failed dropping selected card %s to group %s: %s", card.id, group.telegram_chat_id, exc)
         await callback.answer("❌ Guruhga yuborib bo‘lmadi.", show_alert=True)

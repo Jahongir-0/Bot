@@ -12,7 +12,9 @@ from database.redis_client import init_lock_manager
 from database.seed import seed_initial_data
 from database.session import close_db, get_session, init_db
 from services.admin_service import AdminService
+from services.card_image_service import persist_local_images
 from services.gameplay_service import GameplayService
+from utils.background import spawn
 from utils.logging_config import setup_logging
 from webapp.server import start_webapp
 
@@ -206,7 +208,10 @@ async def main() -> None:
             f"• Tekshirilgan faol kartalar: <b>{sync_stats['checked']}</b>{error_note}",
         )
 
-    asyncio.create_task(_startup_card_channel_reconcile())
+    spawn(_startup_card_channel_reconcile())
+    admin_chat_id = next(iter(settings.admin_ids), None)
+    if admin_chat_id:
+        spawn(persist_local_images(bot, admin_chat_id))
 
     try:
         logger.info("Anime Card Collection bot is starting polling...")
