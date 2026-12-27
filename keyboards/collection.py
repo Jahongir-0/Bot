@@ -7,7 +7,7 @@ from aiogram.utils.keyboard import InlineKeyboardBuilder
 from models.card import Card
 from models.user_card import UserCard
 from services.collection_service import AnimeSection, CardVariant, CharacterSection, CharacterStack
-from utils.callback_data import AucCb, CollectionCb, NavCb, OfferCb, WishCb
+from utils.callback_data import AucCb, CollectionCb, NavCb, OfferCb, WishCb, GiveCb
 from utils.constants import get_rarity_meta, list_rarities
 from utils.formatting import level_badge, event_tag
 
@@ -368,6 +368,12 @@ def card_detail_kb(
         )
     builder.row(*row2)
     if not is_locked:
+        builder.row(
+            InlineKeyboardButton(
+                text="🎁 SOVG‘A QILISH",
+                callback_data=GiveCb(owner_id=owner_id, action="gift", user_card_id=user_card_id).pack(),
+            )
+        )
         builder.row(
             InlineKeyboardButton(
                 text="🛒 MARKETGA",

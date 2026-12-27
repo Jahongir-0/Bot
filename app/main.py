@@ -195,6 +195,15 @@ async def main() -> None:
             if had_error
             else ""
         )
+        quality_note = ""
+        try:
+            from services.card_quality_service import build_report
+
+            async with get_session() as session:
+                quality_note = await build_report(session)
+        except Exception:
+            logger.exception("Karta sifat hisobotida xato")
+
         await _edit_status(
             f"{heading}\n"
             f"• Tekshirilgan anime kartalar: <b>{profile_stats['checked_cards']}</b> ta\n"
@@ -205,7 +214,7 @@ async def main() -> None:
             f"• Yangi/tiklangan postlar: <b>{sync_stats['posted']}</b>\n"
             f"• Yangilangan kanal postlari: <b>{sync_stats['updated_posts']}</b>\n"
             f"• Sinxronlashda xato bo'lgan kartalar: <b>{sync_stats['failed']}</b>\n"
-            f"• Tekshirilgan faol kartalar: <b>{sync_stats['checked']}</b>{error_note}",
+            f"• Tekshirilgan faol kartalar: <b>{sync_stats['checked']}</b>{error_note}{quality_note}",
         )
 
     spawn(_startup_card_channel_reconcile())

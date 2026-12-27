@@ -14,6 +14,7 @@ from services.offer_service import OfferService
 from services.payment_service import PaymentService
 from services.ranking_service import RankingService
 from services.settings_service import SettingsService
+from services.stars_ledger_service import StarsLedgerService
 from services.transfer_service import TransferService
 from services.user_service import UserService
 
@@ -139,6 +140,14 @@ async def test_stars_payment_uses_admin_price_and_is_idempotent(db_session):
     order2, payload2, _ = await PaymentService.create_star_order(db_session, user.id, 7100, pkg["id"])
     assert await PaymentService.complete_star_payment(db_session, payload2, 7100, "XTR", 1, "charge-2", "p") is None
     assert await PaymentService.complete_star_payment(db_session, payload2, 7100, "USD", 77, "charge-3", "p") is None
+
+
+@pytest.mark.asyncio
+async def test_stars_ledger_records_each_charge_once(db_session):
+    user = await UserService.upsert_user(db_session, 7150, "ledger", "Ledger")
+
+    assert await StarsLedgerService.record(db_session, user.id, 20, "level", "charge-unique")
+    assert not await StarsLedgerService.record(db_session, user.id, 20, "level", "charge-unique")
 
 
 @pytest.mark.asyncio

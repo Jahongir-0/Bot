@@ -39,7 +39,7 @@ class OfferResult:
 
 class OfferService:
     @staticmethod
-    async def _refund_or_unlock_offer(
+    async def refund_or_unlock_offer(
         session: AsyncSession,
         off: Offer,
         tx_type: str,
@@ -78,7 +78,7 @@ class OfferService:
                 .values(status="expired", resolved_at=now, updated_at=now)
             )
             if upd.rowcount == 1:
-                await OfferService._refund_or_unlock_offer(
+                await OfferService.refund_or_unlock_offer(
                     session, off, "offer_expired_refund", "Expired offer escrow refund"
                 )
                 count += 1
@@ -306,6 +306,22 @@ class OfferService:
                 if offered_uc is None or offered_uc.user_id != offer.buyer_id:
                     return OfferResult(False, "Taklif qilingan karta endi mavjud emas.")
 
+            # Avval kartaning o'zi band qilinadi: bozorda shu payt sotilib ketmasin
+            if active_listing is not None:
+                claimed = await session.execute(
+                    update(CardListing)
+                    .where(CardListing.id == active_listing.id, CardListing.status == "active")
+                    .values(status="sold", buyer_id=offer.buyer_id, sold_at=now, updated_at=now)
+                )
+            else:
+                claimed = await session.execute(
+                    update(UserCard)
+                    .where(UserCard.id == uc.id, UserCard.user_id == actor_owner_id, UserCard.is_locked.is_(False))
+                    .values(is_locked=True, updated_at=now)
+                )
+            if claimed.rowcount != 1:
+                return OfferResult(False, "Karta hozirgina band bo‘ldi yoki sotildi.")
+
             upd = await session.execute(
                 update(Offer)
                 .where(Offer.id == offer_id, Offer.status == "pending")
@@ -313,12 +329,6 @@ class OfferService:
             )
             if upd.rowcount != 1:
                 return OfferResult(False, "Taklif allaqachon yakunlangan.")
-
-            if active_listing is not None:
-                active_listing.status = "sold"
-                active_listing.buyer_id = offer.buyer_id
-                active_listing.sold_at = now
-                active_listing.updated_at = now
 
             card = await session.get(Card, offer.card_id)
             offered_card = await session.get(Card, offered_uc.card_id) if offered_uc else None
@@ -359,7 +369,7 @@ class OfferService:
             for comp in competing:
                 comp.status = "cancelled"
                 comp.resolved_at = now
-                await OfferService._refund_or_unlock_offer(
+                await OfferService.refund_or_unlock_offer(
                     session, comp, "offer_refund", "Another offer accepted - escrow refunded"
                 )
 
@@ -462,7 +472,7 @@ class OfferService:
             if upd.rowcount != 1:
                 return OfferResult(False, "Taklif allaqachon yopilgan.")
 
-            await OfferService._refund_or_unlock_offer(
+            await OfferService.refund_or_unlock_offer(
                 session, offer, "offer_refund", "Offer rejected/cancelled - escrow refunded"
             )
             card = await session.get(Card, offer.card_id)

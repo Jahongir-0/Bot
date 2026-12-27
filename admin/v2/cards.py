@@ -427,28 +427,34 @@ async def fsm_v2_batch_input(message: Message, state: FSMContext) -> None:
                 dups += 1
                 continue
 
-            r_obj = rank_by_name.get(rarity.lower())
-            meta_r = get_rarity_meta(rarity)
-            base_val = int(rec.get("base_value") or (r_obj.get("base_value") if r_obj else meta_r.default_base_value) or meta_r.default_base_value)
-            drop_lim = int(rec.get("drop_limit") or (r_obj.get("drop_limit") if r_obj else meta_r.default_drop_limit) or meta_r.default_drop_limit)
-            drop_w = int((r_obj.get("drop_probability") if r_obj else meta_r.default_drop_weight) or meta_r.default_drop_weight)
-            desc = str(rec.get("description") or "").strip()
-            meta_json = {"description": desc} if desc else {}
-            card = await CardService.create_card(
-                session,
-                character_name=char_name,
-                anime_name=anime_name,
-                image=img_ref,
-                rarity=rarity,
-                base_value=base_val,
-                drop_weight=drop_w,
-                drop_limit=drop_lim,
-                media_type=mtype,
-                metadata_json=meta_json,
-                auto_fill_profile=True,
-            )
-            if not img_ref.startswith(("http://", "https://")):
-                card.image_file_id = img_ref
+            try:
+                async with session.begin_nested():  # bitta xato qator qolganlarini buzmaydi
+                    r_obj = rank_by_name.get(rarity.lower())
+                    meta_r = get_rarity_meta(rarity)
+                    base_val = int(rec.get("base_value") or (r_obj.get("base_value") if r_obj else meta_r.default_base_value) or meta_r.default_base_value)
+                    drop_lim = int(rec.get("drop_limit") or (r_obj.get("drop_limit") if r_obj else meta_r.default_drop_limit) or meta_r.default_drop_limit)
+                    drop_w = int((r_obj.get("drop_probability") if r_obj else meta_r.default_drop_weight) or meta_r.default_drop_weight)
+                    desc = str(rec.get("description") or "").strip()
+                    meta_json = {"description": desc} if desc else {}
+                    card = await CardService.create_card(
+                        session,
+                        character_name=char_name,
+                        anime_name=anime_name,
+                        image=img_ref,
+                        rarity=rarity,
+                        base_value=base_val,
+                        drop_weight=drop_w,
+                        drop_limit=drop_lim,
+                        media_type=mtype,
+                        metadata_json=meta_json,
+                        auto_fill_profile=True,
+                    )
+                    if not img_ref.startswith(("http://", "https://")):
+                        card.image_file_id = img_ref
+            except Exception as exc:
+                logger.exception("Ommaviy qo'shishda xato: %s", char_name)
+                failed_reasons.append(f"{char_name}: {str(exc)[:80]}")
+                continue
             existing_keys.add(dup_key)
             added += 1
 

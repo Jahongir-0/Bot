@@ -311,6 +311,15 @@ class UserService:
         return list(rows)
 
     @staticmethod
+    async def lock_user(session: AsyncSession, user_id: int) -> Optional[User]:
+        """Foydalanuvchi qatorini tranzaksiya tugaguncha qulflab, yangi holatini qaytaradi.
+
+        «Tekshir -> keyin ber» amallarida (bonus, limit, daraja) bot va WebApp'dan bir vaqtda
+        kelgan ikki so'rov mukofotni ikki marta olmasligi uchun.
+        """
+        return await session.get(User, user_id, with_for_update=True, populate_existing=True)
+
+    @staticmethod
     async def credit_coins(
         session: AsyncSession,
         user_id: int,

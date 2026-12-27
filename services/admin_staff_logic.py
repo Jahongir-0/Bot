@@ -181,6 +181,30 @@ ACTIONS: Dict[str, Tuple[str, int, str]] = {
     "admin_suspended": ("⏸ Admin to‘xtatildi", 0, "alerts"),
     "admin_resumed": ("▶️ Admin tiklandi", 0, "alerts"),
 }
+# WebApp yozgan nomlar -> umumiy amal nomi (XP, tarix va xavf nazorati bir xil ishlashi uchun)
+WEB_ALIASES: Dict[str, str] = {
+    "webapp_add_card": "create_card",
+    "webapp_clone_card": "create_card",
+    "webapp_batch_add": "batch_add_cards",
+    "webapp_edit_card": "edit_card",
+    "webapp_delete_card": "soft_delete_card",
+    "webapp_bulk_delete": "soft_delete_card",
+    "webapp_restore_card": "restore_card",
+    "webapp_priority_card": "set_priority_card",
+    "webapp_manual_drop": "manual_card_drop",
+    "webapp_give_vip": "vip_grant",
+    "webapp_revoke_vip": "vip_revoke",
+}
+
+
+def canonical_action(action_type: str, details: Optional[Dict[str, Any]] = None) -> Tuple[str, Dict[str, Any]]:
+    """(umumiy nom, tafsilot). WebApp'dan kelgani tafsilotda belgilanadi."""
+    name = WEB_ALIASES.get(action_type)
+    if name is None:
+        return action_type, dict(details or {})
+    return name, {**(details or {}), "source": "webapp"}
+
+
 BULK_ACTIONS = {"batch_add_cards", "zip_import", "json_import_cards"}
 DEFAULT_XP = 0   # ro'yxatda yo'q harakatlar XP bermaydi (avval 1 XP edi — mayda harakatlar bilan "nakrutka" bo'lardi)
 

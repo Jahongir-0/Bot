@@ -340,9 +340,17 @@ async def run_admin_xp_repair(session: AsyncSession) -> None:
     from services.admin_staff_service import AdminStaffService
     from services.settings_service import SettingsService
 
-    key = "admin_xp_rules_v2"
+    key = "admin_xp_rules_v3"
     if await SettingsService.get_value(session, key, False):
         return
+    from sqlalchemy import update
+
+    from models.admin import AdminAction
+    from services.admin_staff_logic import WEB_ALIASES
+
+    # Eski WebApp yozuvlari ham hisobga kirsin (avval ular uchun XP berilmagan)
+    for old, new in WEB_ALIASES.items():
+        await session.execute(update(AdminAction).where(AdminAction.action_type == old).values(action_type=new))
     cnt = await AdminStaffService.recalc_all(session)
     await SettingsService.set_value(session, key, True)
     logger.info("Adminlar XP si yangi qoidalar bilan qayta hisoblandi: %s ta profil", cnt)

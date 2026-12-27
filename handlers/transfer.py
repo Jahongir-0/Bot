@@ -232,6 +232,28 @@ async def cb_give_start(callback: CallbackQuery, state: FSMContext, db_user: Use
     )
 
 
+@router.callback_query(GiveCb.filter(F.action == "gift"))
+async def cb_give_from_card(callback: CallbackQuery, callback_data: GiveCb, state: FSMContext, db_user: User) -> None:
+    """Karta oynasidagi «Sovg'a qilish»: karta tanlangan, faqat qabul qiluvchi so'raladi."""
+    async with get_session() as session:
+        uc = await session.get(UserCard, callback_data.user_card_id)
+        card = await session.get(Card, uc.card_id) if uc and uc.user_id == db_user.id and not uc.is_locked else None
+    if card is None:
+        await callback.answer("Karta topilmadi yoki hozir band.", show_alert=True)
+        return
+    await state.clear()
+    await state.set_state(GiveStates.waiting_recipient)
+    await state.update_data(from_tg=db_user.telegram_id, price=0, uc_id=callback_data.user_card_id)
+    kb = InlineKeyboardBuilder()
+    kb.row(InlineKeyboardButton(text="❌ Bekor qilish", callback_data=GiveCb(owner_id=callback.from_user.id, action="cancel").pack()))
+    await callback.answer()
+    await callback.message.answer(
+        f"🎁 <b>{esc(card.character_name)}</b> kartasini kimga sovg‘a qilasiz?\n\n"
+        "Qabul qiluvchining <b>@username</b> yoki <b>ID</b> raqamini yozing.",
+        reply_markup=kb.as_markup(),
+    )
+
+
 @router.message(GiveStates.waiting_recipient, NotCommandFilter())
 async def fsm_give_recipient(message: Message, state: FSMContext, db_user: User) -> None:
     data = await state.get_data()
@@ -249,6 +271,11 @@ async def fsm_give_recipient(message: Message, state: FSMContext, db_user: User)
         return
     if recipient.id == db_user.id:
         await message.answer("❌ O‘zingizga karta bera olmaysiz. Boshqa foydalanuvchini yozing.")
+        return
+    if data.get("uc_id"):
+        res, text, markup = await _create_transfer_and_text(db_user, recipient.id, int(data["uc_id"]), 0)
+        await state.clear()
+        await message.answer(text, reply_markup=markup)
         return
     await state.update_data(to_user_id=recipient.id, from_tg=db_user.telegram_id, price=0)
     await state.set_state(GiveStates.waiting_name)
@@ -293,6 +320,14 @@ async def cb_give_pick(callback: CallbackQuery, callback_data: GiveCb, state: FS
         await callback.answer(res.message, show_alert=True)
         return
     await state.clear()
+    if int(data.get("price", 0)) > 0 and callback.message and callback.message.chat.type == "private":
+        # Pullik taklifni xaridor tasdiqlaydi: xabar unga borishi kerak
+        try:
+            await callback.bot.send_message(res.to_user.telegram_id, text, reply_markup=kb)
+            text, kb = "📨 Taklif xaridorga yuborildi. Javobini kuting (15 daqiqa).", back_home_kb(callback.from_user.id)
+        except Exception:
+            logger.info("Taklifni xaridorga yuborib bo'lmadi: %s", res.to_user.telegram_id, exc_info=True)
+            text, kb = "❌ Xaridorga xabar yetib bormadi. U botni ishga tushirgan bo‘lishi kerak.", back_home_kb(callback.from_user.id)
     await edit_or_answer(callback, text, reply_markup=kb)
 
 

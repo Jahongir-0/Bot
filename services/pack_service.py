@@ -85,7 +85,7 @@ class PackService:
         }
         if _scaled:
             weights = _scaled
-        user = await session.get(User, user_id)
+        user = await UserService.lock_user(session, user_id)
         if user is None:
             return PackOpenResult(success=False, message="Foydalanuvchi topilmadi.")
 

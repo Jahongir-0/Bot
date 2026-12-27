@@ -162,14 +162,9 @@ class TransferService:
             for off in pending_offers:
                 off.status = "cancelled"
                 off.resolved_at = now
-                await UserService.credit_coins(
-                    session=session,
-                    user_id=off.buyer_id,
-                    amount=off.amount,
-                    tx_type="offer_refund",
-                    description="Card transferred - offer refunded",
-                    reference_id=f"offer:{off.id}",
-                )
+                from services.offer_service import OfferService
+
+                await OfferService.refund_or_unlock_offer(session, off, "offer_refund", "Card transferred - offer refunded")
 
             dup = None
             if await UserService.owns_card(session, trf.to_user_id, card.id):

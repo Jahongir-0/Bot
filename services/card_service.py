@@ -698,6 +698,15 @@ class CardService:
                 if value and value.casefold() not in alias_keys:
                     alias_keys.add(value.casefold())
                     aliases.append(value)
+            # Allaqachon o'zbekcha (masalan admin qo'lda yozgan) matn ustidan yozilmaydi
+            from services.anime_profile_service import _looks_uzbek
+
+            if any(
+                _looks_uzbek((card.metadata_json or {}).get("description"))
+                for card in group
+                if isinstance(card.metadata_json, dict)
+            ):
+                description = ""
             if not description and not aliases:
                 checked_cards += len(group)
                 continue
@@ -821,14 +830,9 @@ class CardService:
         ).scalars().all()
         for off in pending_offers:
             off.status = "cancelled"
-            await UserService.credit_coins(
-                session=session,
-                user_id=off.buyer_id,
-                amount=off.amount,
-                tx_type="offer_refund",
-                description=f"Card {card.card_code} removed - offer refund",
-                reference_id=f"offer:{off.id}",
-            )
+            from services.offer_service import OfferService
+
+            await OfferService.refund_or_unlock_offer(session, off, "offer_refund", f"Card {card.card_code} removed - offer refund")
 
         owner_ids = set()
         for uc in copies:

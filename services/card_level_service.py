@@ -335,7 +335,8 @@ class CardLevelService:
     # ---------------------------------------------------------------- amallar
     @staticmethod
     async def upgrade_with_coins(session: AsyncSession, user_id: int, user_card_id: int) -> UpgradeResult:
-        uc = await session.get(UserCard, user_card_id)
+        await UserService.lock_user(session, user_id)
+        uc = await session.get(UserCard, user_card_id, populate_existing=True)
         if uc is None or uc.user_id != user_id:
             return UpgradeResult(False, "Karta topilmadi.")
         card = await session.get(Card, uc.card_id)

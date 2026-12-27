@@ -82,7 +82,7 @@ class QuestService:
 
     @staticmethod
     async def claim_all_quests(session: AsyncSession, user_id: int) -> Tuple[int, List[str]]:
-        user = await session.get(User, user_id)
+        user = await UserService.lock_user(session, user_id)
         if user is None:
             return 0, []
         items = await QuestService.get_user_quests(session, user)

@@ -123,7 +123,7 @@ class DailyQuestService:
     @staticmethod
     async def claim(session: AsyncSession, user_id: int, kind: str) -> Tuple[int, int]:
         """Bajarilgan vazifalar mukofotini (+hammasi bajarilsa qo'shimcha bonusni) beradi. (jami coin, vazifalar soni)."""
-        user = await session.get(User, user_id)
+        user = await UserService.lock_user(session, user_id)
         if user is None:
             return 0, 0
         key = "c" if kind == "d" else "wc"

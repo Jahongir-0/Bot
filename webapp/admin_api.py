@@ -93,6 +93,7 @@ async def _require_admin(
     uname = tg.get("username")
     is_super = _is_super_tg(tg)
     if is_super:
+        set_current_admin(int(tg["id"]))
         return tg, True, None
     is_adm, perms = await CommunityService.get_admin_permissions(session, uid, uname)
     if not is_adm:
@@ -100,6 +101,7 @@ async def _require_admin(
     perm_set = set(perms or [])
     if perm and not perm_ok(perm_set, perm, is_super=False):
         raise web.HTTPForbidden(text="Sizda bu amal uchun ruxsat yo‘q.")
+    set_current_admin(int(tg["id"]))  # qo'shgan/tahrirlagan admin kartaga yoziladi
     return tg, False, perm_set
 
 

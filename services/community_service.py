@@ -918,6 +918,9 @@ class CommunityService:
         new_value: Optional[dict] = None,
         details: Optional[dict] = None,
     ) -> None:
+        from services.admin_staff_logic import canonical_action
+
+        action_type, details = canonical_action(action_type, details)
         session.add(
             AdminAction(
                 admin_telegram_id=admin_tg_id,

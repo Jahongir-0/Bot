@@ -35,7 +35,7 @@ class DailyService:
             if not acquired:
                 return DailyClaimResult(False, "So‘rov bajarilmoqda, biroz kuting.")
 
-            user = await session.get(User, user_id)
+            user = await UserService.lock_user(session, user_id)
             if user is None:
                 return DailyClaimResult(False, "Foydalanuvchi topilmadi.")
 

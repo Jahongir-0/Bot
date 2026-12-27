@@ -97,7 +97,7 @@ class CoinGiftService:
         async with lock_mgr.lock(f"coin_gift:{from_user_id}", ttl_ms=5000) as acquired:
             if not acquired:
                 return False, "So‘rov bajarilmoqda, biroz kuting.", 0, 0
-            sender = await session.get(User, from_user_id)
+            sender = await UserService.lock_user(session, from_user_id)
             recipient = await session.get(User, to_user_id)
             if sender is None or recipient is None:
                 return False, "Foydalanuvchi topilmadi.", 0, 0

@@ -5,6 +5,7 @@ import logging
 from datetime import timedelta
 from typing import List, Optional, Tuple
 
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -22,23 +23,48 @@ KIND_LABELS = {"coins": "coin paketlari", "event": "eventlar", "vip": "VIP", "le
 
 class StarsLedgerService:
     @staticmethod
-    async def record(session: AsyncSession, user_id: int, stars: int, kind: str, charge_id: Optional[str]) -> None:
-        """Muvaffaqiyatli Stars to'lovini yozadi (bir xil chek ikki marta yozilmaydi)."""
+    async def record(
+        session: AsyncSession, user_id: int, stars: int, kind: str, charge_id: Optional[str]
+    ) -> bool:
+        """To'lovni atomik yozadi; mavjud chek uchun ``False`` qaytaradi."""
+        if stars <= 0:
+            return False
         try:
-            if stars <= 0:
-                return
-            if charge_id:
-                exists = (await session.execute(select(StarsSpend.id).where(StarsSpend.charge_id == charge_id))).first()
-                if exists:
-                    return
-            session.add(StarsSpend(user_id=user_id, stars=int(stars), kind=kind, charge_id=charge_id))
-            await session.flush()
+            async with session.begin_nested():
+                if charge_id:
+                    exists = (
+                        await session.execute(
+                            select(StarsSpend.id).where(StarsSpend.charge_id == charge_id)
+                        )
+                    ).first()
+                    if exists:
+                        return False
+                session.add(
+                    StarsSpend(
+                        user_id=user_id,
+                        stars=int(stars),
+                        kind=kind,
+                        charge_id=charge_id,
+                    )
+                )
+                await session.flush()
+        except IntegrityError:
+            return False
+
+        try:
             # Stars ishlatganlarga mavsum reytingida ozgina ko'proq ball
             from services.gameplay_service import GameplayService
 
             await GameplayService.add_stars_points(session, user_id, int(stars))
-        except Exception as exc:  # hisob xatosi to'lovni buzmasin
-            logger.warning("Stars hisobi yozilmadi: %s", exc)
+        except Exception:
+            logger.exception("Stars reyting balli yozilmadi (charge=%s)", charge_id)
+            raise
+        return True
+
+    @staticmethod
+    async def is_recorded(session: AsyncSession, charge_id: str) -> bool:
+        """Bu chek bo'yicha xizmat allaqachon berilganmi (Telegram xabarni qayta yuborishi mumkin)."""
+        return (await session.execute(select(StarsSpend.id).where(StarsSpend.charge_id == charge_id))).first() is not None
 
     @staticmethod
     async def ensure_backfill(session: AsyncSession) -> None:

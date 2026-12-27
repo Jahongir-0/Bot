@@ -153,6 +153,7 @@ class PassiveIncomeService:
     @staticmethod
     async def collect(session: AsyncSession, user: User, bot=None) -> Tuple[bool, str, int]:
         """(ok, xabar, olingan coin)"""
+        user = await UserService.lock_user(session, user.id)
         info = await PassiveIncomeService.status(session, user, bot)
         cfg = info["cfg"]
         if not cfg["enabled"]:

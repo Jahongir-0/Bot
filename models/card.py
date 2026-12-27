@@ -106,16 +106,33 @@ _SYNC_FIELDS = ("character_name", "anime_name", "image", "rarity", "base_value",
                 "media_type", "event_category_id", "added_by", "drop_limit", "is_event_card")
 
 
-def _mark_dirty_insert(mapper, connection, target) -> None:
-    try:
+def _queue_channel_sync(target) -> None:
+    """Darhol belgilaydi va COMMIT'dan keyin yana belgilaydi (ishchi eski ma'lumotni o'qib qolmasin)."""
+    from services.card_channel_service import mark_dirty
+
+    mark_dirty(int(target.id))
+    session = object_session(target)
+    if session is not None:
+        session.info.setdefault("card_dirty", set()).add(int(target.id))
+
+
+def _mark_dirty_after_commit(session) -> None:
+    ids = session.info.pop("card_dirty", None)
+    if ids:
         from services.card_channel_service import mark_dirty
 
-        mark_dirty(int(target.id))
+        for card_id in ids:
+            mark_dirty(card_id)
+
+
+def _mark_dirty_insert(mapper, connection, target) -> None:
+    try:
+        _queue_channel_sync(target)
     except Exception:  # pragma: no cover
         pass
 
 
-_EDIT_FIELDS = ("character_name", "anime_name", "image", "rarity", "base_value", "drop_limit", "media_type")
+_EDIT_FIELDS = ("character_name", "anime_name", "image", "rarity", "base_value", "drop_limit", "media_type", "aliases", "i18n")
 MAX_EDITORS = 8
 
 
@@ -138,7 +155,7 @@ def _stamp_editor(target, attrs) -> None:
     if admin_id == target.added_by and target.created_at is not None:
         from models.base import ensure_utc, utcnow
 
-        if (utcnow() - ensure_utc(target.created_at)).total_seconds() < 120:
+        if (utcnow() - ensure_utc(target.created_at)).total_seconds() < 20:
             return
     editors = [int(x) for x in (md.get("editors") or []) if str(x).lstrip("-").isdigit()]
     if admin_id in editors:
@@ -158,14 +175,15 @@ def _mark_dirty_update(mapper, connection, target) -> None:
         except Exception:  # pragma: no cover
             pass
         if any(attrs[f].history.has_changes() for f in _SYNC_FIELDS):
-            from services.card_channel_service import mark_dirty
-
-            mark_dirty(int(target.id))
+            _queue_channel_sync(target)
     except Exception:  # pragma: no cover
         pass
 
 
 from sqlalchemy import event as _sa_event  # noqa: E402
+from sqlalchemy.orm import Session as _OrmSession, object_session  # noqa: E402
+
+_sa_event.listen(_OrmSession, "after_commit", _mark_dirty_after_commit)
 
 _sa_event.listen(Card, "before_insert", _enforce_eternal_hidden)
 _sa_event.listen(Card, "before_update", _enforce_eternal_hidden)

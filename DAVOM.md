@@ -26,10 +26,27 @@ Bot va testlar ISHGA TUSHIRILMAGAN (muhitda kutubxonalar yo‘q edi).
 
 Tekshirilmagan qoldi: services/gameplay_service.py (rank/sezon/quiz qismi) — 4-bosqichda.
 
+## 3-bosqich (bajarildi)
+- Auksion stavka/yakunlash/bekor qilish, trade, taklif qabul qilishdagi poyga holatlari yopildi (qator qulfi, atomik UPDATE)
+- Karta-evaziga-karta taklifi bor kartani sovg‘a qilish / o‘chirish / olib qo‘yish qulardi
+## Karta bo‘limi (bajarildi)
+- Karta oynasida «Sovg‘a qilish» tugmasi; pullik taklif xaridorga yuboriladi
+- WebApp ishlari XP/tarix/xavf nazoratida hisoblanadi (eski yozuvlar bir marta qayta hisoblanadi)
+- Kanal posti tahrirdan keyin yangilanadi, tahrirlovchi ko‘rinadi, «avto» o‘chirilgan kanalga post ketmaydi
+- Inglizcha tavsif saqlanmaydi; admin yozgan o‘zbekcha matn ustidan yozilmaydi
+- Startupda takror/ma’lumotsiz/aliassiz kartalar ro‘yxati adminga chiqadi
+## Ochiq
+- Egasi «yo‘qolgan» deb aytgan boshqa funksiyalar: ro‘yxat kutilmoqda
+- Qo‘lda/JSON/ZIP/WebApp qo‘shishni real botda sinash
+
+## 4-bosqich (qisman)
+- Stars: VIP ikki marta berilishi va daraja uchun ortiqcha to‘lov qaytarilmasligi tuzatildi
+- Passiv daromad, vazifa, obuna bonusi, kunlik, paket limiti, daraja oshirish, coin yuborish: foydalanuvchi qatori qulflanadi
+
 ## Keyingi bosqichlar
 - [x] 2: drop, scheduler, event (quyida)
-- [ ] 3: iqtisod — market, auksion, trade, offer, transfer, stars (poyga holatlari, dublikat coin)
-- [ ] 4: o‘yinlar, quiz, reyting, nakrutka/chiter aniqlash
+- [x] 3: iqtisod (Stars to‘lovi va paketlar hali to‘liq ko‘rilmagan)
+- [~] 4: o‘yin limitlari, bonuslar, Stars (bajarildi); quiz, reyting, referal fermasi, turnir (qoldi)
 - [ ] 5: admin panel, admin kasblari, ruxsatlar, nazorat jurnali
 - [ ] 6: WebApp (server.py, admin_api.py, admin.js, index.html)
 - [ ] 7: matnlar va tugmalar dizayni (uz/en/ru), tezlik, katta fayllarni bo‘lish

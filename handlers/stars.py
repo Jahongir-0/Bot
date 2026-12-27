@@ -9,7 +9,6 @@ from database.session import get_session
 from keyboards.main_menu import back_home_kb
 from keyboards.market import stars_shop_kb
 from models.user import User
-from models.user_card import UserCard
 from services.community_service import CommunityService
 from services.card_level_service import CardLevelService
 from services.event_service import EventService, is_event_payload
@@ -175,6 +174,14 @@ async def on_successful_payment(message: Message, db_user: User) -> None:
         await _handle_event_payment(message, db_user)
         return
 
+    if sp.invoice_payload.startswith(("vip:", "lvl:")):
+        from services.stars_ledger_service import StarsLedgerService
+
+        async with get_session() as session:
+            if await StarsLedgerService.is_recorded(session, sp.telegram_payment_charge_id):
+                logger.info("Takroriy to'lov xabari e'tiborsiz qoldirildi (charge %s)", sp.telegram_payment_charge_id)
+                return
+
     if sp.invoice_payload.startswith("vip:"):
         await _handle_vip_payment(message, db_user)
         return
@@ -197,8 +204,15 @@ async def on_successful_payment(message: Message, db_user: User) -> None:
         if order is not None:
             from services.stars_ledger_service import StarsLedgerService
 
-            await StarsLedgerService.record(session, order.user_id, int(order.stars_amount), "coins", sp.telegram_payment_charge_id)
-            await session.commit()
+            recorded = await StarsLedgerService.record(
+                session, order.user_id, int(order.stars_amount), "coins", sp.telegram_payment_charge_id
+            )
+            if recorded:
+                await session.commit()
+            else:
+                await session.rollback()
+                already_processed = True
+                order = None
         else:
             await session.rollback()
             already_processed = await PaymentService.is_charge_processed(
@@ -258,8 +272,14 @@ async def _handle_event_payment(message: Message, db_user: User) -> None:
         if res.success:
             from services.stars_ledger_service import StarsLedgerService
 
-            await StarsLedgerService.record(session, db_user.id, int(sp.total_amount), "event", sp.telegram_payment_charge_id)
-            await session.commit()
+            if await StarsLedgerService.record(
+                session, db_user.id, int(sp.total_amount), "event", sp.telegram_payment_charge_id
+            ):
+                await session.commit()
+            else:
+                await session.rollback()
+                logger.info("Duplicate event Stars payment ignored (charge %s)", sp.telegram_payment_charge_id)
+                return
         else:
             await session.rollback()
 
@@ -317,8 +337,14 @@ async def _handle_level_payment(message: Message, db_user: User) -> None:
                 new_level = await CardLevelService.apply_stars_upgrade(session, db_user.id, int(parts[1]), int(parts[2]))
                 from services.stars_ledger_service import StarsLedgerService
 
-                await StarsLedgerService.record(session, db_user.id, int(sp.total_amount), "level", sp.telegram_payment_charge_id)
-                await session.commit()
+                if await StarsLedgerService.record(
+                    session, db_user.id, int(sp.total_amount), "level", sp.telegram_payment_charge_id
+                ):
+                    await session.commit()
+                else:
+                    await session.rollback()
+                    logger.info("Takroriy daraja to'lovi e'tiborsiz qoldirildi (charge %s)", sp.telegram_payment_charge_id)
+                    return
             else:
                 await session.rollback()
     if new_level:
@@ -326,12 +352,6 @@ async def _handle_level_payment(message: Message, db_user: User) -> None:
             f"🎉 To‘lov qabul qilindi! Karta darajasi <b>{new_level}</b> ga ko‘tarildi — "
             f"{CardLevelService.title_text(new_level)}"
         )
-        return
-    # Daraja allaqachon ko'tarilgan bo'lsa (takroriy xabar) hech narsa qilmaymiz; aks holda Stars qaytariladi
-    async with get_session() as session:
-        uc = await session.get(UserCard, int(parts[1])) if len(parts) == 4 and parts[1].isdigit() else None
-    if uc is not None and len(parts) == 4 and int(uc.level or 1) >= int(parts[2]):
-        logger.info("Takroriy daraja to'lovi xabari e'tiborsiz qoldirildi (charge %s)", sp.telegram_payment_charge_id)
         return
     try:
         await message.bot.refund_star_payment(user_id=message.from_user.id, telegram_payment_charge_id=sp.telegram_payment_charge_id)
@@ -354,7 +374,12 @@ async def _handle_vip_payment(message: Message, db_user: User) -> None:
             await CommunityService.grant_vip(session, u, tier_key, days=days)
             from services.stars_ledger_service import StarsLedgerService
 
-            await StarsLedgerService.record(session, u.id, int(sp.total_amount), "vip", sp.telegram_payment_charge_id)
+            if not await StarsLedgerService.record(
+                session, u.id, int(sp.total_amount), "vip", sp.telegram_payment_charge_id
+            ):
+                await session.rollback()
+                logger.info("Takroriy VIP to'lovi e'tiborsiz qoldirildi (charge %s)", sp.telegram_payment_charge_id)
+                return
             await CommunityService.notify_user(
                 session,
                 u.id,

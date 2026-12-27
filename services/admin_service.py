@@ -113,6 +113,9 @@ class AdminService:
         target_id: Optional[str] = None,
         details: Optional[dict] = None,
     ) -> None:
+        from services.admin_staff_logic import canonical_action
+
+        action_type, details = canonical_action(action_type, details)
         session.add(
             AdminAction(
                 admin_telegram_id=admin_telegram_id,
@@ -294,14 +297,9 @@ class AdminService:
         for off in pending:
             off.status = "cancelled"
             off.resolved_at = now
-            await UserService.credit_coins(
-                session=session,
-                user_id=off.buyer_id,
-                amount=off.amount,
-                tx_type="offer_refund",
-                description="Card removed by admin - offer refunded",
-                reference_id=f"offer:{off.id}",
-            )
+            from services.offer_service import OfferService
+
+            await OfferService.refund_or_unlock_offer(session, off, "offer_refund", "Card removed by admin - offer refunded")
         await session.execute(update(Offer).where(Offer.user_card_id == uc.id).values(user_card_id=None))
         card = await session.get(Card, card_id)
         if card is not None:

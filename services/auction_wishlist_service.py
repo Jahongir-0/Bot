@@ -242,7 +242,7 @@ class AuctionWishlistService:
     async def cancel_user_auction(
         session: AsyncSession, auction_id: int, user_id: int
     ) -> Tuple[bool, str]:
-        auc = await session.get(Auction, auction_id)
+        auc = await session.get(Auction, auction_id, with_for_update=True, populate_existing=True)
         if auc is None or auc.seller_user_id != user_id:
             return False, "Auksion topilmadi yoki sizga tegishli emas."
         if auc.status != "active":
@@ -282,7 +282,8 @@ class AuctionWishlistService:
         async with lock_mgr.lock(f"auction_bid:{auction_id}", ttl_ms=5000) as acquired:
             if not acquired:
                 return False, "Auksion yangilanmoqda, qayta urining."
-            auc = await session.get(Auction, auction_id)
+            # Qator bazada ham qulflanadi: ikki stavka oldingi liderga ikki marta pul qaytarmasin
+            auc = await session.get(Auction, auction_id, with_for_update=True, populate_existing=True)
             if auc is None or auc.status != "active" or ensure_utc(auc.ends_at) <= utcnow():
                 return False, "Auksion yakunlangan yoki topilmadi."
             if auc.seller_user_id and auc.seller_user_id == bidder.id:
@@ -518,7 +519,10 @@ class AuctionWishlistService:
         due = list(
             (
                 await session.execute(
-                    select(Auction).where(Auction.status == "active", Auction.ends_at <= now, Auction.finalized.is_(False))
+                    select(Auction)
+                    .where(Auction.status == "active", Auction.ends_at <= now, Auction.finalized.is_(False))
+                    .with_for_update(skip_locked=True)
+                    .execution_options(populate_existing=True)
                 )
             )
             .scalars()
@@ -615,7 +619,7 @@ class AuctionWishlistService:
 
     @staticmethod
     async def admin_finalize_auction(session: AsyncSession, auction_id: int) -> Tuple[bool, str]:
-        auc = await session.get(Auction, auction_id)
+        auc = await session.get(Auction, auction_id, with_for_update=True, populate_existing=True)
         if auc is None or auc.status != "active":
             return False, "Faol auksion topilmadi."
         await AuctionWishlistService._finalize_single_auction(session, auc)
@@ -624,7 +628,7 @@ class AuctionWishlistService:
 
     @staticmethod
     async def admin_cancel_auction(session: AsyncSession, auction_id: int) -> Tuple[bool, str]:
-        auc = await session.get(Auction, auction_id)
+        auc = await session.get(Auction, auction_id, with_for_update=True, populate_existing=True)
         if auc is None or auc.status != "active":
             return False, "Faol auksion topilmadi."
         if auc.highest_bidder_id and auc.bid_count > 0:
@@ -876,11 +880,14 @@ class AuctionWishlistService:
     ) -> Tuple[bool, str, Optional[CardTrade]]:
         if initiator_id == partner_id:
             return False, "O‘zingiz bilan trade qila olmaysiz.", None
-        uc = await session.get(UserCard, initiator_uc_id)
-        if uc is None or uc.user_id != initiator_id or uc.is_locked:
+        claimed = await session.execute(
+            update(UserCard)
+            .where(UserCard.id == initiator_uc_id, UserCard.user_id == initiator_id, UserCard.is_locked.is_(False))
+            .values(is_locked=True, card_state="LOCKED", updated_at=utcnow())
+        )
+        if claimed.rowcount != 1:
             return False, "Karta topilmadi yoki band.", None
-        uc.is_locked = True
-        uc.card_state = "LOCKED"
+        uc = await session.get(UserCard, initiator_uc_id, populate_existing=True)
         trade = CardTrade(
             initiator_user_id=initiator_id,
             partner_user_id=partner_id,
@@ -896,14 +903,16 @@ class AuctionWishlistService:
     async def confirm_trade(
         session: AsyncSession, trade_id: int, partner_id: int, partner_uc_id: int
     ) -> Tuple[bool, str]:
-        trade = await session.get(CardTrade, trade_id)
+        trade = await session.get(CardTrade, trade_id, with_for_update=True, populate_existing=True)
         if trade is None or trade.partner_user_id != partner_id or trade.status != "pending_pick":
             return False, "Almashuv topilmadi yoki yakunlangan."
         if ensure_utc(trade.expires_at) <= utcnow():
             return False, "Almashuv muddati tugagan."
 
         uc_init = await session.get(UserCard, trade.initiator_uc_id)
-        uc_part = await session.get(UserCard, partner_uc_id)
+        uc_part = await session.get(UserCard, partner_uc_id, with_for_update=True, populate_existing=True)
+        if uc_init is not None and uc_init.user_id != trade.initiator_user_id:
+            return False, "Taklif qilingan karta endi mavjud emas."
         if uc_init is None or uc_part is None or uc_part.user_id != partner_id or uc_part.is_locked:
             return False, "Tanlangan karta band yoki mavjud emas."
         if uc_init.card_id == uc_part.card_id:
@@ -1034,7 +1043,7 @@ class AuctionWishlistService:
     async def cancel_trade(
         session: AsyncSession, trade_id: int, initiator_id: int
     ) -> Tuple[bool, str]:
-        trade = await session.get(CardTrade, trade_id)
+        trade = await session.get(CardTrade, trade_id, with_for_update=True, populate_existing=True)
         if trade is None or trade.initiator_user_id != initiator_id:
             return False, "Almashuv taklifi topilmadi."
         if trade.status != "pending_pick":
@@ -1056,7 +1065,7 @@ class AuctionWishlistService:
                     select(CardTrade).where(
                         CardTrade.status == "pending_pick",
                         CardTrade.expires_at <= now,
-                    )
+                    ).with_for_update(skip_locked=True)
                 )
             )
             .scalars()

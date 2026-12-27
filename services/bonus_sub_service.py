@@ -162,6 +162,17 @@ class BonusSubService:
                 return False, "Siz hali obuna bo‘lmagansiz. Obuna bo‘lib, qayta tekshiring.", 0
 
         reward = min(MAX_REWARD, int(ch.bonus_coins))
+        # --- shu foydalanuvchining parallel so'rovlari navbatga qo'yiladi, holat qayta o'qiladi
+        await UserService.lock_user(session, user.id)
+        row = (
+            await session.execute(
+                select(BonusSubClaim)
+                .where(BonusSubClaim.telegram_id == tg_id, BonusSubClaim.channel_id == ch.id)
+                .execution_options(populate_existing=True)
+            )
+        ).scalar_one_or_none()
+        if row is not None and row.status == "claimed":
+            return False, "Siz bu bonusni allaqachon olgansiz (bir marta beriladi).", 0
         # --- kunlik umumiy chegara
         cap = await BonusSubService.daily_cap(session)
         since = utcnow() - timedelta(hours=24)

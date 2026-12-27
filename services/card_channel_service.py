@@ -31,6 +31,7 @@ logger = logging.getLogger(__name__)
 CONFIG_KEY = "card_channels"
 SEND_GAP = 3.2            # bitta kanalga xabarlar orasidagi minimal pauza (soniya)
 _DIRTY: Set[int] = set()
+_RETRIES: Dict[int, int] = {}
 _LAST_SEND: Dict[int, float] = {}
 _BACKFILL_TASKS: Dict[int, "asyncio.Task"] = {}
 _BACKFILL_STOP: Set[int] = set()
@@ -333,7 +334,7 @@ async def _sync_card_impl(bot, card_id: int, channels: Optional[List[Dict[str, A
             post = posts.get(chat_id)
             try:
                 if post is None:
-                    if not (ch.get("auto") or force_post):
+                    if not (ch.get("auto", True) or force_post):
                         continue
                     msg, is_photo = await _post(bot, chat_id, card, caption, markup)
                     try:
@@ -381,12 +382,33 @@ async def _sync_card_impl(bot, card_id: int, channels: Optional[List[Dict[str, A
                     continue
                 if post.cap_hash == cap_h and post.img_hash == img_h:
                     continue   # o'zgarish yo'q — ortiqcha so'rov yubormaymiz
-                if post.is_photo and post.img_hash != img_h:
+                if not post.is_photo and post.img_hash != img_h and card_image_ref(card):
+                    # Matnli postga rasm qo'shib bo'lmaydi: eskisi o'chirilib, rasmli qilib qayta yuboriladi
+                    await _call(lambda: bot.delete_message(chat_id, post.message_id), chat_id)
+                    msg, is_photo = await _post(bot, chat_id, card, caption, markup)
+                    post.message_id, post.is_photo = msg.message_id, is_photo
+                    post.cap_hash, post.img_hash = cap_h, img_h
+                    await session.commit()
+                    changed = True
+                    continue
+                if post.is_photo and post.img_hash != img_h and card_image_ref(card):
                     from aiogram.types import InputMediaPhoto
 
-                    await _call(lambda: bot.edit_message_media(
-                        InputMediaPhoto(media=card_image_ref(card), caption=caption), chat_id=chat_id, message_id=post.message_id,
-                        reply_markup=markup), chat_id)
+                    try:
+                        await _call(lambda: bot.edit_message_media(
+                            InputMediaPhoto(media=card_image_ref(card), caption=caption), chat_id=chat_id,
+                            message_id=post.message_id, reply_markup=markup), chat_id)
+                    except TelegramBadRequest as exc:
+                        if any(x in str(exc).lower() for x in ("not modified", "not found", "can't be edited")):
+                            raise
+                        # Rasm qabul qilinmadi: hech bo'lmasa matn yangilansin, rasm keyin qayta urinadi
+                        logger.warning("Karta %s rasmi postda almashmadi: %s", card_id, exc)
+                        await _call(lambda: bot.edit_message_caption(
+                            chat_id=chat_id, message_id=post.message_id, caption=caption, reply_markup=markup), chat_id)
+                        post.cap_hash = cap_h
+                        await session.commit()
+                        failed = True
+                        continue
                 elif post.is_photo:
                     await _call(lambda: bot.edit_message_caption(chat_id=chat_id, message_id=post.message_id, caption=caption,
                                                                     reply_markup=markup), chat_id)
@@ -550,7 +572,7 @@ async def reconcile_missing_cards(bot) -> int:
     for stale_card_id in stale_card_ids:
         cid = int(stale_card_id)
         if cid not in active_ids:
-            await sync_card(bot, cid, channels, force_post=True)
+            await sync_card(bot, cid, channels)
     for ch in channels:
         chat_id = int(ch["id"])
         existing = posted_by_chat.get(chat_id, set())
@@ -558,7 +580,7 @@ async def reconcile_missing_cards(bot) -> int:
             cid = int(card_id)
             if cid in existing:
                 continue
-            if await sync_card(bot, cid, [ch], force_post=True) == "posted":
+            if await sync_card(bot, cid, [ch]) == "posted":
                 sent += 1
     return sent
 
@@ -587,7 +609,7 @@ async def sync_all_active_cards(bot, return_details: bool = False):
     failed = 0
     for card_id in card_ids:
         try:
-            result = await sync_card(bot, int(card_id), channels, force_post=True)
+            result = await sync_card(bot, int(card_id), channels)
             if result in {"failed", "partial"}:
                 failed += 1
         except Exception:
@@ -645,7 +667,12 @@ async def run_worker(bot, stop_event: asyncio.Event) -> None:
         try:
             channels = await get_channels()
             for cid in sorted(batch):
-                await sync_card(bot, cid, channels)
+                if await sync_card(bot, cid, channels) in ("failed", "partial"):
+                    _RETRIES[cid] = _RETRIES.get(cid, 0) + 1
+                    if _RETRIES[cid] <= 3:
+                        _DIRTY.add(cid)
+                else:
+                    _RETRIES.pop(cid, None)
         except Exception:
             logger.exception("Karta kanali ishchisi xatosi")
 

@@ -93,15 +93,18 @@ def _clean_description(value: Any) -> str:
     return text[:1000]
 
 
+_UZ_WORDS = re.compile(
+    r"\b(va|bilan|uchun|uning|bo[‘’ʻ']lib|qahramon|qahramoni|o[‘’ʻ']rta|tug[‘’ʻ']ilgan|hisoblanadi|esa|ham|yilda|edi)\b"
+)
+
+
 def _looks_uzbek(value: str) -> bool:
+    """Matn lotin yozuvidagi o'zbekchami (inglizcha/ruscha matn adashib o'tmasin)."""
     text = str(value or "").casefold()
-    return bool(
-        re.search(r"[ʻ’]|o['‘’]|g['‘’]|sh|ch|ng['‘’]", text)
-        and re.search(
-            r"\b(bilan|uchun|bo‘lib|bo'lib|qahramon|o‘rta|o'rta|tug‘ilgan|tug'ilgan|anime)\b",
-            text,
-        )
-    )
+    markers = len(_UZ_WORDS.findall(text))
+    if re.search(r"[og][‘’ʻ']", text):
+        return markers >= 1
+    return markers >= 2
 
 
 def _translation_chunks(value: str, limit: int = 430) -> list[str]:
@@ -268,6 +271,8 @@ def _uzbek_facts(node: dict[str, Any]) -> list[dict[str, str]]:
 async def _build_profile(node: dict[str, Any], fallback_name: str) -> dict[str, Any]:
     original_description = _clean_description(node.get("description"))
     description, translated = await _translate_to_uzbek(original_description)
+    if not translated:
+        description = ""  # inglizcha matn saqlanmaydi; keyingi ishga tushishda qayta tarjima qilinadi
     return {
         "character_name": normalize_name(
             str((node.get("name") or {}).get("full") or fallback_name)
