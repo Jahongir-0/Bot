@@ -226,12 +226,11 @@ def test_startup_reconciles_card_channel_duplicates():
     from pathlib import Path
     source = (Path(__file__).resolve().parents[1] / "app" / "main.py").read_text(encoding="utf-8")
     assert "remove_duplicate_channel_posts(bot)" in source
-    assert "refresh_shared_profiles_from_api" in source
+    assert "refresh_shared_profiles_from_api" not in source
     assert "sync_all_active_cards(bot, return_details=True)" in source
-    assert "Karta ma’lumoti tekshirilmoqda" in source
-    assert "Faqat shu xabar yangilanmoqda" in source
-    assert "Yangilangan kanal postlari" in source
-    assert source.count("await bot.send_message(") == 1
+    assert "Karta ma’lumoti tekshirilmoqda" not in source
+    assert "Faqat shu xabar yangilanmoqda" not in source
+    assert source.count("await bot.send_message(") == 0
     assert source.count("sync_all_active_cards(bot, return_details=True)") == 1
     assert "reconcile_missing_cards(bot)" not in source
 

@@ -1,7 +1,5 @@
 import asyncio
-import html
 import logging
-import time
 
 from aiogram.types import BotCommand
 
@@ -98,73 +96,6 @@ async def main() -> None:
     channel_task = asyncio.create_task(card_channel_service.run_worker(bot, stop_event))
     await card_channel_service.resume_backfills(bot)
     async def _startup_card_channel_reconcile() -> None:
-        from services.admin_staff_service import AdminNotifier
-
-        status_messages: dict[int, int] = {}
-        for admin_id in await AdminNotifier.recipients("card_sync"):
-            try:
-                message = await bot.send_message(
-                    admin_id,
-                    "🃏 <b>Karta ma’lumotlarini tekshirish boshlandi.</b>\n"
-                    "AniList ma’lumotlari o‘zbekchaga o‘giriladi, tartiblanadi va barcha nusxalarga qo‘llanadi.",
-                )
-                status_messages[admin_id] = message.message_id
-            except Exception as exc:
-                logger.warning("Karta sinxronlash progress xabari yuborilmadi (%s): %s", admin_id, exc)
-
-        async def _edit_status(text: str) -> None:
-            for admin_id, message_id in list(status_messages.items()):
-                try:
-                    await bot.edit_message_text(
-                        chat_id=admin_id,
-                        message_id=message_id,
-                        text=text,
-                    )
-                except Exception as exc:
-                    if "not modified" not in str(exc).casefold():
-                        logger.warning(
-                            "Karta sinxronlash progress xabari tahrirlanmadi (%s): %s",
-                            admin_id,
-                            exc,
-                        )
-
-        last_progress_at = 0.0
-        profile_stats = {
-            "checked_cards": 0,
-            "updated_cards": 0,
-            "api_profiles": 0,
-            "failed_profiles": 0,
-        }
-        profile_error = False
-        try:
-            async def _profile_progress(
-                checked: int,
-                total: int,
-                character_name: str,
-                anime_name: str,
-            ) -> None:
-                nonlocal last_progress_at
-                now = time.monotonic()
-                if checked != total and now - last_progress_at < 1.0:
-                    return
-                last_progress_at = now
-                await _edit_status(
-                    f"🔄 <b>Karta ma’lumoti tekshirilmoqda: {checked}/{total}</b>\n"
-                    f"🎴 {html.escape(character_name)} · 📺 {html.escape(anime_name)}\n\n"
-                    "<i>Faqat shu xabar yangilanmoqda.</i>"
-                )
-
-            async with get_session() as session:
-                from services.card_service import CardService
-                profile_stats = await CardService.refresh_shared_profiles_from_api(
-                    session,
-                    progress=_profile_progress,
-                )
-                await session.commit()
-        except Exception:
-            profile_error = True
-            logger.exception("Karta profillarini startupda sinxronlashda xato")
-
         removed = 0
         duplicate_error = False
         try:
@@ -183,39 +114,13 @@ async def main() -> None:
             sync_error = True
             logger.exception("Karta kanalini startupda sinxronlashda xato")
 
-        had_error = profile_error or duplicate_error or sync_error or sync_stats["failed"] > 0
-        heading = (
-            "⚠️ <b>Karta ma’lumotlari sinxronlandi, lekin xatolar bor.</b>"
-            if had_error
-            else "✅ <b>Karta kanali sinxronlash tugadi.</b>"
-        )
-        error_note = (
-            "\n\n<i>Profil/dublikat/kanal bosqichlaridan birida xato bo‘ldi; "
-            "xabar va boshqa bosqichlar davom etdi. Batafsil bot loglarida.</i>"
-            if had_error
-            else ""
-        )
-        quality_note = ""
-        try:
-            from services.card_quality_service import build_report
-
-            async with get_session() as session:
-                quality_note = await build_report(session)
-        except Exception:
-            logger.exception("Karta sifat hisobotida xato")
-
-        await _edit_status(
-            f"{heading}\n"
-            f"• Tekshirilgan anime kartalar: <b>{profile_stats['checked_cards']}</b> ta\n"
-            f"• Yangilangan kartalar: <b>{profile_stats['updated_cards']}</b> ta\n"
-            f"• AniList'dan topilgan profillar: <b>{profile_stats['api_profiles']}</b> ta\n"
-            f"• AniList'da topilmagan profillar: <b>{profile_stats['failed_profiles']}</b> ta\n"
-            f"• O'chirilgan dublikat postlar: <b>{removed}</b>\n"
-            f"• Yangi/tiklangan postlar: <b>{sync_stats['posted']}</b>\n"
-            f"• Yangilangan kanal postlari: <b>{sync_stats['updated_posts']}</b>\n"
-            f"• Sinxronlashda xato bo'lgan kartalar: <b>{sync_stats['failed']}</b>\n"
-            f"• Tekshirilgan faol kartalar: <b>{sync_stats['checked']}</b>{error_note}{quality_note}",
-        )
+        if duplicate_error or sync_error or sync_stats["failed"] > 0:
+            logger.warning(
+                "Startup karta kanali sinxronlashida muammo: dublikat=%s, sync=%s, failed=%s",
+                duplicate_error,
+                sync_error,
+                sync_stats["failed"],
+            )
 
     spawn(_startup_card_channel_reconcile())
     admin_chat_id = next(iter(settings.admin_ids), None)
