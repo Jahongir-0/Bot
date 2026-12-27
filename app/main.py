@@ -110,9 +110,6 @@ async def main() -> None:
             removed = await card_channel_service.remove_duplicate_channel_posts(bot)
             if removed:
                 logger.warning("Bot ishga tushishida %s ta takroriy karta kanali posti o'chirildi", removed)
-            reconciled = await card_channel_service.reconcile_missing_cards(bot)
-            if reconciled:
-                logger.info("Karta kanallariga %s ta yetib qolgan karta postlandi", reconciled)
             sync_stats = await card_channel_service.sync_all_active_cards(bot, return_details=True)
             await AdminNotifier.send(
                 bot,
@@ -124,7 +121,7 @@ async def main() -> None:
                 f"• O'chirilgan dublikat postlar: <b>{removed}</b>\n"
                 f"• Yangi/tiklangan postlar: <b>{sync_stats['posted']}</b>\n"
                 f"• Yangilangan kanal postlari: <b>{sync_stats['updated_posts']}</b>\n"
-                f"• Yetib qolgan postlar: <b>{reconciled}</b>\n"
+                f"• Yetib qolgan postlar: <b>{sync_stats['posted']}</b>\n"
                 f"• Tekshirilgan faol kartalar: <b>{sync_stats['checked']}</b>",
             )
         except Exception:

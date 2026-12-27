@@ -428,14 +428,29 @@ async def remove_duplicate_channel_posts(bot) -> int:
                 extra_posts.append(post)
 
         for post in extra_posts:
+            deleted_from_telegram = True
             if bot is not None:
                 try:
-                    await _call(
+                    deleted_from_telegram = bool(await _call(
                         lambda p=post: bot.delete_message(p.chat_id, p.message_id),
                         int(post.chat_id),
+                    ))
+                except TelegramBadRequest as exc:
+                    text = str(exc).lower()
+                    deleted_from_telegram = "message to delete not found" in text
+                    if not deleted_from_telegram:
+                        logger.warning(
+                            "Dublikat kanal posti o'chirilmadi (card=%s, chat=%s, message=%s): %s",
+                            post.card_id, post.chat_id, post.message_id, exc,
+                        )
+                except TelegramForbiddenError as exc:
+                    deleted_from_telegram = False
+                    logger.warning(
+                        "Dublikat kanal posti uchun o'chirish huquqi yo'q (card=%s, chat=%s): %s",
+                        post.card_id, post.chat_id, exc,
                     )
-                except (TelegramBadRequest, TelegramForbiddenError):
-                    pass
+            if not deleted_from_telegram:
+                continue
             await session.delete(post)
             removed += 1
         if removed:

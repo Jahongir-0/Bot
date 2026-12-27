@@ -586,8 +586,8 @@
   ];
   const NAV_PERMS = {
     dash: null,
-    studio: "cards",
-    cards: "cards",
+    studio: "cards.add",
+    cards: "cards.view",
     users: "users",
     market: ["auction", "cards.botstore", "cards.event", "events"],
     settings: "settings",
@@ -707,17 +707,50 @@
 
   /* ==================== 1. DASHBOARD ==================== */
   async function renderDash(main) {
-    main.replaceChildren(h("div", { class: "adm-empty" }, "Statistika yuklanmoqda..."));
+    main.replaceChildren(
+      h("div", { class: "adm-dash-loading" },
+        h("span", { class: "adm-loading-mark" }, "A"),
+        h("b", {}, "Boshqaruv paneli tayyorlanmoqda"),
+        h("small", {}, "Ma’lumotlar bazadan aniq statistika olinmoqda…")
+      )
+    );
     try {
       const d = await admApi("/api/admin/dashboard");
       const k = d.kpis || {};
+      const p = d.personal || {};
+      const isFull = d.scope === "full";
+      const statusText = k.maintenance ? "Texnik rejim yoqilgan" : "Tizim normal ishlamoqda";
+      const hero = h("section", { class: "adm-hero" },
+        h("div", { class: "adm-hero-copy" },
+          h("span", { class: "adm-hero-eyebrow" }, isFull ? "BOSH ADMIN" : String(p.role || "ADMIN")),
+          h("h1", {}, `Salom, ${A.meta?.admin_name || "Admin"} 👋`),
+          h("p", {}, isFull
+            ? "Butun bot bo‘yicha holat, tezkor boshqaruv va admin faoliyati bir joyda."
+            : "Sizning ish natijalaringiz, ruxsatlaringiz va shaxsiy admin faolligingiz.")
+        ),
+        h("div", { class: `adm-system-pill ${k.maintenance ? "warn" : ""}` },
+          h("span", { class: "adm-status-dot" }),
+          statusText
+        )
+      );
+
+      const kpiItems = isFull
+        ? [
+            ["👥", "Foydalanuvchilar", k.users, `${fmtNum(k.active_24h)} faol · 24 soat`, "cyan"],
+            ["🎴", "Faol kartalar", k.cards, `${fmtNum(k.unreleased)} yangi · ${fmtNum(k.deleted)} arxiv`, "violet"],
+            ["🪙", "Tizimdagi coin", k.coins, `${fmtNum(k.copies)} nusxa kartalar`, "gold"],
+            ["🏘", "Guruhlar", k.groups, k.banned ? `${fmtNum(k.banned)} foydalanuvchi bloklangan` : "Bloklanganlar yo‘q", "green"],
+            ["🛒", "Bozor", k.listings, `${fmtNum(k.auctions)} auksion · ${fmtNum(k.events)} event`, "blue"],
+            ["🛟", "Murojaatlar", k.tickets, k.tickets ? "Javob talab qilinadi" : "Hammasi yopilgan", "rose"],
+          ]
+        : [
+            ["🎴", "Qo‘shgan kartalarim", p.cards_total, `${fmtNum(p.cards_active)} faol karta`, "violet"],
+            ["🆕", "Oxirgi 7 kun", p.cards_week, "Yangi qo‘shilgan kartalar", "cyan"],
+            ["⚡", "Amallarim", p.actions_total, `${fmtNum(p.actions_24h)} ta · 24 soat`, "gold"],
+            ["🔐", "Ruxsatlarim", p.permission_count, `${fmtNum(p.permissions?.length || 0)} ta bo‘limga ochiq`, "green"],
+          ];
       const kpiBox = h("div", { class: "adm-kpis" },
-        kpiCard("Foydalanuvchilar", k.users, `${fmtNum(k.active_24h)} faol (24s)`),
-        kpiCard("Guruhlar", k.groups, k.banned ? `${k.banned} bloklangan` : "Hammasi yaxshi"),
-        kpiCard("Kartalar", k.cards, `${fmtNum(k.dropped)} tushgan · ${fmtNum(k.unreleased)} yangi`),
-        kpiCard("Faol e’lonlar", k.listings, `${fmtNum(k.auctions)} auksion`),
-        kpiCard("Murojaatlar", k.tickets, k.tickets ? "Javob kutmoqda" : "Ochiq yo‘q"),
-        kpiCard("Jami coin", k.coins, k.maintenance ? "⚠️ Texnik rejim YOQ" : "🟢 Bot ishlamoqda")
+        ...kpiItems.map(([icon, label, value, sub, tone]) => kpiCard(label, value, sub, icon, tone))
       );
 
       const maxCnt = Math.max(1, ...(d.by_rank || []).map(x => Number(x.count || 0)));
@@ -732,47 +765,98 @@
         })
       );
 
+      const quickDefs = [
+        ["studio", "➕", "Karta qo‘shish", "Yangi karta yaratish", "gold"],
+        ["cards", "🗂", "Kartalar", "Katalogni boshqarish", "violet"],
+        ["users", "👥", "Foydalanuvchilar", "Qidirish va boshqarish", "cyan"],
+        ["broadcast", "📣", "Xabar yuborish", "E’lon yoki xabar", "green"],
+        ["support", "🛟", "Murojaatlar", "Javob talab qilganlar", "blue"],
+        ["groups", "🏘", "Guruhlar", "Guruhlar holati", "rose"],
+      ];
       const quick = h("div", { class: "adm-quick-grid" },
-        h("button", { class: "adm-btn gold", onclick: () => { A.view = "studio"; renderShell(); } }, "➕ Karta qo‘shish"),
-        h("button", { class: "adm-btn ghost", onclick: () => { A.view = "cards"; renderShell(); } }, "🗂 Kartalar"),
-        h("button", { class: "adm-btn ghost", onclick: () => { A.view = "broadcast"; renderShell(); } }, "📣 Xabar yuborish"),
-        h("button", {
-          class: k.maintenance ? "adm-btn ok" : "adm-btn danger",
+        ...quickDefs.filter(([id]) => navAllowed(id)).map(([id, icon, title, sub, tone]) =>
+          h("button", {
+            class: `adm-quick ${tone}`,
+            onclick: () => { A.view = id; renderShell(); }
+          },
+            h("span", { class: "adm-quick-icon" }, icon),
+            h("span", {}, h("b", {}, title), h("small", {}, sub)),
+            h("span", { class: "adm-quick-arrow" }, "›")
+          )
+        )
+      );
+      if (isFull) {
+        quick.append(h("button", {
+          class: `adm-quick ${k.maintenance ? "green" : "rose"}`,
           onclick: async () => {
             await admApi("/api/admin/settings", "POST", { section: "maintenance", data: { enabled: !k.maintenance } });
             notify(k.maintenance ? "Texnik rejim o‘chirildi ✅" : "Texnik rejim yoqildi ⚠️");
             renderDash(main);
           }
-        }, k.maintenance ? "🟢 Botni ochish" : "🛠 Texnik rejim")
-      );
+        },
+          h("span", { class: "adm-quick-icon" }, k.maintenance ? "🟢" : "🛠"),
+          h("span", {}, h("b", {}, k.maintenance ? "Botni ochish" : "Texnik rejim"), h("small", {}, "Tizim holatini boshqarish")),
+          h("span", { class: "adm-quick-arrow" }, "›")
+        ));
+      }
 
       const recent = h("div", { class: "adm-list" },
-        ...(d.recent_actions || []).slice(0, 8).map(a =>
+        ...(d.recent_actions || []).map(a =>
           h("div", { class: "adm-row" },
+            h("span", { class: "adm-action-mark" }, "⚡"),
             h("div", { class: "adm-row-main" },
-              h("b", {}, `${a.action} · ${a.target}`),
-              h("small", {}, `Admin ${a.admin_id} · ${(a.at || "").slice(0, 16).replace("T", " ")}`)
+              h("b", {}, `${a.action}`),
+              h("small", {}, `${a.target} · ${(a.at || "").slice(0, 16).replace("T", " ")}`)
             )
           )
-        )
+        ),
+        ...(d.recent_actions?.length ? [] : [
+          h("div", { class: "adm-dash-empty" }, "Hozircha amallar tarixi yo‘q.")
+        ])
+      );
+
+      const personalCard = h("div", { class: "adm-profile-card" },
+        h("div", { class: "adm-profile-level" }, String(p.level || 1)),
+        h("div", { class: "adm-profile-copy" },
+          h("small", {}, "ADMIN PROFILI"),
+          h("b", {}, `${String(p.role || "Admin")} · Level ${p.level || 1}`),
+          h("span", {}, `${fmtNum(p.xp)} XP · ${fmtNum(p.actions_total)} ta amal`)
+        ),
+        h("div", { class: "adm-profile-badge" }, isFull ? "FULL ACCESS" : `${p.permission_count || 0} RUXSAT`)
       );
 
       main.replaceChildren(
+        hero,
         h("div", { class: "adm-section-head" },
-          h("div", {}, h("h3", {}, "Boshqaruv paneli"), h("p", {}, "Bot va WebApp real vaqtda bitta bazada ishlaydi."))
+          h("div", {}, h("h3", {}, isFull ? "Tizim statistikasi" : "Mening statistikam"), h("p", {}, "Yuqori aniqlikdagi, ruxsat bo‘yicha filtrlangan ma’lumotlar."))
         ),
         kpiBox,
-        h("div", { class: "adm-panel" }, h("b", { style: "display:block;margin-bottom:10px" }, "Tezkor boshqaruv"), quick),
-        h("div", { class: "adm-panel" }, h("b", { style: "display:block;margin-bottom:4px" }, "Ranklar bo‘yicha kartalar"), chart),
-        h("div", { class: "adm-panel" }, h("b", { style: "display:block;margin-bottom:10px" }, "Oxirgi admin amallari"), recent)
+        h("div", { class: "adm-panel dash-wide" },
+          h("div", { class: "adm-panel-title" }, h("b", {}, "Tezkor boshqaruv"), h("small", {}, "Faqat sizga ochiq bo‘limlar")),
+          quick
+        ),
+        h("div", { class: "adm-dash-columns" },
+          h("div", { class: "adm-panel" },
+            h("div", { class: "adm-panel-title" }, h("b", {}, isFull ? "Ranklar bo‘yicha katalog" : "Men qo‘shgan ranklar"), h("small", {}, "Faol kartalar")),
+            chart
+          ),
+          personalCard,
+          h("div", { class: "adm-panel" },
+            h("div", { class: "adm-panel-title" }, h("b", {}, isFull ? "Oxirgi admin amallari" : "Mening oxirgi amallarim"), h("small", {}, "8 ta yozuv")),
+            recent
+          )
+        )
       );
     } catch (e) {
       main.replaceChildren(h("div", { class: "adm-empty" }, e.message));
     }
   }
-  function kpiCard(label, val, sub) {
-    return h("div", { class: "adm-kpi" },
-      h("small", {}, label),
+  function kpiCard(label, val, sub, icon = "•", tone = "violet") {
+    return h("div", { class: `adm-kpi ${tone}` },
+      h("div", { class: "adm-kpi-head" },
+        h("span", { class: "adm-kpi-icon" }, icon),
+        h("small", {}, label)
+      ),
       h("b", {}, fmtNum(val)),
       sub ? h("div", { class: "adm-kpi-sub" }, sub) : null
     );

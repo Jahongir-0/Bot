@@ -18,7 +18,7 @@ from sqlalchemy import and_, case, desc, func, or_, select, update
 from admin.permissions import perm_ok
 from config.settings import get_settings
 from database.session import get_session
-from models.admin import AdminAction
+from models.admin import AdminAction, AdminProfile
 from models.base import ensure_utc, utcnow
 from models.card import Card
 from models.event_category import EventCategory
@@ -29,6 +29,7 @@ from models.transaction import CoinTransaction
 from models.user import User
 from models.user_card import UserCard
 from models.v2_features import Auction, BotStoreListing, ForcedChannel, SupportTicket
+from models.v2_features import AdminRole
 from services.admin_service import AdminService
 from services.auction_wishlist_service import AuctionWishlistService
 from services.battle_service import BattleService
@@ -477,59 +478,130 @@ async def admin_me(request: web.Request) -> web.Response:
 
 async def admin_dashboard(request: web.Request) -> web.Response:
     async with get_session() as session:
-        await _require_admin(request, session)
+        tg, is_super, perms = await _require_admin(request, session)
         now = utcnow()
         day_ago = now - timedelta(hours=24)
+        week_ago = now - timedelta(days=7)
+        admin_id = int(tg.get("id") or 0)
 
-        total_users = int((await session.execute(select(func.count(User.id)))).scalar_one() or 0)
-        active_24h = int((await session.execute(select(func.count(User.id)).where(User.last_activity >= day_ago))).scalar_one() or 0)
-        banned_users = int((await session.execute(select(func.count(User.id)).where(User.is_banned.is_(True)))).scalar_one() or 0)
-        total_coins = int((await session.execute(select(func.coalesce(func.sum(User.coins), 0)))).scalar_one() or 0)
+        profile = (
+            await session.execute(select(AdminProfile).where(AdminProfile.telegram_id == admin_id))
+        ).scalar_one_or_none()
+        role = (
+            await session.execute(select(AdminRole).where(AdminRole.telegram_id == admin_id))
+        ).scalar_one_or_none()
 
-        total_cards = int((await session.execute(select(func.count(Card.id)).where(Card.is_deleted.is_(False)))).scalar_one() or 0)
-        dropped_cards = int((await session.execute(select(func.count(Card.id)).where(Card.is_deleted.is_(False), Card.dropped_count > 0))).scalar_one() or 0)
-        unreleased_cards = int((await session.execute(select(func.count(Card.id)).where(Card.is_deleted.is_(False), Card.dropped_count == 0, Card.is_available.is_(True)))).scalar_one() or 0)
-        deleted_cards = int((await session.execute(select(func.count(Card.id)).where(Card.is_deleted.is_(True)))).scalar_one() or 0)
-        total_copies = int((await session.execute(select(func.count(UserCard.id)).where(UserCard.card_state == "OWNED"))).scalar_one() or 0)
+        personal_stats = (
+            await session.execute(
+                select(
+                    func.count(Card.id),
+                    func.coalesce(func.sum(case((Card.created_at >= week_ago, 1), else_=0)), 0),
+                    func.coalesce(func.sum(case((Card.is_deleted.is_(False), 1), else_=0)), 0),
+                ).where(Card.added_by == admin_id)
+            )
+        ).one()
+        personal_actions = (
+            await session.execute(
+                select(
+                    func.count(AdminAction.id),
+                    func.coalesce(func.sum(case((AdminAction.created_at >= day_ago, 1), else_=0)), 0),
+                ).where(AdminAction.admin_telegram_id == admin_id)
+            )
+        ).one()
 
-        total_groups = int((await session.execute(select(func.count(Group.id)))).scalar_one() or 0)
-        active_listings = int((await session.execute(select(func.count(CardListing.id)).where(CardListing.status == "active"))).scalar_one() or 0)
-        active_auctions = int((await session.execute(select(func.count(Auction.id)).where(Auction.status == "active"))).scalar_one() or 0)
-        active_events = int((await session.execute(select(func.count(LimitedEvent.id)).where(LimitedEvent.status == "active"))).scalar_one() or 0)
-        open_tickets = int((await session.execute(select(func.count(SupportTicket.id)).where(SupportTicket.status == "open"))).scalar_one() or 0)
         maint = await SettingsService.get_value(session, "maintenance", {"enabled": False})
-
-        logs_rows = (
-            await session.execute(select(AdminAction).order_by(AdminAction.id.desc()).limit(10))
-        ).scalars().all()
+        log_query = select(AdminAction).order_by(AdminAction.id.desc()).limit(8)
+        if not is_super:
+            log_query = log_query.where(AdminAction.admin_telegram_id == admin_id)
+        logs_rows = (await session.execute(log_query)).scalars().all()
         ranks = await GameplayService.get_rank_definitions(session)
+        rank_query = (
+            select(Card.rarity, func.count(Card.id))
+            .where(Card.is_deleted.is_(False))
+            .group_by(Card.rarity)
+        )
+        if not is_super:
+            rank_query = rank_query.where(Card.added_by == admin_id)
         by_rank_rows = (
             await session.execute(
-                select(Card.rarity, func.count(Card.id))
-                .where(Card.is_deleted.is_(False))
-                .group_by(Card.rarity)
+                rank_query
             )
         ).all()
         by_rank = {str(r): int(n) for r, n in by_rank_rows}
 
+        personal = {
+            "cards_total": int(personal_stats[0] or 0),
+            "cards_week": int(personal_stats[1] or 0),
+            "cards_active": int(personal_stats[2] or 0),
+            "actions_total": int(personal_actions[0] or 0),
+            "actions_24h": int(personal_actions[1] or 0),
+            "level": int(profile.level or 1) if profile else 1,
+            "xp": int(profile.xp or 0) if profile else 0,
+            "role": "Bosh admin" if is_super else str(role.role_name if role else "Admin"),
+            "permission_count": len(perms or []) if not is_super else 0,
+            "permissions": [] if is_super else sorted(perms or []),
+            "last_action_at": (
+                ensure_utc(profile.last_action_at).isoformat()
+                if profile and profile.last_action_at else ""
+            ),
+        }
+        kpis: Dict[str, Any] = {
+            "maintenance": bool(isinstance(maint, dict) and maint.get("enabled")),
+        }
+        if is_super:
+            totals = (
+                await session.execute(
+                    select(
+                        func.count(User.id),
+                        func.coalesce(func.sum(case((User.last_activity >= day_ago, 1), else_=0)), 0),
+                        func.coalesce(func.sum(case((User.is_banned.is_(True), 1), else_=0)), 0),
+                        func.coalesce(func.sum(User.coins), 0),
+                    )
+                )
+            ).one()
+            card_totals = (
+                await session.execute(
+                    select(
+                        func.coalesce(func.sum(case((Card.is_deleted.is_(False), 1), else_=0)), 0),
+                        func.coalesce(func.sum(case((and_(Card.is_deleted.is_(False), Card.dropped_count > 0), 1), else_=0)), 0),
+                        func.coalesce(func.sum(case((and_(Card.is_deleted.is_(False), Card.dropped_count == 0, Card.is_available.is_(True)), 1), else_=0)), 0),
+                        func.coalesce(func.sum(case((Card.is_deleted.is_(True), 1), else_=0)), 0),
+                    )
+                )
+            ).one()
+            ops = (
+                await session.execute(
+                    select(
+                        select(func.count(UserCard.id)).where(UserCard.card_state == "OWNED").scalar_subquery(),
+                        select(func.count(Group.id)).scalar_subquery(),
+                        select(func.count(CardListing.id)).where(CardListing.status == "active").scalar_subquery(),
+                        select(func.count(Auction.id)).where(Auction.status == "active").scalar_subquery(),
+                        select(func.count(LimitedEvent.id)).where(LimitedEvent.status == "active").scalar_subquery(),
+                        select(func.count(SupportTicket.id)).where(SupportTicket.status == "open").scalar_subquery(),
+                    )
+                )
+            ).one()
+            kpis.update({
+                "users": int(totals[0] or 0),
+                "active_24h": int(totals[1] or 0),
+                "banned": int(totals[2] or 0),
+                "coins": int(totals[3] or 0),
+                "cards": int(card_totals[0] or 0),
+                "dropped": int(card_totals[1] or 0),
+                "unreleased": int(card_totals[2] or 0),
+                "deleted": int(card_totals[3] or 0),
+                "copies": int(ops[0] or 0),
+                "groups": int(ops[1] or 0),
+                "listings": int(ops[2] or 0),
+                "auctions": int(ops[3] or 0),
+                "events": int(ops[4] or 0),
+                "tickets": int(ops[5] or 0),
+            })
+
         return web.json_response({
-            "kpis": {
-                "users": total_users,
-                "active_24h": active_24h,
-                "banned": banned_users,
-                "coins": total_coins,
-                "cards": total_cards,
-                "dropped": dropped_cards,
-                "unreleased": unreleased_cards,
-                "deleted": deleted_cards,
-                "copies": total_copies,
-                "groups": total_groups,
-                "listings": active_listings,
-                "auctions": active_auctions,
-                "events": active_events,
-                "tickets": open_tickets,
-                "maintenance": bool(isinstance(maint, dict) and maint.get("enabled")),
-            },
+            "scope": "full" if is_super else "personal",
+            "kpis": kpis,
+            "personal": personal,
             "by_rank": [
                 {"name": str(r["name"]), "emoji": str(r.get("emoji") or "⭐"), "count": by_rank.get(str(r["name"]), 0)}
                 for r in sorted(ranks, key=lambda x: int(x.get("order", 99)))

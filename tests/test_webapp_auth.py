@@ -82,3 +82,29 @@ def test_user_webapp_api_sends_json_content_type():
     source = (Path(__file__).resolve().parents[1] / "webapp" / "index.html").read_text(encoding="utf-8")
     assert 'headers["Content-Type"] = "application/json"' in source
     assert "Content-Type" in source
+
+
+def test_admin_dashboard_scopes_global_and_personal_statistics():
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[1]
+    api = (root / "webapp" / "admin_api.py").read_text(encoding="utf-8")
+    js = (root / "webapp" / "static" / "admin.js").read_text(encoding="utf-8")
+
+    assert '"scope": "full" if is_super else "personal"' in api
+    assert '"permissions": [] if is_super else sorted(perms or [])' in api
+    assert "if is_super:" in api
+    assert 'studio: "cards.add"' in js
+    assert "quickDefs.filter(([id]) => navAllowed(id))" in js
+
+
+def test_webapp_card_gift_reuses_resolved_user_id():
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[1]
+    server_source = (root / "webapp" / "server.py").read_text(encoding="utf-8")
+    html_source = (root / "webapp" / "index.html").read_text(encoding="utf-8")
+
+    assert '"uid": other.id' in server_source
+    assert '{uid: who.uid, confirm: true}' in html_source
+    assert 'await loadMe()' in html_source

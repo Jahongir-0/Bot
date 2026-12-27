@@ -977,7 +977,11 @@ function openGift(c, target) {
       go.disabled = true;
       try {
         const r = await api(`/api/gift/${c.uc}`, "POST", {uid: target.uid, confirm: true});
-        if (r.ok) { burst(); tg?.HapticFeedback?.notificationOccurred("success"); await refreshHeader(); }
+        if (r.ok) {
+          burst();
+          tg?.HapticFeedback?.notificationOccurred("success");
+          await Promise.all([refreshHeader(), loadMe()]);
+        }
         show([], r.message);
       } catch (e) { show([], e.message); }
       finally { go.disabled = false; }
@@ -1000,8 +1004,12 @@ function openGift(c, target) {
       go.onclick = async () => {
         go.disabled = true;
         try {
-          const r = await api(`/api/gift/${c.uc}`, "POST", {to: name, confirm: true});
-          if (r.ok) { burst(); tg?.HapticFeedback?.notificationOccurred("success"); await load(true); }
+          const r = await api(`/api/gift/${c.uc}`, "POST", {uid: who.uid, confirm: true});
+          if (r.ok) {
+            burst();
+            tg?.HapticFeedback?.notificationOccurred("success");
+            await loadMe();
+          }
           show([], r.message);
         } catch (e) { show([], e.message); }
         finally { go.disabled = false; }

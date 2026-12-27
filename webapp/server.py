@@ -462,7 +462,12 @@ async def gift(request: web.Request) -> web.Response:
         if other is None or other.id == user.id or other.is_banned:
             return web.json_response({"ok": False, "message": tr("Bunday foydalanuvchi topilmadi.")})
         if not confirm:
-            return web.json_response({"ok": True, "name": other.first_name, "username": other.username or ""})
+            return web.json_response({
+                "ok": True,
+                "uid": other.id,
+                "name": other.first_name,
+                "username": other.username or "",
+            })
         async with _user_game_lock(user.id):
             res = await TransferService.create_pending_transfer(
                 session, user.id, other.id, int(request.match_info["uc_id"]))
@@ -480,7 +485,10 @@ async def gift(request: web.Request) -> web.Response:
             receiver_tg, f"🎁 {sender} sizga karta sovg‘a qildi: {card_name}", parse_mode=None)
     except Exception:
         logger.info("Sovg'a xabari yuborilmadi: %s", receiver_tg)
-    return web.json_response({"ok": True, "message": "🎁 ✅"})
+    return web.json_response({
+        "ok": True,
+        "message": f"🎁 {card_name} sovg‘a qilindi.",
+    })
 
 
 async def merge(request: web.Request) -> web.Response:
