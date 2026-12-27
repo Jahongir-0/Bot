@@ -22,15 +22,34 @@ from services.search_service import SearchService
 from services.security_backup_service import SecurityBackupService
 from services.transfer_service import TransferService
 from services.user_service import UserService
-from utils.callback_data import AdmV2Cb, CollectionCb, GiveCb
+from utils.callback_data import AdmV2Cb, CollectionCb, GiveCb, SearchCb, safe_callback_text
 from utils.constants import RankingMode
 from utils.formatting import format_profile_message
 from keyboards.v2 import admin_v2_cards_menu_kb
+from keyboards.collection import collection_summary_kb
 
 
 def test_admin_v2_cards_menu_keyboard_accepts_owner_only():
     markup = admin_v2_cards_menu_kb(7194951051)
     assert markup.inline_keyboard
+
+
+def test_search_callback_text_with_colon_is_safe_and_collection_has_search():
+    query = "Danganronpa: The Animation"
+    safe_query = safe_callback_text(query)
+    packed = SearchCb(owner_id=123, action="results", mode="cat_anime", query=safe_query, page=1).pack()
+    unpacked = SearchCb.unpack(packed)
+
+    assert ":" not in safe_query
+    assert "Danganronpa" in safe_query
+    assert ":" not in unpacked.query
+
+    markup = collection_summary_kb(123)
+    assert any(
+        button.text == "🔍 QIDIRISH"
+        for row in markup.inline_keyboard
+        for button in row
+    )
 
 
 @pytest.mark.asyncio
@@ -206,7 +225,9 @@ def test_startup_reconciles_card_channel_duplicates():
     source = (Path(__file__).resolve().parents[1] / "app" / "main.py").read_text(encoding="utf-8")
     assert "remove_duplicate_channel_posts(bot)" in source
     assert "reconcile_missing_cards(bot)" in source
-    assert "sync_all_active_cards(bot)" in source
+    assert "sync_all_active_cards(bot, return_details=True)" in source
+    assert "Yangilangan aliaslar" in source
+    assert "Yangilangan kanal postlari" in source
 
 
 @pytest.mark.asyncio

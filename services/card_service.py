@@ -418,7 +418,7 @@ class CardService:
         return len(siblings)
 
     @staticmethod
-    async def reconcile_shared_profiles(session: AsyncSession) -> int:
+    async def reconcile_shared_profiles(session: AsyncSession, return_details: bool = False):
         """Fill sibling variants from the newest description, aliases and i18n fields."""
         rows = (
             await session.execute(
@@ -466,6 +466,9 @@ class CardService:
             groups.append(group)
 
         updated = 0
+        profile_cards = 0
+        alias_cards = 0
+        alias_values: set[str] = set()
         for group in groups:
             if not group:
                 continue
@@ -510,18 +513,30 @@ class CardService:
                 if description and before_md != description:
                     md["description"] = description
                     card.metadata_json = md
-                if aliases and before_aliases != aliases:
+                alias_changed = bool(aliases and before_aliases != aliases)
+                if alias_changed:
                     card.aliases = list(aliases)
+                    alias_cards += 1
+                    alias_values.update(str(alias) for alias in aliases if str(alias).strip())
                 if i18n and before_i18n != i18n:
                     card.i18n = dict(i18n)
                 if (description and before_md != description) or (aliases and before_aliases != aliases) or (i18n and before_i18n != i18n):
                     updated += 1
+                    if (description and before_md != description) or (i18n and before_i18n != i18n):
+                        profile_cards += 1
                     try:
                         from services.card_channel_service import mark_dirty
                         mark_dirty(int(card.id))
                     except Exception:
                         pass
         await session.flush()
+        if return_details:
+            return {
+                "updated_cards": updated,
+                "profile_cards": profile_cards,
+                "alias_cards": alias_cards,
+                "alias_count": len(alias_values),
+            }
         return updated
 
     @staticmethod

@@ -287,7 +287,7 @@ async def _sync_card_impl(bot, card_id: int, channels: Optional[List[Dict[str, A
 
     channels = channels if channels is not None else await get_channels()
     if not channels:
-        return
+        return "skipped"
     channels = dedupe_channels(channels)
     async with get_session() as session:
         card = await session.get(Card, card_id)
@@ -303,7 +303,7 @@ async def _sync_card_impl(bot, card_id: int, channels: Optional[List[Dict[str, A
                     pass   # xabar allaqachon o'chirilgan yoki bot huquqi yo'q
                 await session.delete(p)
             await session.commit()
-            return
+            return "deleted"
         adder, title = await _adder_info(session, card)
         owners = await _owner_names(session, card_id)
         editors = await _editor_names(session, card)
@@ -321,6 +321,7 @@ async def _sync_card_impl(bot, card_id: int, channels: Optional[List[Dict[str, A
                     session.add(CardChannelPost(card_id=card_id, chat_id=chat_id, message_id=msg.message_id,
                                                 is_photo=is_photo, cap_hash=cap_h, img_hash=img_h))
                     await session.commit()
+                    result_status = "posted"
                     continue
                 if post.cap_hash == cap_h and post.img_hash == img_h:
                     continue   # o'zgarish yo'q — ortiqcha so'rov yubormaymiz
@@ -442,7 +443,6 @@ async def reconcile_missing_cards(bot) -> int:
     channels = await get_channels()
     if not channels:
         return 0
-    removed_duplicates = await remove_duplicate_channel_posts(bot)
     async with get_session() as session:
         card_ids = (
             await session.execute(
@@ -480,14 +480,14 @@ async def reconcile_missing_cards(bot) -> int:
                 continue
             await sync_card(bot, cid, [ch], force_post=True)
             sent += 1
-    return sent + removed_duplicates
+    return sent
 
 
-async def sync_all_active_cards(bot) -> int:
+async def sync_all_active_cards(bot, return_details: bool = False):
     """Force an initial channel consistency pass for every active card after startup."""
     channels = dedupe_channels(await get_channels())
     if not channels:
-        return 0
+        return {"checked": 0, "updated_posts": 0, "posted": 0} if return_details else 0
     async with get_session() as session:
         card_ids = (
             await session.execute(
@@ -496,8 +496,38 @@ async def sync_all_active_cards(bot) -> int:
                 .order_by(Card.id.asc())
             )
         ).scalars().all()
+        before_rows = (
+            await session.execute(select(CardChannelPost.card_id, CardChannelPost.chat_id,
+                                        CardChannelPost.cap_hash, CardChannelPost.img_hash))
+        ).all()
+    before = {
+        (int(card_id), int(chat_id)): (str(cap_hash or ""), str(img_hash or ""))
+        for card_id, chat_id, cap_hash, img_hash in before_rows
+    }
     for card_id in card_ids:
         await sync_card(bot, int(card_id), channels, force_post=True)
+    posted = updated = 0
+    async with get_session() as session:
+        after_rows = (
+            await session.execute(select(CardChannelPost.card_id, CardChannelPost.chat_id,
+                                        CardChannelPost.cap_hash, CardChannelPost.img_hash))
+        ).all()
+    after = {
+        (int(card_id), int(chat_id)): (str(cap_hash or ""), str(img_hash or ""))
+        for card_id, chat_id, cap_hash, img_hash in after_rows
+    }
+    posted = sum(1 for key in after if key not in before)
+    updated = sum(
+        1
+        for key, value in after.items()
+        if key in before and before[key] != value
+    )
+    if return_details:
+        return {
+            "checked": len(card_ids),
+            "updated_posts": updated,
+            "posted": posted,
+        }
     return len(card_ids)
 
 

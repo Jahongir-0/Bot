@@ -1,6 +1,13 @@
 from aiogram.filters.callback_data import CallbackData
 
 
+def safe_callback_text(value: str, max_bytes: int = 12) -> str:
+    """Telegram callback qiymatlariga xavfsiz, qisqa matn tayyorlaydi."""
+    safe = (value or "").replace(":", " ").replace("\n", " ").strip()
+    encoded = safe.encode("utf-8")[:max_bytes]
+    return encoded.decode("utf-8", errors="ignore")
+
+
 class NavCb(CallbackData, prefix="nav"):
     owner_id: int
     target: str

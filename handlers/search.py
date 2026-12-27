@@ -36,7 +36,7 @@ from services.card_level_service import CardLevelService
 from services.gameplay_service import GameplayService
 from services.search_service import SearchService
 from services.settings_service import SettingsService
-from utils.callback_data import NavCb, SearchCb
+from utils.callback_data import NavCb, SearchCb, safe_callback_text
 from utils.constants import PAGE_SIZE, get_rarity_meta, sync_runtime_ranks
 from utils.formatting import (
     esc,
@@ -155,7 +155,16 @@ async def _render_results(
             kb = InlineKeyboardMarkup(
                 inline_keyboard=[
                     *kb.inline_keyboard,
-                    [InlineKeyboardButton(text=f"📖 Katalogdagi mos kartalar ({catalog_total})", callback_data=SearchCb(owner_id=owner_id, action="results", mode=f"cat_{real_mode}", query=query, page=1).pack())],
+                    [InlineKeyboardButton(
+                        text=f"📖 Katalogdagi mos kartalar ({catalog_total})",
+                        callback_data=SearchCb(
+                            owner_id=owner_id,
+                            action="results",
+                            mode=f"cat_{real_mode}",
+                            query=safe_callback_text(query),
+                            page=1,
+                        ).pack(),
+                    )],
                 ]
             )
         await edit_or_answer(target, "\n".join(lines), reply_markup=kb)

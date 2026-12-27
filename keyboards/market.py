@@ -9,7 +9,7 @@ from models.market import Offer
 from models.user import User
 from services.market_service import BotSellQuote, ListingView
 from services.search_service import GlobalCardSearchItem
-from utils.callback_data import MarketCb, NavCb, OfferCb, RankingCb, SearchCb, StarsCb, TransferCb, WishCb
+from utils.callback_data import MarketCb, NavCb, OfferCb, RankingCb, SearchCb, StarsCb, TransferCb, WishCb, safe_callback_text
 from utils.constants import get_rank_name_by_order, get_rarity_meta, list_rarities
 
 
@@ -288,9 +288,7 @@ def search_rarity_kb(owner_id: int) -> InlineKeyboardMarkup:
 
 
 def _cb_q(text: str, max_bytes: int = 12) -> str:
-    safe = text.replace(":", " ")
-    encoded = safe.encode("utf-8")[:max_bytes]
-    return encoded.decode("utf-8", errors="ignore")
+    return safe_callback_text(text, max_bytes=max_bytes)
 
 
 def search_results_kb(

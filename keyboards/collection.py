@@ -65,7 +65,11 @@ def collection_summary_kb(owner_id: int) -> InlineKeyboardMarkup:
         InlineKeyboardButton(
             text="🔮 BIRLASHTIRISH",
             callback_data=CollectionCb(owner_id=owner_id, action="merge").pack(),
-        )
+        ),
+        InlineKeyboardButton(
+            text="🔍 QIDIRISH",
+            callback_data=NavCb(owner_id=owner_id, target="search").pack(),
+        ),
     )
     _footer(builder, owner_id, NavCb(owner_id=owner_id, target="profile").pack())
     return builder.as_markup()
