@@ -115,11 +115,25 @@ def build_caption(card: Card, adder_name: Optional[str] = None, adder_title: Opt
     owners = [str(x) for x in (owners or []) if x]
     editors = [str(x) for x in (editors or []) if x]
     desc = str(md.get("description") or "").strip()
+    facts: List[tuple[str, str]] = []
+    for item in (md.get("profile_facts") or [])[:6]:
+        if not isinstance(item, dict):
+            continue
+        label = str(item.get("label") or "").strip()
+        value = str(item.get("value") or "").strip()
+        if label and value:
+            facts.append((label, value))
 
     def _assemble(desc_len: int, owners_budget: int, editors_budget: int) -> str:
         lines = list(head)
         if desc_len > 0 and desc:
-            lines += ["", f"<i>{esc(desc[:desc_len])}{'…' if len(desc) > desc_len else ''}</i>"]
+            lines += [
+                "",
+                f"📝 <b>Tavsif:</b> <i>{esc(desc[:desc_len])}{'…' if len(desc) > desc_len else ''}</i>",
+            ]
+        if facts:
+            lines += ["", "📖 <b>Asosiy ma’lumotlar</b>"]
+            lines.extend(f"• <b>{esc(label)}:</b> {esc(value)}" for label, value in facts)
         lines.append("")
         lines += tail[:-1]
         if editors:
@@ -507,7 +521,7 @@ async def sync_all_active_cards(bot, return_details: bool = False):
     """Force an initial channel consistency pass for every active card after startup."""
     channels = dedupe_channels(await get_channels())
     if not channels:
-        return {"checked": 0, "updated_posts": 0, "posted": 0} if return_details else 0
+        return {"checked": 0, "updated_posts": 0, "posted": 0, "failed": 0} if return_details else 0
     async with get_session() as session:
         card_ids = (
             await session.execute(
@@ -524,8 +538,13 @@ async def sync_all_active_cards(bot, return_details: bool = False):
         (int(card_id), int(chat_id)): (str(cap_hash or ""), str(img_hash or ""))
         for card_id, chat_id, cap_hash, img_hash in before_rows
     }
+    failed = 0
     for card_id in card_ids:
-        await sync_card(bot, int(card_id), channels, force_post=True)
+        try:
+            await sync_card(bot, int(card_id), channels, force_post=True)
+        except Exception:
+            failed += 1
+            logger.exception("Bitta kartani kanal bilan sinxronlashda xato: %s", card_id)
     posted = updated = 0
     async with get_session() as session:
         after_rows = (
@@ -547,6 +566,7 @@ async def sync_all_active_cards(bot, return_details: bool = False):
             "checked": len(card_ids),
             "updated_posts": updated,
             "posted": posted,
+            "failed": failed,
         }
     return len(card_ids)
 

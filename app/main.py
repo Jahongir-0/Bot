@@ -1,6 +1,7 @@
 import asyncio
 import html
 import logging
+import time
 
 from aiogram.types import BotCommand
 
@@ -97,24 +98,51 @@ async def main() -> None:
     async def _startup_card_channel_reconcile() -> None:
         from services.admin_staff_service import AdminNotifier
 
-        await AdminNotifier.send(
-            bot,
-            "card_sync",
-            "🃏 <b>Karta kanali sinxronlash boshlandi.</b>\n"
-            "Takroriy postlar, barcha faol kartalarning ma'lumoti va aliaslari AniList orqali tekshiriladi.",
-        )
+        status_messages: dict[int, int] = {}
+        for admin_id in await AdminNotifier.recipients("card_sync"):
+            try:
+                message = await bot.send_message(
+                    admin_id,
+                    "🃏 <b>Karta ma’lumotlarini tekshirish boshlandi.</b>\n"
+                    "AniList ma’lumotlari o‘zbekchaga o‘giriladi, tartiblanadi va barcha nusxalarga qo‘llanadi.",
+                )
+                status_messages[admin_id] = message.message_id
+            except Exception as exc:
+                logger.warning("Karta sinxronlash progress xabari yuborilmadi (%s): %s", admin_id, exc)
+
+        async def _edit_status(text: str) -> None:
+            for admin_id, message_id in list(status_messages.items()):
+                try:
+                    await bot.edit_message_text(
+                        chat_id=admin_id,
+                        message_id=message_id,
+                        text=text,
+                    )
+                except Exception as exc:
+                    if "not modified" not in str(exc).casefold():
+                        logger.warning(
+                            "Karta sinxronlash progress xabari tahrirlanmadi (%s): %s",
+                            admin_id,
+                            exc,
+                        )
+
+        last_progress_at = 0.0
         try:
             async def _profile_progress(
-                updated: int,
+                checked: int,
                 total: int,
                 character_name: str,
                 anime_name: str,
             ) -> None:
-                await AdminNotifier.send(
-                    bot,
-                    "card_sync",
-                    f"🔄 <b>Profil yangilandi: {updated}/{total}</b>\n"
-                    f"🎴 {html.escape(character_name)} · 📺 {html.escape(anime_name)}",
+                nonlocal last_progress_at
+                now = time.monotonic()
+                if checked != total and now - last_progress_at < 1.0:
+                    return
+                last_progress_at = now
+                await _edit_status(
+                    f"🔄 <b>Karta ma’lumoti tekshirilmoqda: {checked}/{total}</b>\n"
+                    f"🎴 {html.escape(character_name)} · 📺 {html.escape(anime_name)}\n\n"
+                    "<i>Faqat shu xabar yangilanmoqda.</i>"
                 )
 
             async with get_session() as session:
@@ -128,9 +156,7 @@ async def main() -> None:
             if removed:
                 logger.warning("Bot ishga tushishida %s ta takroriy karta kanali posti o'chirildi", removed)
             sync_stats = await card_channel_service.sync_all_active_cards(bot, return_details=True)
-            await AdminNotifier.send(
-                bot,
-                "card_sync",
+            await _edit_status(
                 "✅ <b>Karta kanali sinxronlash tugadi.</b>\n"
                 f"• Tekshirilgan anime kartalar: <b>{profile_stats['checked_cards']}</b> ta\n"
                 f"• Yangilangan kartalar: <b>{profile_stats['updated_cards']}</b> ta\n"
@@ -139,14 +165,12 @@ async def main() -> None:
                 f"• O'chirilgan dublikat postlar: <b>{removed}</b>\n"
                 f"• Yangi/tiklangan postlar: <b>{sync_stats['posted']}</b>\n"
                 f"• Yangilangan kanal postlari: <b>{sync_stats['updated_posts']}</b>\n"
-                f"• Yetib qolgan postlar: <b>{sync_stats['posted']}</b>\n"
+                f"• Sinxronlashda xato bo'lgan kartalar: <b>{sync_stats['failed']}</b>\n"
                 f"• Tekshirilgan faol kartalar: <b>{sync_stats['checked']}</b>",
             )
         except Exception:
             logger.exception("Bot ishga tushganda karta kanali sinxronlanmadi")
-            await AdminNotifier.send(
-                bot,
-                "card_sync",
+            await _edit_status(
                 "⚠️ <b>Karta kanali sinxronlash xato bilan to'xtadi.</b>\n"
                 "Bot loglarida batafsil xato ko'rinadi.",
             )

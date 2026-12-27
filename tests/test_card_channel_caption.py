@@ -31,6 +31,21 @@ def test_caption_owners_and_editors():
     assert "hali hech kimda yo‘q" in build_caption(_card(), "Ali", None, owners=[], editors=[])
 
 
+def test_caption_formats_uzbek_profile_facts():
+    cap = build_caption(_card(metadata_json={
+        "description": "Karasuno voleybol jamoasining qahramoni.",
+        "profile_facts": [
+            {"label": "Tug‘ilgan sanasi", "value": "21-iyun, 1996-yil"},
+            {"label": "Bo‘yi", "value": "164,2 sm"},
+        ],
+    }))
+
+    assert "📝 <b>Tavsif:</b>" in cap
+    assert "📖 <b>Asosiy ma’lumotlar</b>" in cap
+    assert "Tug‘ilgan sanasi" in cap
+    assert "164,2 sm" in cap
+
+
 def test_caption_many_owners_fits_limit():
     owners = [f"@foydalanuvchi_{i}" for i in range(300)]
     cap = build_caption(_card(metadata_json={"description": "x" * 500}), "Ali", "👑 Bosh admin", owners=owners, editors=["@e1", "@e2"])

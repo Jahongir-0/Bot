@@ -1,4 +1,5 @@
 import hashlib
+import logging
 import random
 import re
 from typing import Awaitable, Callable, List, Optional, Tuple
@@ -14,6 +15,8 @@ from models.user_card import UserCard
 from services.settings_service import SettingsService
 from services.user_service import UserService
 from utils.constants import get_rarity_meta
+
+logger = logging.getLogger(__name__)
 
 
 def normalize_name(value: str) -> str:
@@ -104,9 +107,11 @@ class CardService:
                         if alias.casefold() not in {value.casefold() for value in profile["aliases"]}:
                             profile["aliases"].append(alias)
                     profile["source"] = remote_profile.get("source")
+                    profile["facts"] = remote_profile.get("facts") or []
+                    profile["language"] = remote_profile.get("language")
             if profile:
                 canonical = str(profile.get("character_name") or "").strip()
-                if canonical:
+                if canonical and not character_name:
                     character_name = canonical[:128]
                 if not supplied_description and profile.get("description"):
                     supplied_description = str(profile["description"]).strip()[:1000]
@@ -117,6 +122,10 @@ class CardService:
                 aliases = list(aliases_by_key.values())[:20]
                 if profile.get("source") and not metadata_json.get("profile_source"):
                     metadata_json["profile_source"] = str(profile["source"])[:64]
+                if profile.get("facts"):
+                    metadata_json["profile_facts"] = list(profile["facts"])[:10]
+                if profile.get("language"):
+                    metadata_json["profile_language"] = str(profile["language"])[:16]
 
         anime_id = _slugify(anime_name, "anm")
         existing_anime = (
@@ -623,14 +632,65 @@ class CardService:
             if not group:
                 continue
             seed = group[0]
+            locally_complete = all(
+                isinstance(card.metadata_json, dict)
+                and str(card.metadata_json.get("profile_language") or "") == "uz"
+                and str(card.metadata_json.get("description") or "").strip()
+                and card.aliases
+                for card in group
+            )
+            if locally_complete:
+                for card in group:
+                    checked_cards += 1
+                    if progress:
+                        try:
+                            await progress(
+                                checked_cards,
+                                total_cards,
+                                card.character_name,
+                                card.anime_name or anime_name,
+                            )
+                        except Exception:
+                            logger.warning(
+                                "Profil yangilash progressi xato berdi: %s / %s",
+                                checked_cards,
+                                total_cards,
+                                exc_info=True,
+                            )
+                continue
             remote = await AnimeProfileService.find_profile(seed.anime_name, seed.character_name)
             if not remote:
                 failed_profiles += 1
-                checked_cards += len(group)
+                for card in group:
+                    checked_cards += 1
+                    if progress:
+                        try:
+                            await progress(
+                                checked_cards,
+                                total_cards,
+                                card.character_name,
+                                card.anime_name or anime_name,
+                            )
+                        except Exception:
+                            logger.warning(
+                                "Profil yangilash progressi xato berdi: %s / %s",
+                                checked_cards,
+                                total_cards,
+                                exc_info=True,
+                            )
                 continue
 
             api_profiles += 1
             description = str(remote.get("description") or "").strip()[:1000]
+            facts = [
+                {
+                    "label": normalize_name(str(fact.get("label") or ""))[:48],
+                    "value": normalize_name(str(fact.get("value") or ""))[:128],
+                }
+                for fact in (remote.get("facts") or [])
+                if isinstance(fact, dict) and str(fact.get("label") or "").strip()
+                and str(fact.get("value") or "").strip()
+            ][:10]
             aliases: list[str] = []
             alias_keys: set[str] = set()
             for source in (remote.get("aliases") or []):
@@ -650,6 +710,16 @@ class CardService:
                         else ""
                     ).strip(),
                     [normalize_name(str(value)) for value in (card.aliases or [])],
+                    list(
+                        (card.metadata_json or {}).get("profile_facts") or []
+                        if isinstance(card.metadata_json, dict)
+                        else []
+                    ),
+                    str(
+                        (card.metadata_json or {}).get("profile_language") or ""
+                        if isinstance(card.metadata_json, dict)
+                        else ""
+                    ),
                 )
                 for card in group
             }
@@ -660,25 +730,41 @@ class CardService:
                 aliases=aliases or None,
             )
             for card in group:
-                before_description, before_aliases = before[card.id]
+                before_description, before_aliases, before_facts, before_language = before[card.id]
                 changed = (
                     (description and before_description != description)
                     or (aliases and before_aliases != aliases)
+                    or (facts and before_facts != facts)
+                    or (str(remote.get("language") or "") and before_language != remote.get("language"))
                 )
                 if changed:
                     updated_cards += 1
                     metadata = dict(card.metadata_json or {})
                     if remote.get("source"):
                         metadata["profile_source"] = str(remote["source"])[:64]
+                    if facts:
+                        metadata["profile_facts"] = facts
+                    elif "profile_facts" not in metadata:
+                        metadata["profile_facts"] = []
+                    if remote.get("language"):
+                        metadata["profile_language"] = str(remote["language"])[:16]
                     card.metadata_json = metadata
-                    if progress:
+                checked_cards += 1
+                if progress:
+                    try:
                         await progress(
-                            updated_cards,
+                            checked_cards,
                             total_cards,
                             card.character_name,
                             card.anime_name or anime_name,
                         )
-                checked_cards += 1
+                    except Exception:
+                        logger.warning(
+                            "Profil yangilash progressi xato berdi: %s / %s",
+                            checked_cards,
+                            total_cards,
+                            exc_info=True,
+                        )
         await session.flush()
         return {
             "total_cards": total_cards,

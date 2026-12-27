@@ -228,8 +228,10 @@ def test_startup_reconciles_card_channel_duplicates():
     assert "remove_duplicate_channel_posts(bot)" in source
     assert "refresh_shared_profiles_from_api" in source
     assert "sync_all_active_cards(bot, return_details=True)" in source
-    assert "Profil yangilandi" in source
+    assert "Karta ma’lumoti tekshirilmoqda" in source
+    assert "Faqat shu xabar yangilanmoqda" in source
     assert "Yangilangan kanal postlari" in source
+    assert source.count("await bot.send_message(") == 1
     assert source.count("sync_all_active_cards(bot, return_details=True)") == 1
     assert "reconcile_missing_cards(bot)" not in source
 

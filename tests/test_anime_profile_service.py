@@ -7,11 +7,14 @@ from services.card_service import CardService
 
 
 @pytest.fixture(autouse=True)
-def clear_anime_profile_cache():
+def clear_anime_profile_cache(monkeypatch):
     from services import anime_profile_service
 
     anime_profile_service._CACHE.clear()
     anime_profile_service._PROFILE_CACHE.clear()
+    anime_profile_service._TRANSLATION_CACHE.clear()
+    translate = AsyncMock(side_effect=lambda value: (value, True))
+    monkeypatch.setattr(anime_profile_service, "_translate_to_uzbek", translate)
 
 
 @pytest.mark.asyncio
@@ -27,6 +30,10 @@ async def test_anilist_profile_matches_character_alias_and_cleans_description(mo
                         "alternative": ["Uzumaki Naruto", "Seventh Hokage"],
                     },
                     "description": "**Ninja** from [Konoha](https://example.test).<br>Hokage.",
+                    "dateOfBirth": {"year": 1990, "month": 10, "day": 10},
+                    "age": "17",
+                    "gender": "Male",
+                    "bloodType": "B",
                 }
             ]
         }
@@ -41,6 +48,13 @@ async def test_anilist_profile_matches_character_alias_and_cleans_description(mo
         "character_name": "Naruto Uzumaki",
         "description": "Ninja from Konoha. Hokage.",
         "aliases": ["Naruto Uzumaki", "うずまきナルト", "Uzumaki Naruto", "Seventh Hokage"],
+        "facts": [
+            {"label": "Tug‘ilgan sanasi", "value": "10-oktabr, 1990-yil"},
+            {"label": "Jinsi", "value": "Erkak"},
+            {"label": "Yoshi", "value": "17"},
+            {"label": "Qon guruhi", "value": "B"},
+        ],
+        "language": "uz",
         "source": "AniList:62",
     }
     fallback.assert_not_called()
@@ -234,10 +248,47 @@ async def test_startup_api_refresh_updates_every_exact_variant_and_reports_progr
 
     assert stats["updated_cards"] == 2
     assert stats["api_profiles"] == 1
-    assert [item[0] for item in progress] == [1, 2]
-    assert progress[-1][1] == stats["total_cards"]
+    assert [item[0] for item in progress] == list(range(1, stats["total_cards"] + 1))
+    assert progress[-1][:2] == (stats["total_cards"], stats["total_cards"])
     assert all(card.aliases == ["Startup Hero", "Fresh Alias"] for card in cards)
     assert all(
         card.metadata_json["description"] == "Fresh API description"
         for card in cards
     )
+
+
+@pytest.mark.asyncio
+async def test_startup_profile_keeps_uzbek_facts_and_language(db_session, monkeypatch):
+    card = await CardService.create_card(
+        db_session,
+        "Fact Hero",
+        "Fact Anime",
+        "https://x/fact.png",
+        "Epic",
+        1000,
+    )
+    monkeypatch.setattr(
+        AnimeProfileService,
+        "find_profile",
+        AsyncMock(
+            side_effect=lambda anime, character: {
+                "character_name": "Fact Hero",
+                "description": "Bu qahramon haqida o‘zbekcha tavsif.",
+                "aliases": ["Fact Hero"],
+                "facts": [{"label": "Bo‘yi", "value": "164,2 sm"}],
+                "language": "uz",
+                "source": "AniList:700",
+            }
+            if (anime, character) == ("Fact Anime", "Fact Hero")
+            else None
+        ),
+    )
+
+    stats = await CardService.refresh_shared_profiles_from_api(db_session)
+    await db_session.refresh(card)
+
+    assert stats["updated_cards"] == 1
+    assert card.metadata_json["profile_language"] == "uz"
+    assert card.metadata_json["profile_facts"] == [
+        {"label": "Bo‘yi", "value": "164,2 sm"},
+    ]
