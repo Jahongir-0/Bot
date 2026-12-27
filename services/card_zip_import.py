@@ -388,6 +388,7 @@ async def import_cards_from_zip(
                     media_type=item.media_type,
                     aliases=item.aliases,
                     metadata_json=item.meta,
+                    auto_fill_profile=True,
                 )
                 card.image_file_id = file_id
             db_hashes.add(item.image_hash)

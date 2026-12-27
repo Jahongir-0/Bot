@@ -273,17 +273,57 @@ async def fsm_add_card_char(message: Message, state: FSMContext) -> None:
     await state.update_data(character_name=name)
     data = await state.get_data()
     async with get_session() as session:
-        prof = await CardService.find_character_profile(session, data.get("anime_name", ""), name)
-    if prof:
+        prof = await CardService.find_character_profile(
+            session,
+            data.get("anime_name", ""),
+            name,
+            data.get("media_type", "Anime"),
+        )
+    remote_prof = None
+    if data.get("media_type") == "Anime" and (
+        not prof or not prof.get("description") or not prof.get("aliases")
+    ):
+        from services.anime_profile_service import AnimeProfileService
+
+        remote_prof = await AnimeProfileService.find_profile(data.get("anime_name", ""), name)
+    if prof or remote_prof:
+        aliases: list[str] = []
+        for raw in [
+            *(prof.get("aliases") or [] if prof else []),
+            *(remote_prof.get("aliases") or [] if remote_prof else []),
+        ]:
+            alias = " ".join(str(raw or "").split())[:64]
+            if alias and alias.casefold() not in {value.casefold() for value in aliases}:
+                aliases.append(alias)
+        description = str((prof or {}).get("description") or "").strip()
+        if not description and remote_prof:
+            description = str(remote_prof.get("description") or "").strip()[:1000]
+        character_name = str(
+            (prof or {}).get("character_name")
+            or (remote_prof or {}).get("character_name")
+            or name
+        )
+        metadata_json = {"description": description} if description else {}
+        if remote_prof and not prof and remote_prof.get("source"):
+            metadata_json["profile_source"] = remote_prof["source"]
         await state.update_data(
-            character_name=prof["character_name"],
-            has_description=prof["has_description"],
-            has_aliases=prof["has_aliases"],
-            metadata_json={"description": prof.get("description", "")} if prof.get("description") else {},
-            aliases=prof.get("aliases", []),
+            character_name=character_name[:128],
+            has_description=bool(description),
+            has_aliases=bool(aliases),
+            desc_done=False,
+            alias_done=False,
+            metadata_json=metadata_json,
+            aliases=aliases[:20],
         )
     else:
-        await state.update_data(has_description=False, has_aliases=False, desc_done=False, alias_done=False, metadata_json={}, aliases=[])
+        await state.update_data(
+            has_description=False,
+            has_aliases=False,
+            desc_done=False,
+            alias_done=False,
+            metadata_json={},
+            aliases=[],
+        )
     await _next_profile_step(message, state, message.from_user.id)
 
 
@@ -594,6 +634,7 @@ async def _create_manual_cards(message: Message, state: FSMContext, data: dict, 
                 media_type=data.get("media_type", "Anime"),
                 aliases=data.get("aliases") or [],
                 metadata_json=data.get("metadata_json") or {},
+                auto_fill_profile=True,
             )
             if file_id:
                 card.image_file_id = file_id

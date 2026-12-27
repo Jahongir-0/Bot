@@ -445,6 +445,7 @@ async def fsm_v2_batch_input(message: Message, state: FSMContext) -> None:
                 drop_limit=drop_lim,
                 media_type=mtype,
                 metadata_json=meta_json,
+                auto_fill_profile=True,
             )
             if not img_ref.startswith(("http://", "https://")):
                 card.image_file_id = img_ref
@@ -1047,7 +1048,12 @@ async def cb_v2_card_element(callback: CallbackQuery, callback_data: AdmV2Cb, ad
         new_el = next_element(element_of(card))
         siblings = (
             await session.execute(
-                _select(Card).where(Card.anime_id == card.anime_id, Card.character_id == card.character_id, Card.is_deleted.is_(False))
+                _select(Card).where(
+                    func.lower(func.trim(Card.media_type)) == str(card.media_type or "Anime").strip().lower(),
+                    func.lower(func.trim(Card.anime_name)) == str(card.anime_name or "").strip().lower(),
+                    func.lower(func.trim(Card.character_name)) == str(card.character_name or "").strip().lower(),
+                    Card.is_deleted.is_(False),
+                )
             )
         ).scalars().all()
         for c in siblings or [card]:
@@ -1539,6 +1545,7 @@ async def cb_v2_edit_inline_field(callback: CallbackQuery, callback_data: AdmV2C
         if callback_data.act == "set_mtype":
             old = card.media_type
             card.media_type = callback_data.ext
+            await CardService.apply_shared_profile(session, card)
             await CommunityService.log_audit(session, callback.from_user.id, "edit_card", "card", str(card.id), {"media_type": old}, {"media_type": card.media_type}, {"character": card.character_name, "code": card.card_code, "field": "media_type", "field_label": "media turi"})
         else:
             ranks = await GameplayService.get_rank_definitions(session)

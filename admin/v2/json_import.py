@@ -663,6 +663,7 @@ async def _finish(message: Message, state: FSMContext, user_id: Optional[int] = 
                             media_type=rec["media_type"],
                             aliases=rec.get("aliases") or None,
                             metadata_json={**(rec.get("meta") or {}), **({"src_uid": src_uid} if src_uid else {})},
+                            auto_fill_profile=True,
                         )
                         card.image_file_id = fid
                     if src_uid:

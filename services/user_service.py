@@ -1,3 +1,4 @@
+import hashlib
 import logging
 from datetime import timedelta
 from typing import Optional, Tuple
@@ -23,6 +24,16 @@ class InsufficientCoinsError(Exception):
 
 
 logger = logging.getLogger(__name__)
+
+
+def _transaction_reference(value: Optional[str]) -> Optional[str]:
+    if value is None:
+        return None
+    text = str(value)
+    if len(text) <= 128:
+        return text
+    digest = hashlib.sha256(text.encode("utf-8")).hexdigest()[:12]
+    return f"{text[:115]}~{digest}"
 
 
 class UserService:
@@ -327,8 +338,11 @@ class UserService:
                 balance_after=new_balance,
                 tx_type=tx_type,
                 description=description[:255],
-                reference_id=reference_id,
-                meta=meta or {},
+                reference_id=_transaction_reference(reference_id),
+                meta={
+                    **(meta or {}),
+                    **({"original_reference_id": str(reference_id)} if reference_id is not None and len(str(reference_id)) > 128 else {}),
+                },
             )
         )
         await session.flush()
@@ -364,8 +378,11 @@ class UserService:
                 balance_after=new_balance,
                 tx_type=tx_type,
                 description=description[:255],
-                reference_id=reference_id,
-                meta=meta or {},
+                reference_id=_transaction_reference(reference_id),
+                meta={
+                    **(meta or {}),
+                    **({"original_reference_id": str(reference_id)} if reference_id is not None and len(str(reference_id)) > 128 else {}),
+                },
             )
         )
         await session.flush()

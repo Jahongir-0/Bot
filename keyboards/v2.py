@@ -343,14 +343,69 @@ def admin_v2_card_detail_kb(
     perms: set | None = None,
 ) -> InlineKeyboardMarkup:
     b = InlineKeyboardBuilder()
-    b.row(
-        InlineKeyboardButton(text="✏️ Tahrirlash", callback_data=AdmV2Cb(owner_id=owner_id, sec="cards", act="edit_pick", tid=card.id).pack()),
-        InlineKeyboardButton(text="🗑 O‘chirish", callback_data=AdminCb(owner_id=owner_id, section="cards", action="delete_confirm", target_id=card.id).pack()),
-    )
-    b.row(
-        InlineKeyboardButton(text="📖 Batafsil", callback_data=AdmV2Cb(owner_id=owner_id, sec="cards", act="about", tid=card.id).pack()),
-        InlineKeyboardButton(text="🔨 Auksion", callback_data=AdmV2Cb(owner_id=owner_id, sec="auction", act="new_card", tid=card.id).pack()),
-    )
+    admin_actions = []
+    if perm_ok(perms, "cards.edit", is_super):
+        admin_actions.append(InlineKeyboardButton(
+            text="✏️ Tahrirlash",
+            callback_data=AdmV2Cb(owner_id=owner_id, sec="cards", act="edit_pick", tid=card.id).pack(),
+        ))
+    if perm_ok(perms, "cards.delete", is_super):
+        admin_actions.append(InlineKeyboardButton(
+            text="🗑 O‘chirish",
+            callback_data=AdminCb(owner_id=owner_id, section="cards", action="delete_confirm", target_id=card.id).pack(),
+        ))
+    if admin_actions:
+        b.row(*admin_actions)
+    b.row(InlineKeyboardButton(
+        text="📖 Batafsil",
+        callback_data=AdmV2Cb(owner_id=owner_id, sec="cards", act="about", tid=card.id).pack(),
+    ))
+    distribution = []
+    if perm_ok(perms, "auction.create", is_super):
+        distribution.append(InlineKeyboardButton(
+            text="🔨 Auksion",
+            callback_data=AdmV2Cb(owner_id=owner_id, sec="auction", act="new_card", tid=card.id).pack(),
+        ))
+    if perm_ok(perms, "cards.give", is_super):
+        distribution.append(InlineKeyboardButton(
+            text="🎁 Userga berish",
+            callback_data=AdmV2Cb(owner_id=owner_id, sec="cards", act="give_u", tid=card.id, ext=tab, p=1).pack(),
+        ))
+    if distribution:
+        b.row(*distribution)
+    direct_actions = []
+    if perm_ok(perms, "cards.event", is_super):
+        direct_actions.append(InlineKeyboardButton(
+            text="🎯 Eventga",
+            callback_data=AdmV2Cb(owner_id=owner_id, sec="cards", act="evt_go", tid=card.id).pack(),
+        ))
+    if perm_ok(perms, "cards.botstore", is_super):
+        direct_actions.append(InlineKeyboardButton(
+            text="🏛 Bot do‘koni",
+            callback_data=BotStoreCb(owner_id=owner_id, act="adm_pick", lid=card.id).pack(),
+        ))
+    if direct_actions:
+        b.row(*direct_actions)
+    if perm_ok(perms, "cards.level", is_super):
+        b.row(
+            InlineKeyboardButton(
+                text="⭐ Lvl −",
+                callback_data=AdmV2Cb(owner_id=owner_id, sec="cards", act="lvl_dec", tid=card.id, ext=tab, p=page).pack(),
+            ),
+            InlineKeyboardButton(
+                text="⭐ Lvl +",
+                callback_data=AdmV2Cb(owner_id=owner_id, sec="cards", act="lvl_inc", tid=card.id, ext=tab, p=page).pack(),
+            ),
+            InlineKeyboardButton(
+                text="🧬 Tur",
+                callback_data=AdmV2Cb(owner_id=owner_id, sec="cards", act="elem", tid=card.id, ext=tab, p=page).pack(),
+            ),
+        )
+    if is_super:
+        b.row(InlineKeyboardButton(
+            text="🔁 Karta holati",
+            callback_data=AdmV2Cb(owner_id=owner_id, sec="cards", act="state", tid=card.id, ext=tab, p=page).pack(),
+        ))
     if card.dropped_count == 0 and not card.is_event_card and not card.is_deleted:
         b.row(
             InlineKeyboardButton(
@@ -385,8 +440,9 @@ def admin_v2_edit_fields_kb(owner_id: int, card_id: int) -> InlineKeyboardMarkup
         ("alias", "🏷 Aliaslar"),
         ("limit", "🔁 Tashlash soni"),
         ("value", "💎 Qiymat (coin)"),
+        ("power", "💪 Kuch"),
     ]
-    for i in range(0, len(fields) - 1, 2):
+    for i in range(0, len(fields), 2):
         b.row(
             *[
                 InlineKeyboardButton(
@@ -396,13 +452,6 @@ def admin_v2_edit_fields_kb(owner_id: int, card_id: int) -> InlineKeyboardMarkup
                 for f, lbl in fields[i : i + 2]
             ]
         )
-    last_f, last_lbl = fields[-1]
-    b.row(
-        InlineKeyboardButton(
-            text=last_lbl,
-            callback_data=AdmV2Cb(owner_id=owner_id, sec="cards", act="edit_f", tid=card_id, ext=last_f).pack(),
-        )
-    )
     b.row(
         InlineKeyboardButton(text="⬅️ Karta", callback_data=AdmV2Cb(owner_id=owner_id, sec="cards", act="card_det", tid=card_id).pack()),
         InlineKeyboardButton(text="📋 Ro‘yxat", callback_data=AdmV2Cb(owner_id=owner_id, sec="cards", act="edit_list", p=1).pack()),
@@ -1111,7 +1160,7 @@ def admin_card_give_users_kb(
         ),
         InlineKeyboardButton(
             text="⬅️ Karta",
-            callback_data=AdmV2Cb(owner_id=owner_id, sec="cards", act="det", tid=card_id, ext=back_tab, p=1).pack(),
+            callback_data=AdmV2Cb(owner_id=owner_id, sec="cards", act="card_det", tid=card_id, ext=back_tab, p=1).pack(),
         ),
     )
     return b.as_markup()

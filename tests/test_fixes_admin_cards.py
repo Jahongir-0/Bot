@@ -7,6 +7,7 @@ from config.settings import get_settings
 from models.admin import Ban
 from models.base import utcnow
 from models.card import Card
+from models.transaction import CoinTransaction
 from models.user import User
 from models.user_card import UserCard
 from models.v2_features import AdminRole
@@ -225,11 +226,50 @@ def test_startup_reconciles_card_channel_duplicates():
     from pathlib import Path
     source = (Path(__file__).resolve().parents[1] / "app" / "main.py").read_text(encoding="utf-8")
     assert "remove_duplicate_channel_posts(bot)" in source
+    assert "refresh_shared_profiles_from_api" in source
     assert "sync_all_active_cards(bot, return_details=True)" in source
-    assert "Yangilangan aliaslar" in source
+    assert "Profil yangilandi" in source
     assert "Yangilangan kanal postlari" in source
     assert source.count("sync_all_active_cards(bot, return_details=True)") == 1
     assert "reconcile_missing_cards(bot)" not in source
+
+
+def test_card_detail_restores_admin_management_actions():
+    card = Card(
+        id=123,
+        card_code="CRD-TEST",
+        character_name="Admin Hero",
+        anime_name="Admin Anime",
+        image="https://x/admin.png",
+        rarity="Epic",
+        rank=100,
+        base_value=1000,
+        dropped_count=0,
+        is_event_card=False,
+        is_deleted=False,
+        media_type="Anime",
+    )
+    from keyboards.v2 import admin_v2_card_detail_kb, admin_v2_edit_fields_kb
+
+    detail = admin_v2_card_detail_kb(999999, card, is_super=True)
+    detail_texts = [
+        button.text
+        for row in detail.inline_keyboard
+        for button in row
+    ]
+    assert "🎁 Userga berish" in detail_texts
+    assert "⭐ Lvl +" in detail_texts
+    assert "🧬 Tur" in detail_texts
+    assert "🎯 Eventga" in detail_texts
+    assert "🏛 Bot do‘koni" in detail_texts
+    assert "🔁 Karta holati" in detail_texts
+
+    edit = admin_v2_edit_fields_kb(999999, 1)
+    assert any(
+        button.text == "💪 Kuch"
+        for row in edit.inline_keyboard
+        for button in row
+    )
 
 
 def test_card_gift_menu_routes_to_transfer_handler():
@@ -260,11 +300,10 @@ async def test_character_profile_description_aliases_reconcile_across_variants(d
     )
     await db_session.flush()
 
-    updated = await CardService.reconcile_shared_profiles(db_session)
+    await CardService.reconcile_shared_profiles(db_session)
     await db_session.refresh(first)
     await db_session.refresh(second)
 
-    assert updated >= 1
     assert first.aliases == ["Shared", "Hero"]
     assert second.aliases == ["Shared", "Hero"]
     assert (first.metadata_json or {}).get("description") == "Canonical shared description"
@@ -327,6 +366,138 @@ async def test_character_profile_uses_latest_variant_updates(db_session):
     assert newer.aliases == ["Old alias", "New alias"]
     assert (older.metadata_json or {}).get("description") == "Newest description"
     assert (newer.metadata_json or {}).get("description") == "Newest description"
+
+
+@pytest.mark.asyncio
+async def test_shared_profile_requires_matching_media_type_anime_and_character(db_session):
+    naruto = await CardService.create_card(
+        db_session,
+        "Naruto Uzumaki",
+        "Naruto",
+        "https://x/naruto-anime.png",
+        "Epic",
+        1000,
+        media_type="Anime",
+        aliases=["Naruto"],
+        metadata_json={"description": "Anime ninja"},
+    )
+    sasuke = await CardService.create_card(
+        db_session,
+        "Sasuke Uchiha",
+        "Naruto",
+        "https://x/sasuke-anime.png",
+        "Epic",
+        1000,
+        media_type="Anime",
+        aliases=["Sasuke"],
+        metadata_json={"description": "Sasuke description"},
+    )
+    naruto_manga = await CardService.create_card(
+        db_session,
+        "Naruto Uzumaki",
+        "Naruto",
+        "https://x/naruto-manga.png",
+        "Legend",
+        1000,
+        media_type="Manga",
+        aliases=["Manga Naruto"],
+        metadata_json={"description": "Manga ninja"},
+    )
+
+    await CardService.apply_shared_profile(
+        db_session, naruto, description="Updated anime profile", aliases=["Konoha Hero"]
+    )
+    await db_session.refresh(naruto)
+    await db_session.refresh(sasuke)
+    await db_session.refresh(naruto_manga)
+
+    assert naruto.aliases == ["Konoha Hero"]
+    assert (naruto.metadata_json or {}).get("description") == "Updated anime profile"
+    assert sasuke.aliases == ["Sasuke"]
+    assert (sasuke.metadata_json or {}).get("description") == "Sasuke description"
+    assert naruto_manga.aliases == ["Manga Naruto"]
+    assert (naruto_manga.metadata_json or {}).get("description") == "Manga ninja"
+
+
+@pytest.mark.asyncio
+async def test_card_creation_inherits_and_updates_only_exact_profile_variants(db_session):
+    first = await CardService.create_card(
+        db_session,
+        "Exact Hero",
+        "Exact Media",
+        "https://x/exact-first.png",
+        "Epic",
+        1000,
+        media_type="Anime",
+        aliases=["Hero One"],
+        metadata_json={"description": "First profile"},
+    )
+    second = await CardService.create_card(
+        db_session,
+        "Exact Hero",
+        "Exact Media",
+        "https://x/exact-second.png",
+        "Legend",
+        1000,
+        media_type="Anime",
+    )
+    await db_session.refresh(first)
+    await db_session.refresh(second)
+
+    assert second.aliases == first.aliases == ["Hero One"]
+    assert (second.metadata_json or {}).get("description") == "First profile"
+
+    newest = await CardService.create_card(
+        db_session,
+        "Exact Hero",
+        "Exact Media",
+        "https://x/exact-newest.png",
+        "Mythic",
+        1000,
+        media_type="Anime",
+        aliases=["Hero Final"],
+        metadata_json={"description": "Latest profile"},
+    )
+    await db_session.refresh(first)
+    await db_session.refresh(second)
+    await db_session.refresh(newest)
+
+    assert all(card.aliases == ["Hero One", "Hero Final"] for card in (first, second, newest))
+    assert all(
+        (card.metadata_json or {}).get("description") == "Latest profile"
+        for card in (first, second, newest)
+    )
+
+    anime_profile = await CardService.find_character_profile(
+        db_session, "Exact Media", "Hero Final", "Anime"
+    )
+    manga_profile = await CardService.find_character_profile(
+        db_session, "Exact Media", "Hero Final", "Manga"
+    )
+    assert anime_profile is not None
+    assert manga_profile is None
+
+
+@pytest.mark.asyncio
+async def test_long_transaction_reference_is_safe_and_preserved(db_session):
+    user = await UserService.upsert_user(db_session, 88001, "longref", "Long Ref")
+    reference = "telegram:" + "x" * 300
+
+    await UserService.credit_coins(
+        db_session, user.id, 50, "long_reference_test", "Long reference", reference
+    )
+    transaction = (
+        await db_session.execute(
+            select(CoinTransaction).where(
+                CoinTransaction.user_id == user.id,
+                CoinTransaction.tx_type == "long_reference_test",
+            )
+        )
+    ).scalar_one()
+
+    assert len(transaction.reference_id) == 128
+    assert transaction.reference_id != reference
+    assert transaction.meta["original_reference_id"] == reference
 
 
 @pytest.mark.asyncio

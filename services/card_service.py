@@ -1,9 +1,9 @@
 import hashlib
 import random
 import re
-from typing import List, Optional, Tuple
+from typing import Awaitable, Callable, List, Optional, Tuple
 
-from sqlalchemy import and_, delete, func, or_, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from models.base import ensure_utc, utcnow
@@ -30,6 +30,14 @@ def _slugify(value: str, prefix: str) -> str:
     return f"{prefix}_{digest}"
 
 
+def _profile_identity(media_type: str, anime_name: str, character_name: str) -> tuple[str, str, str]:
+    return (
+        normalize_name(media_type or "Anime").casefold(),
+        normalize_name(anime_name).casefold(),
+        normalize_name(character_name).casefold(),
+    )
+
+
 class CardService:
     @staticmethod
     async def generate_next_card_code(session: AsyncSession) -> str:
@@ -51,17 +59,73 @@ class CardService:
         aliases: Optional[List[str]] = None,
         metadata_json: Optional[dict] = None,
         battle_stats: Optional[dict] = None,
+        auto_fill_profile: bool = False,
     ) -> Card:
         meta = get_rarity_meta(rarity)
         code = await CardService.generate_next_card_code(session)
         character_name = normalize_name(character_name)[:128]
         anime_name = normalize_name(anime_name)[:128]
+        media_type = normalize_name(media_type or "Anime")[:24]
+        metadata_json = dict(metadata_json or {})
+        supplied_description = str(metadata_json.get("description") or "").strip()
+        aliases = [
+            normalize_name(str(alias))[:64]
+            for alias in (aliases or [])
+            if normalize_name(str(alias))
+        ]
+        aliases_by_key: dict[str, str] = {}
+        for alias in aliases:
+            aliases_by_key.setdefault(alias.casefold(), alias)
+        aliases = list(aliases_by_key.values())
+
+        if auto_fill_profile and (not supplied_description or not aliases):
+            local_profile = await CardService.find_character_profile(
+                session, anime_name, character_name, media_type
+            )
+            profile = local_profile
+            if media_type.casefold() == "anime" and (
+                not local_profile
+                or not local_profile.get("description")
+                or not local_profile.get("aliases")
+            ):
+                from services.anime_profile_service import AnimeProfileService
+
+                remote_profile = await AnimeProfileService.find_profile(anime_name, character_name)
+                if remote_profile:
+                    profile = {
+                        "character_name": remote_profile["character_name"],
+                        "description": local_profile.get("description") if local_profile else "",
+                        "aliases": list(local_profile.get("aliases") or []) if local_profile else [],
+                    }
+                    if remote_profile.get("description") and not profile["description"]:
+                        profile["description"] = remote_profile["description"]
+                    remote_aliases = remote_profile.get("aliases") or []
+                    for alias in remote_aliases:
+                        if alias.casefold() not in {value.casefold() for value in profile["aliases"]}:
+                            profile["aliases"].append(alias)
+                    profile["source"] = remote_profile.get("source")
+            if profile:
+                canonical = str(profile.get("character_name") or "").strip()
+                if canonical:
+                    character_name = canonical[:128]
+                if not supplied_description and profile.get("description"):
+                    supplied_description = str(profile["description"]).strip()[:1000]
+                    metadata_json["description"] = supplied_description
+                for alias in profile.get("aliases") or []:
+                    if alias.casefold() not in aliases_by_key:
+                        aliases_by_key[alias.casefold()] = normalize_name(str(alias))[:64]
+                aliases = list(aliases_by_key.values())[:20]
+                if profile.get("source") and not metadata_json.get("profile_source"):
+                    metadata_json["profile_source"] = str(profile["source"])[:64]
 
         anime_id = _slugify(anime_name, "anm")
         existing_anime = (
             await session.execute(
                 select(Card.anime_name, Card.anime_id)
-                .where(func.lower(func.trim(Card.anime_name)) == anime_name.lower())
+                .where(
+                    func.lower(func.trim(Card.anime_name)) == anime_name.lower(),
+                    func.lower(func.trim(Card.media_type)) == media_type.lower(),
+                )
                 .order_by(Card.id.asc())
                 .limit(1)
             )
@@ -76,6 +140,7 @@ class CardService:
                 .where(
                     func.lower(func.trim(Card.anime_name)) == anime_name.lower(),
                     func.lower(func.trim(Card.character_name)) == character_name.lower(),
+                    func.lower(func.trim(Card.media_type)) == media_type.lower(),
                 )
                 .order_by(Card.id.asc())
                 .limit(1)
@@ -99,14 +164,41 @@ class CardService:
             dropped_count=0,
             is_available=True,
             is_deleted=False,
-            media_type=media_type or "Anime",
-            aliases=aliases or [],
+            media_type=media_type,
+            aliases=aliases,
             card_state="AVAILABLE",
-            metadata_json=metadata_json or {},
+            metadata_json=metadata_json,
             battle_stats=battle_stats or {},
         )
         session.add(card)
         await session.flush()
+        supplied_aliases = list(aliases)
+        if supplied_aliases:
+            sibling_aliases = (
+                await session.execute(
+                    select(Card.aliases)
+                    .where(
+                        Card.is_deleted.is_(False),
+                        func.lower(func.trim(Card.media_type)) == media_type.lower(),
+                        func.lower(func.trim(Card.anime_name)) == anime_name.lower(),
+                        func.lower(func.trim(Card.character_name)) == character_name.lower(),
+                    )
+                    .order_by(Card.id.asc())
+                )
+            ).scalars().all()
+            alias_map: dict[str, str] = {}
+            for values in [*sibling_aliases, supplied_aliases]:
+                for value in values or []:
+                    alias = normalize_name(str(value))[:64]
+                    if alias:
+                        alias_map.setdefault(alias.casefold(), alias)
+            supplied_aliases = list(alias_map.values())[:20]
+        await CardService.apply_shared_profile(
+            session,
+            card,
+            description=supplied_description or None,
+            aliases=supplied_aliases or None,
+        )
         return card
 
     @staticmethod
@@ -213,19 +305,24 @@ class CardService:
         session: AsyncSession,
         anime_name: str,
         character_name: str,
+        media_type: str = "",
     ) -> Optional[dict]:
-        """Asar va personaj bo‘yicha mavjud tavsif/alias profilini topadi."""
+        """Media turi, asar va personaj bo‘yicha mavjud profilni topadi."""
         anime_l = normalize_name(anime_name).lower()
         name_l = normalize_name(character_name).lower()
+        media_l = normalize_name(media_type or "").lower()
         if not anime_l or not name_l:
             return None
+        conditions = [
+            func.lower(func.trim(Card.anime_name)) == anime_l,
+            Card.is_deleted.is_(False),
+        ]
+        if media_l:
+            conditions.append(func.lower(func.trim(Card.media_type)) == media_l)
         rows = (
             await session.execute(
                 select(Card.character_name, Card.anime_name, Card.aliases, Card.metadata_json)
-                .where(
-                    func.lower(func.trim(Card.anime_name)) == anime_l,
-                    Card.is_deleted.is_(False),
-                )
+                .where(*conditions)
                 .order_by(Card.id.desc())
             )
         ).all()
@@ -273,33 +370,26 @@ class CardService:
         i18n: Optional[dict] = None,
     ) -> int:
         """Bir xil personajning barcha faol nusxalariga umumiy profilni qo‘llaydi."""
+        if description is not None:
+            description = str(description).strip()[:1000]
+        if aliases is not None:
+            alias_map: dict[str, str] = {}
+            for alias in aliases:
+                value = normalize_name(str(alias))[:64]
+                if value:
+                    alias_map.setdefault(value.casefold(), value)
+            aliases = list(alias_map.values())[:20]
+
         rows = (
             await session.execute(select(Card).where(Card.is_deleted.is_(False)).order_by(Card.id.desc()))
         ).scalars().all()
 
-        anime = normalize_name(card.anime_name).casefold()
-        names = {normalize_name(card.character_name).casefold()}
-        names.update(normalize_name(str(alias)).casefold() for alias in (card.aliases or []) if str(alias).strip())
-        ids = {
-            normalize_name(str(card.anime_id)).casefold(),
-            normalize_name(str(card.character_id)).casefold(),
-        }
-        ids.discard("")
-
-        siblings = []
-        for sibling in rows:
-            sibling_anime = normalize_name(sibling.anime_name).casefold()
-            if sibling_anime and sibling_anime != anime:
-                continue
-            sibling_names = {normalize_name(sibling.character_name).casefold()}
-            sibling_names.update(normalize_name(str(alias)).casefold() for alias in (sibling.aliases or []) if str(alias).strip())
-            sibling_ids = {
-                normalize_name(str(sibling.anime_id)).casefold(),
-                normalize_name(str(sibling.character_id)).casefold(),
-            }
-            sibling_ids.discard("")
-            if names & sibling_names or (ids and ids & sibling_ids):
-                siblings.append(sibling)
+        identity = _profile_identity(card.media_type, card.anime_name, card.character_name)
+        siblings = [
+            sibling
+            for sibling in rows
+            if _profile_identity(sibling.media_type, sibling.anime_name, sibling.character_name) == identity
+        ]
         if card not in siblings:
             siblings = list(siblings) + [card]
 
@@ -370,16 +460,9 @@ class CardService:
                 select(Card)
                 .where(
                     Card.is_deleted.is_(False),
-                    or_(
-                        and_(
-                            Card.anime_id == card.anime_id,
-                            Card.character_id == card.character_id,
-                        ) if card.anime_id and card.character_id else False,
-                        and_(
-                            func.lower(func.trim(Card.anime_name)) == normalize_name(card.anime_name).lower(),
-                            func.lower(func.trim(Card.character_name)) == normalize_name(card.character_name).lower(),
-                        ),
-                    ),
+                    func.lower(func.trim(Card.media_type)) == normalize_name(card.media_type or "Anime").lower(),
+                    func.lower(func.trim(Card.anime_name)) == normalize_name(card.anime_name).lower(),
+                    func.lower(func.trim(Card.character_name)) == normalize_name(card.character_name).lower(),
                 )
                 .order_by(Card.id.desc())
             )
@@ -428,42 +511,11 @@ class CardService:
             )
         ).scalars().all()
         groups: list[list[Card]] = []
-        unassigned = list(rows)
-        while unassigned:
-            seed = unassigned.pop(0)
-            group = [seed]
-            anime = normalize_name(seed.anime_name).casefold()
-            names = {normalize_name(seed.character_name).casefold()}
-            names.update(normalize_name(str(alias)).casefold() for alias in (seed.aliases or []) if str(alias).strip())
-            ids = {
-                normalize_name(str(seed.anime_id)).casefold(),
-                normalize_name(str(seed.character_id)).casefold(),
-            }
-            ids.discard("")
-            changed = True
-            while changed:
-                changed = False
-                remaining = []
-                for card in unassigned:
-                    if normalize_name(card.anime_name).casefold() != anime:
-                        remaining.append(card)
-                        continue
-                    card_names = {normalize_name(card.character_name).casefold()}
-                    card_names.update(normalize_name(str(alias)).casefold() for alias in (card.aliases or []) if str(alias).strip())
-                    card_ids = {
-                        normalize_name(str(card.anime_id)).casefold(),
-                        normalize_name(str(card.character_id)).casefold(),
-                    }
-                    card_ids.discard("")
-                    if names & card_names or (ids and ids & card_ids):
-                        group.append(card)
-                        names.update(card_names)
-                        ids.update(card_ids)
-                        changed = True
-                    else:
-                        remaining.append(card)
-                unassigned = remaining
-            groups.append(group)
+        grouped: dict[tuple[str, str, str], list[Card]] = {}
+        for card in rows:
+            identity = _profile_identity(card.media_type, card.anime_name, card.character_name)
+            grouped.setdefault(identity, []).append(card)
+        groups = list(grouped.values())
 
         updated = 0
         profile_cards = 0
@@ -538,6 +590,103 @@ class CardService:
                 "alias_count": len(alias_values),
             }
         return updated
+
+    @staticmethod
+    async def refresh_shared_profiles_from_api(
+        session: AsyncSession,
+        progress: Optional[Callable[[int, int, str, str], Awaitable[None]]] = None,
+    ) -> dict:
+        """Refresh every active Anime profile from AniList and propagate it to exact sibling variants."""
+        from services.anime_profile_service import AnimeProfileService
+
+        await CardService.reconcile_shared_profiles(session)
+        rows = (
+            await session.execute(
+                select(Card)
+                .where(Card.is_deleted.is_(False))
+                .order_by(Card.id.asc())
+            )
+        ).scalars().all()
+        groups: dict[tuple[str, str, str], list[Card]] = {}
+        for card in rows:
+            identity = _profile_identity(card.media_type, card.anime_name, card.character_name)
+            if identity[0] == "anime":
+                groups.setdefault(identity, []).append(card)
+
+        total_cards = sum(len(group) for group in groups.values())
+        updated_cards = 0
+        api_profiles = 0
+        failed_profiles = 0
+        checked_cards = 0
+
+        for (_, anime_name, _), group in groups.items():
+            if not group:
+                continue
+            seed = group[0]
+            remote = await AnimeProfileService.find_profile(seed.anime_name, seed.character_name)
+            if not remote:
+                failed_profiles += 1
+                checked_cards += len(group)
+                continue
+
+            api_profiles += 1
+            description = str(remote.get("description") or "").strip()[:1000]
+            aliases: list[str] = []
+            alias_keys: set[str] = set()
+            for source in (remote.get("aliases") or []):
+                value = normalize_name(str(source))[:64]
+                if value and value.casefold() not in alias_keys:
+                    alias_keys.add(value.casefold())
+                    aliases.append(value)
+            if not description and not aliases:
+                checked_cards += len(group)
+                continue
+
+            before = {
+                card.id: (
+                    str(
+                        (card.metadata_json or {}).get("description")
+                        if isinstance(card.metadata_json, dict)
+                        else ""
+                    ).strip(),
+                    [normalize_name(str(value)) for value in (card.aliases or [])],
+                )
+                for card in group
+            }
+            await CardService.apply_shared_profile(
+                session,
+                seed,
+                description=description or None,
+                aliases=aliases or None,
+            )
+            for card in group:
+                before_description, before_aliases = before[card.id]
+                changed = (
+                    (description and before_description != description)
+                    or (aliases and before_aliases != aliases)
+                )
+                if changed:
+                    updated_cards += 1
+                    metadata = dict(card.metadata_json or {})
+                    if remote.get("source"):
+                        metadata["profile_source"] = str(remote["source"])[:64]
+                    card.metadata_json = metadata
+                    if progress:
+                        await progress(
+                            updated_cards,
+                            total_cards,
+                            card.character_name,
+                            card.anime_name or anime_name,
+                        )
+                checked_cards += 1
+        await session.flush()
+        return {
+            "total_cards": total_cards,
+            "checked_cards": checked_cards,
+            "updated_cards": updated_cards,
+            "api_profiles": api_profiles,
+            "failed_profiles": failed_profiles,
+        }
 
     @staticmethod
     async def soft_delete_card(

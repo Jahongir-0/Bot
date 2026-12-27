@@ -1,4 +1,5 @@
 import asyncio
+import html
 import logging
 
 from aiogram.types import BotCommand
@@ -100,12 +101,28 @@ async def main() -> None:
             bot,
             "card_sync",
             "🃏 <b>Karta kanali sinxronlash boshlandi.</b>\n"
-            "Takroriy postlar, shaxsiy profil ma'lumotlari va yetib qolgan kartalar tekshiriladi.",
+            "Takroriy postlar, barcha faol kartalarning ma'lumoti va aliaslari AniList orqali tekshiriladi.",
         )
         try:
+            async def _profile_progress(
+                updated: int,
+                total: int,
+                character_name: str,
+                anime_name: str,
+            ) -> None:
+                await AdminNotifier.send(
+                    bot,
+                    "card_sync",
+                    f"🔄 <b>Profil yangilandi: {updated}/{total}</b>\n"
+                    f"🎴 {html.escape(character_name)} · 📺 {html.escape(anime_name)}",
+                )
+
             async with get_session() as session:
                 from services.card_service import CardService
-                profile_stats = await CardService.reconcile_shared_profiles(session, return_details=True)
+                profile_stats = await CardService.refresh_shared_profiles_from_api(
+                    session,
+                    progress=_profile_progress,
+                )
                 await session.commit()
             removed = await card_channel_service.remove_duplicate_channel_posts(bot)
             if removed:
@@ -115,9 +132,10 @@ async def main() -> None:
                 bot,
                 "card_sync",
                 "✅ <b>Karta kanali sinxronlash tugadi.</b>\n"
-                f"• Yangilangan profillar: <b>{profile_stats['profile_cards']}</b> karta\n"
-                f"• Yangilangan aliaslar: <b>{profile_stats['alias_cards']}</b> karta "
-                f"(jami: <b>{profile_stats['alias_count']}</b> noyob alias)\n"
+                f"• Tekshirilgan anime kartalar: <b>{profile_stats['checked_cards']}</b> ta\n"
+                f"• Yangilangan kartalar: <b>{profile_stats['updated_cards']}</b> ta\n"
+                f"• AniList'dan topilgan profillar: <b>{profile_stats['api_profiles']}</b> ta\n"
+                f"• AniList'da topilmagan profillar: <b>{profile_stats['failed_profiles']}</b> ta\n"
                 f"• O'chirilgan dublikat postlar: <b>{removed}</b>\n"
                 f"• Yangi/tiklangan postlar: <b>{sync_stats['posted']}</b>\n"
                 f"• Yangilangan kanal postlari: <b>{sync_stats['updated_posts']}</b>\n"

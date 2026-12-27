@@ -288,20 +288,24 @@ async def _shared_character_defaults(
     session,
     character_name: str,
     anime_name: str,
+    media_type: str = "",
 ) -> Tuple[str, List[str], str]:
-    """Reuse existing anime/character media_type, aliases & description so data stays clean & consistent."""
+    """Reuse defaults only from the exact media type, media title and character."""
     c_low = normalize_name(character_name).lower()
     a_low = normalize_name(anime_name).lower()
     if not c_low or not a_low:
         return "", [], ""
+    conditions = [
+        Card.is_deleted.is_(False),
+        func.lower(func.trim(Card.anime_name)) == a_low,
+        func.lower(func.trim(Card.character_name)) == c_low,
+    ]
+    if normalize_name(media_type):
+        conditions.append(func.lower(func.trim(Card.media_type)) == normalize_name(media_type).lower())
     prev = (
         await session.execute(
             select(Card)
-            .where(
-                Card.is_deleted.is_(False),
-                func.lower(func.trim(Card.anime_name)) == a_low,
-                func.lower(func.trim(Card.character_name)) == c_low,
-            )
+            .where(*conditions)
             .order_by(Card.id.desc())
             .limit(1)
         )
@@ -370,8 +374,11 @@ async def _create_one_card(
     drop_limit = max(0, int(drop_limit)) if drop_limit not in (None, "") else def_lim
     preset_level = max(1, min(50, int(item.get("preset_level") or 1)))
 
-    sh_media, sh_aliases, sh_desc = await _shared_character_defaults(session, name, anime)
-    media_type = str(item.get("media_type") or sh_media or "Anime").strip()
+    requested_media = str(item.get("media_type") or "").strip()
+    sh_media, sh_aliases, sh_desc = await _shared_character_defaults(
+        session, name, anime, requested_media
+    )
+    media_type = requested_media or sh_media or "Anime"
     if media_type not in MEDIA_TYPES:
         media_type = "Anime"
     aliases = _clean_aliases(item.get("aliases")) or sh_aliases
@@ -397,6 +404,7 @@ async def _create_one_card(
             media_type=media_type,
             aliases=aliases,
             metadata_json=md,
+            auto_fill_profile=True,
         )
         card.i18n = _clean_i18n(item.get("i18n"))
         card.preset_level = preset_level
