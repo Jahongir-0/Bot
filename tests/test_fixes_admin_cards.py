@@ -232,6 +232,18 @@ def test_startup_reconciles_card_channel_duplicates():
     assert "reconcile_missing_cards(bot)" not in source
 
 
+def test_card_gift_menu_routes_to_transfer_handler():
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[1]
+    menu = (root / "handlers" / "coin_gift.py").read_text(encoding="utf-8")
+    transfer = (root / "handlers" / "transfer.py").read_text(encoding="utf-8")
+
+    assert 'target="give_card"' in menu
+    assert 'NavCb.filter(F.target == "give_card")' in transfer
+    assert 'NavCb.filter(F.target == "give")' not in transfer
+
+
 @pytest.mark.asyncio
 async def test_character_profile_description_aliases_reconcile_across_variants(db_session):
     first = await CardService.create_card(
