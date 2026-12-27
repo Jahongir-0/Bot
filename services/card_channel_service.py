@@ -62,6 +62,16 @@ def _h(value: str) -> str:
     return hashlib.md5((value or "").encode("utf-8")).hexdigest()
 
 
+def _duplicate_key(card: Card) -> tuple[str, str, str, str]:
+    """Exact visual duplicate key; different artwork variants remain separate."""
+    return (
+        str(card.anime_name or "").strip().casefold(),
+        str(card.character_name or "").strip().casefold(),
+        str(card.rarity or "").strip().casefold(),
+        str(card.image_file_id or card.image or "").strip(),
+    )
+
+
 def _fit_names(names: List[str], budget: int) -> str:
     """Ismlarni vergul bilan, `budget` belgiga sig'adigancha qo'shadi; sig'masa «+N» yoziladi."""
     if not names:
@@ -281,7 +291,7 @@ async def _post(bot, chat_id: int, card: Card, caption: str, markup=None):
     return msg, False
 
 
-async def _sync_card_impl(bot, card_id: int, channels: Optional[List[Dict[str, Any]]] = None, force_post: bool = False) -> None:
+async def _sync_card_impl(bot, card_id: int, channels: Optional[List[Dict[str, Any]]] = None, force_post: bool = False) -> str:
     """Bitta kartani barcha kanallar bilan moslashtiradi (yuborish / tahrirlash / o'chirish)."""
     from utils.tg_helpers import card_image_ref
 
@@ -310,6 +320,8 @@ async def _sync_card_impl(bot, card_id: int, channels: Optional[List[Dict[str, A
         caption = build_caption(card, adder, title, owners, editors)
         markup = await _markup(bot, card_id)
         cap_h, img_h = _h(caption + MARKUP_VER), _h(str(card.image or ""))
+        changed = False
+        posted = False
         for ch in channels:
             chat_id = int(ch["id"])
             post = posts.get(chat_id)
@@ -317,11 +329,24 @@ async def _sync_card_impl(bot, card_id: int, channels: Optional[List[Dict[str, A
                 if post is None:
                     if not (ch.get("auto") or force_post):
                         continue
+                    equivalent = (
+                        await session.execute(
+                            select(Card)
+                            .join(CardChannelPost, CardChannelPost.card_id == Card.id)
+                            .where(
+                                CardChannelPost.chat_id == chat_id,
+                                Card.id != card.id,
+                                Card.is_deleted.is_(False),
+                            )
+                        )
+                    ).scalars().all()
+                    if any(_duplicate_key(other) == _duplicate_key(card) for other in equivalent):
+                        continue
                     msg, is_photo = await _post(bot, chat_id, card, caption, markup)
                     session.add(CardChannelPost(card_id=card_id, chat_id=chat_id, message_id=msg.message_id,
                                                 is_photo=is_photo, cap_hash=cap_h, img_hash=img_h))
                     await session.commit()
-                    result_status = "posted"
+                    posted = True
                     continue
                 if post.cap_hash == cap_h and post.img_hash == img_h:
                     continue   # o'zgarish yo'q — ortiqcha so'rov yubormaymiz
@@ -339,6 +364,7 @@ async def _sync_card_impl(bot, card_id: int, channels: Optional[List[Dict[str, A
                                                                reply_markup=markup), chat_id)
                 post.cap_hash, post.img_hash = cap_h, img_h
                 await session.commit()
+                changed = True
             except TelegramBadRequest as exc:
                 text = str(exc).lower()
                 if "not modified" in text:
@@ -353,13 +379,14 @@ async def _sync_card_impl(bot, card_id: int, channels: Optional[List[Dict[str, A
                 logger.warning("Bot kanalga yoza olmaydi (chat %s) — huquqni tekshiring", chat_id)
             except Exception:
                 logger.exception("Kanal sinxronlash kutilmagan xato (karta %s)", card_id)
+        return "posted" if posted else ("updated" if changed else "unchanged")
 
 
-async def sync_card(bot, card_id: int, channels: Optional[List[Dict[str, Any]]] = None, force_post: bool = False) -> None:
+async def sync_card(bot, card_id: int, channels: Optional[List[Dict[str, Any]]] = None, force_post: bool = False) -> str:
     """Serialize concurrent sync callers so one card cannot be posted twice."""
     lock = _sync_lock(card_id, 0)
     async with lock:
-        await _sync_card_impl(bot, card_id, channels, force_post)
+        return await _sync_card_impl(bot, card_id, channels, force_post)
 
 
 # ───────────────────────── fon ishchisi va to'liq yuborish ─────────────────────────
@@ -397,22 +424,24 @@ async def reconcile_owners() -> int:
 
 
 async def remove_duplicate_channel_posts(bot) -> int:
-    """Keep the newest Telegram post per (card_id, chat_id) pair and remove duplicates."""
+    """Keep the newest post for the same card artwork in each channel."""
     removed = 0
     async with get_session() as session:
         rows = (
             await session.execute(
-                select(CardChannelPost).order_by(
+                select(CardChannelPost, Card)
+                .join(Card, Card.id == CardChannelPost.card_id)
+                .order_by(
                     CardChannelPost.card_id.asc(),
                     CardChannelPost.chat_id.asc(),
                     CardChannelPost.id.asc(),
                 )
             )
-        ).scalars().all()
-        keep: Dict[tuple[int, int], CardChannelPost] = {}
+        ).all()
+        keep: Dict[tuple[int, tuple[str, str, str, str]], CardChannelPost] = {}
         extra_posts: List[CardChannelPost] = []
-        for post in rows:
-            key = (int(post.card_id), int(post.chat_id))
+        for post, card in rows:
+            key = (int(post.chat_id), _duplicate_key(card))
             current = keep.get(key)
             if current is None:
                 keep[key] = post
@@ -478,8 +507,8 @@ async def reconcile_missing_cards(bot) -> int:
             cid = int(card_id)
             if cid in existing:
                 continue
-            await sync_card(bot, cid, [ch], force_post=True)
-            sent += 1
+            if await sync_card(bot, cid, [ch], force_post=True) == "posted":
+                sent += 1
     return sent
 
 
