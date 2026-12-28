@@ -6,6 +6,7 @@ import pytest
 from aiohttp import web
 
 from admin.v2.cards import _build_v2_card_detail_text
+from handlers import collection
 from keyboards.v2 import admin_v2_card_detail_kb, admin_v2_view_cards_kb, set_event_types
 from models.card import Card
 from models.user_card import UserCard
@@ -129,6 +130,45 @@ async def test_card_power_edit_permission_and_display(db_session, monkeypatch):
     response = await admin_api.admin_card_update(Request(card_id=card_id, body={"power_override": 0}))
     assert json.loads(response.text)["card"]["power_override"] is None
     assert str(card_id) not in await CardLevelService.get_power_overrides(db_session)
+
+
+@pytest.mark.asyncio
+async def test_event_card_power_uses_card_value_in_collection(db_session, monkeypatch):
+    user = await UserService.upsert_user(db_session, 70005, "event_power", "Event Power")
+    card = Card(
+        card_code="EVENT-POWER",
+        character_name="Event Hero",
+        anime_name="Series",
+        image="",
+        rarity="Event",
+        base_value=25000,
+        event_category_id=1,
+        is_event_card=True,
+    )
+    db_session.add(card)
+    await db_session.flush()
+    user_card = UserCard(user_id=user.id, card_id=card.id)
+    db_session.add(user_card)
+    await db_session.commit()
+
+    shown_texts = []
+
+    async def capture_text(_target, text, **_kwargs):
+        shown_texts.append(text)
+
+    monkeypatch.setattr(collection, "get_session", _session_factory(db_session))
+    monkeypatch.setattr(collection, "edit_or_answer", capture_text)
+    callback = SimpleNamespace(from_user=SimpleNamespace(id=70005), message=None)
+    callback_data = SimpleNamespace(item_id=user_card.id)
+
+    cfg = await CardLevelService.get_config(db_session)
+    expected_power = CardLevelService.power(card, 1, cfg)
+    await collection.cb_card_detail(callback, callback_data, user)
+    assert f"💪 <b>Kuch:</b> {expected_power:,}" in shown_texts[-1]
+
+    await collection.cb_level_ask(callback, callback_data, user)
+    expected_next_power = CardLevelService.power(card, 2, cfg)
+    assert f"💪 Kuch: {expected_power:,} → <b>{expected_next_power:,}</b>" in shown_texts[-1]
 
 
 @pytest.mark.asyncio

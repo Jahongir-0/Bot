@@ -293,7 +293,7 @@ async def cb_card_detail(callback: CallbackQuery, callback_data: CollectionCb, d
     is_locked = unlocked_copy is None
     level = int(getattr(uc, "level", 1) or 1)
     max_level = int(lvl_cfg["max_level"])
-    power = CardLevelService.power(card.rarity, level, lvl_cfg)
+    power = CardLevelService.power(card, level, lvl_cfg)
     card_val = CardLevelService.rank_value_for_card(card, rcfg)
     if level >= max_level:
         level_label = ""
@@ -428,13 +428,13 @@ async def cb_level_ask(callback: CallbackQuery, callback_data: CollectionCb, db_
         return
     card_val = CardLevelService.rank_value_for_card(card, rcfg)
     cost = CardLevelService.upgrade_cost(card_val, level, cfg)
-    new_power = CardLevelService.power(card.rarity, level + 1, cfg)
+    new_power = CardLevelService.power(card, level + 1, cfg)
     text = (
         "⬆️ <b>DARAJANI KO‘TARISH</b>\n"
         "━━━━━━━━━━━━━━━\n"
         f"🎴 <b>{esc(card.character_name)}</b>\n"
         f"⭐ Daraja: {level} → <b>{level + 1}</b> · {CardLevelService.title_text(level + 1)}\n"
-        f"💪 Kuch: {CardLevelService.power(card.rarity, level, cfg):,} → <b>{new_power:,}</b>\n\n"
+        f"💪 Kuch: {CardLevelService.power(card, level, cfg):,} → <b>{new_power:,}</b>\n\n"
         f"💰 Narxi: <b>{cost:,}</b> 🪙\n"
         f"👛 Hisobingiz: <b>{int(fresh.coins):,}</b> 🪙"
     )
