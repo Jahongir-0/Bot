@@ -410,6 +410,8 @@ async def send_card_visual(
                 caption=caption,
                 reply_markup=reply_markup,
             )
+        except TelegramRetryAfter:
+            raise
         except Exception as exc:
             logger.warning("Failed to send local photo (%s), falling back to text card: %s", local_path.name, exc)
     elif image and (image.startswith("http://") or image.startswith("https://") or (not image.startswith("local:") and len(image) > 20)):
@@ -420,6 +422,8 @@ async def send_card_visual(
                 caption=caption,
                 reply_markup=reply_markup,
             )
+        except TelegramRetryAfter:
+            raise
         except Exception as exc:
             logger.warning("Failed to send photo (%s), falling back to text card: %s", image[:40], exc)
 

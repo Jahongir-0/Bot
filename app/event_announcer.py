@@ -19,48 +19,95 @@ from utils.tg_helpers import send_card_message
 
 logger = logging.getLogger(__name__)
 _SEND_CONCURRENCY = 8
+_BROADCAST_CONCURRENCY = 32
+_BROADCAST_INTERVAL = 0.05
+_CHAT_INTERVAL = 1.05
+_GROUP_INTERVAL = 3.1
+
+
+class _BroadcastLimiter:
+    def __init__(self) -> None:
+        self._lock = asyncio.Lock()
+        self._next_send = 0.0
+        self._blocked_until = 0.0
+
+    async def wait(self) -> None:
+        async with self._lock:
+            loop = asyncio.get_running_loop()
+            while (delay := max(self._next_send, self._blocked_until) - loop.time()) > 0:
+                await asyncio.sleep(delay)
+            self._next_send = loop.time() + _BROADCAST_INTERVAL
+
+    def defer(self, seconds: float) -> None:
+        self._blocked_until = max(
+            self._blocked_until, asyncio.get_running_loop().time() + seconds + 0.5
+        )
 
 
 async def announce_event(bot: Bot, event_id: int, notify_admin_id: int = 0, target: str = "all") -> int:
     """Tanlangan auditoriyaga (guruhlar/userlar/ikkalasi/none) 'event boshlandi' e'lonini yuboradi."""
+    counts, expected = await _announce_events(bot, [event_id], target)
+    if notify_admin_id:
+        try:
+            await bot.send_message(
+                notify_admin_id,
+                f"📢 <b>Event #{event_id} e'loni:</b> {counts.get(event_id, 0)}/{expected}",
+            )
+        except Exception:
+            logger.exception("Event e'loni hisoboti yuborilmadi")
+    return counts.get(event_id, 0)
+
+
+async def _announce_events(bot: Bot, event_ids: List[int], target: str) -> tuple[dict[int, int], int]:
     target = (target or "all").lower()
-    if target == "none":
-        return 0
+    counts = {event_id: 0 for event_id in event_ids}
+    if target not in ("all", "groups", "users") or not event_ids:
+        return counts, 0
     tz = get_settings().timezone
     async with get_session() as session:
-        pair = await EventService.get_event_with_card(session, event_id)
-        if pair is None:
-            return 0
-        event, card = pair
+        events = []
+        for event_id in event_ids:
+            pair = await EventService.get_event_with_card(session, event_id)
+            if pair is None:
+                logger.warning("Event #%s e'lon uchun topilmadi", event_id)
+                continue
+            event, card = pair
+            events.append((event, card, format_event_message(card, event, tz, "active"), event_buy_kb(event)))
         groups = (
             list(
                 (
                     await session.execute(
-                        select(Group).where(Group.is_active.is_(True), Group.is_banned.is_(False))
+                        select(Group.telegram_chat_id, Group.id).where(
+                            Group.is_active.is_(True), Group.is_banned.is_(False)
+                        )
                     )
-                ).scalars().all()
+                ).all()
             )
             if target in ("all", "groups")
             else []
         )
         users = (
-            list((await session.execute(select(User).where(User.is_banned.is_(False)))).scalars().all())
+            list((await session.execute(select(User.telegram_id).where(User.is_banned.is_(False)))).scalars().all())
             if target in ("all", "users")
             else []
         )
 
-    caption = format_event_message(card, event, tz, "active")
-    kb = event_buy_kb(event)
-    sem = asyncio.Semaphore(_SEND_CONCURRENCY)
-    sent: List[EventBroadcast] = []
-    dead_group_ids: List[int] = []
-    group_sent = 0
-    user_sent = 0
+    targets = list(groups)
+    seen_chats = {chat_id for chat_id, _ in targets}
+    for chat_id in users:
+        if chat_id not in seen_chats:
+            seen_chats.add(chat_id)
+            targets.append((chat_id, None))
 
-    async def _send_target(chat_id: int, group_id: int | None) -> None:
-        nonlocal group_sent, user_sent
-        async with sem:
-            for _attempt in range(2):
+    limiter = _BroadcastLimiter()
+
+    async def _send_target(chat_id: int, group_id: int | None) -> tuple[list[EventBroadcast], int | None]:
+        sent = []
+        for index, (event, card, caption, kb) in enumerate(events):
+            if index:
+                await asyncio.sleep(_GROUP_INTERVAL if group_id is not None else _CHAT_INTERVAL)
+            for attempt in range(3):
+                await limiter.wait()
                 try:
                     msg = await send_card_message(bot, chat_id, card, caption, kb)
                     sent.append(
@@ -71,52 +118,61 @@ async def announce_event(bot: Bot, event_id: int, notify_admin_id: int = 0, targ
                             is_photo=bool(msg.photo),
                         )
                     )
-                    if group_id is not None:
-                        group_sent += 1
-                    else:
-                        user_sent += 1
                     break
                 except TelegramRetryAfter as exc:
-                    await asyncio.sleep(float(exc.retry_after) + 0.5)
-                except (TelegramForbiddenError, TelegramBadRequest) as exc:
+                    limiter.defer(float(exc.retry_after))
+                    if attempt == 2:
+                        logger.warning("Event #%s uchun Telegram limiti: chat %s", event.id, chat_id)
+                except TelegramForbiddenError as exc:
                     if group_id is not None:
                         logger.warning("Event announce failed for group %s: %s", chat_id, exc)
-                        dead_group_ids.append(group_id)
+                    return sent, group_id
+                except TelegramBadRequest as exc:
+                    logger.warning("Event #%s announce failed for %s: %s", event.id, chat_id, exc)
                     break
                 except Exception as exc:
-                    logger.warning("Event announce error for %s: %s", chat_id, exc)
+                    logger.warning("Event #%s announce error for %s: %s", event.id, chat_id, exc)
                     break
-            await asyncio.sleep(0.04)
+        return sent, None
 
-    tasks = [_send_target(g.telegram_chat_id, g.id) for g in groups]
-    seen_chats = {g.telegram_chat_id for g in groups}
-    for u in users:
-        if u.telegram_id not in seen_chats:
-            seen_chats.add(u.telegram_id)
-            tasks.append(_send_target(u.telegram_id, None))
+    queue: asyncio.Queue = asyncio.Queue()
+    for chat_id, group_id in targets:
+        queue.put_nowait((chat_id, group_id))
+    pending: list[tuple[list[EventBroadcast], int | None]] = []
+    persist_lock = asyncio.Lock()
 
-    if tasks:
-        await asyncio.gather(*tasks)
+    async def _persist() -> None:
+        async with get_session() as session:
+            for sent, dead_group_id in pending:
+                session.add_all(sent)
+                if dead_group_id is not None:
+                    group = await session.get(Group, dead_group_id)
+                    if group is not None:
+                        group.is_active = False
+            await session.commit()
+        for sent, _ in pending:
+            for broadcast in sent:
+                counts[broadcast.event_id] += 1
+        pending.clear()
 
-    async with get_session() as session:
-        session.add_all(sent)
-        for gid in dead_group_ids:
-            g = await session.get(Group, gid)
-            if g is not None:
-                g.is_active = False
-        await session.commit()
+    async def _worker() -> None:
+        while True:
+            try:
+                chat_id, group_id = queue.get_nowait()
+            except asyncio.QueueEmpty:
+                return
+            result = await _send_target(chat_id, group_id)
+            async with persist_lock:
+                pending.append(result)
+                if len(pending) >= _BROADCAST_CONCURRENCY:
+                    await _persist()
 
-    if notify_admin_id:
-        report_lines = [f"📢 <b>Event #{event_id} e'loni yuborildi!</b>"]
-        if target in ("all", "groups"):
-            report_lines.append(f"🏰 Guruhlarga: <b>{group_sent}/{len(groups)}</b>")
-        if target in ("all", "users"):
-            report_lines.append(f"👤 Foydalanuvchilarga: <b>{user_sent}/{len(users)}</b>")
-        try:
-            await bot.send_message(notify_admin_id, "\n".join(report_lines))
-        except Exception:
-            pass
-    return len(sent)
+    async with asyncio.TaskGroup() as workers:
+        for _ in range(min(_BROADCAST_CONCURRENCY, len(targets))):
+            workers.create_task(_worker())
+    if pending:
+        await _persist()
+    return counts, len(targets)
 
 
 async def dispatch_event_announcements(
@@ -127,7 +183,6 @@ async def dispatch_event_announcements(
 ) -> int:
     """Asosiy kanal va tanlangan auditoriyaga eventlarni e'lon qiladi."""
     target = (target or "all").lower()
-    sent = 0
     if target == "none":
         if notify_admin_id:
             try:
@@ -141,25 +196,33 @@ async def dispatch_event_announcements(
 
     from services.hub_service import HubService
 
-    async def _dispatch_one(event_id: int) -> int:
-        audience_task = (
-            announce_event(bot, event_id, target=target)
-            if target in ("groups", "users", "all")
-            else None
-        )
-        channel_task = (
-            HubService.mark_new("event", event_id, official=True)
-            if target == "official"
-            else HubService.announce_event(event_id)
-        )
-        audience_sent, _ = await asyncio.gather(
-            audience_task if audience_task is not None else asyncio.sleep(0, result=0),
-            channel_task,
-        )
-        return int(audience_sent or 0)
+    async def _channels() -> int:
+        failures = 0
+        for event_id in event_ids:
+            try:
+                if target == "official":
+                    await HubService.mark_new("event", event_id, official=True)
+                else:
+                    await HubService.announce_event(event_id)
+            except Exception:
+                failures += 1
+                logger.exception("Event #%s kanal e'loni yuborilmadi", event_id)
+        return failures
 
-    for event_id in event_ids:
-        sent += await _dispatch_one(event_id)
+    audience_result, channel_result = await asyncio.gather(
+        _announce_events(bot, event_ids, target), _channels(), return_exceptions=True
+    )
+    if isinstance(audience_result, BaseException):
+        logger.error("Event e'lonlarini yuborishda xato", exc_info=audience_result)
+        counts, expected = {}, 0
+    else:
+        counts, expected = audience_result
+    sent = sum(counts.values())
+    if isinstance(channel_result, BaseException):
+        logger.error("Event kanal e'lonlarida xato", exc_info=channel_result)
+        channel_failures = len(event_ids)
+    else:
+        channel_failures = channel_result
 
     if notify_admin_id:
         labels = {
@@ -174,10 +237,18 @@ async def dispatch_event_announcements(
                 notify_admin_id,
                 f"📢 <b>{len(event_ids)} ta event boshlandi.</b>\n"
                 f"Manzil: <b>{labels.get(target, target)}</b>"
-                + (f"\nShaxsiy/guruh chatlarga yuborildi: <b>{sent}</b>" if target in ("groups", "users", "all") else ""),
+                + (
+                    "\n" + "\n".join(
+                        f"Event #{event_id}: <b>{counts.get(event_id, 0)}/{expected}</b>"
+                        for event_id in event_ids
+                    )
+                    if target in ("groups", "users", "all") else ""
+                )
+                + ("\n⚠️ Auditoriyaga yuborishda xato yuz berdi." if isinstance(audience_result, BaseException) else "")
+                + (f"\n⚠️ Kanal e'lonlarida xato: {channel_failures} ta." if channel_failures else ""),
             )
         except Exception:
-            pass
+            logger.exception("Event e'loni hisoboti yuborilmadi")
     return sent
 
 

@@ -13,7 +13,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional, Tuple
 
 from aiogram import Bot
-from aiogram.exceptions import TelegramAPIError
+from aiogram.exceptions import TelegramAPIError, TelegramRetryAfter
 from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -217,16 +217,25 @@ class HubService:
     async def send_to_chat(
         bot: Bot, chat_id: int, text: str, photo: Optional[str] = None, markup: Optional[InlineKeyboardMarkup] = None
     ):
-        try:
-            if photo:
-                try:
-                    return await bot.send_photo(chat_id, photo=photo, caption=text[:1020], reply_markup=markup)
-                except Exception as exc:
-                    logger.debug("Rasm bilan yuborilmadi (%s): %s — matn bilan", chat_id, exc)
-            return await bot.send_message(chat_id, text[:4000], reply_markup=markup, disable_web_page_preview=True)
-        except Exception as exc:
-            logger.warning("Kanalga yuborib bo'lmadi %s: %s", chat_id, exc)
-            return None
+        for attempt in range(3):
+            try:
+                if photo:
+                    try:
+                        return await bot.send_photo(chat_id, photo=photo, caption=text[:1020], reply_markup=markup)
+                    except TelegramRetryAfter:
+                        raise
+                    except Exception as exc:
+                        logger.debug("Rasm bilan yuborilmadi (%s): %s — matn bilan", chat_id, exc)
+                return await bot.send_message(chat_id, text[:4000], reply_markup=markup, disable_web_page_preview=True)
+            except TelegramRetryAfter as exc:
+                if attempt < 2:
+                    await asyncio.sleep(float(exc.retry_after) + 0.5)
+                else:
+                    logger.warning("Kanalga yuborish limiti %s: %s", chat_id, exc)
+            except Exception as exc:
+                logger.warning("Kanalga yuborib bo'lmadi %s: %s", chat_id, exc)
+                return None
+        return None
 
     @staticmethod
     async def post_to_channels(
@@ -235,9 +244,12 @@ class HubService:
         markup: Optional[InlineKeyboardMarkup] = None,
         extra_chats: Optional[List[int]] = None,
         only_chat: Optional[int] = None,
+        raise_on_failure: bool = False,
     ) -> List[Tuple[int, int]]:
         bot = _bot
         if bot is None:
+            if raise_on_failure:
+                raise RuntimeError("Kanal uchun bot ulanmagan")
             return []
         from database.session import get_session
 
@@ -246,11 +258,16 @@ class HubService:
         targets = [only_chat] if only_chat else HubService.chat_ids(cfg, "channels")
         targets = list(targets) + [c for c in (extra_chats or []) if c not in targets]
         sent: List[Tuple[int, int]] = []
+        failures = 0
         for cid in targets:
             msg = await HubService.send_to_chat(bot, cid, text, photo, markup)
             if msg is not None:
                 sent.append((cid, msg.message_id))
+            else:
+                failures += 1
             await asyncio.sleep(0.05)
+        if failures and raise_on_failure:
+            raise RuntimeError(f"{failures} ta kanal/guruhga yuborib bo'lmadi")
         return sent
 
     @staticmethod
@@ -275,6 +292,8 @@ class HubService:
                 await HubService.announce_auction(obj_id)
         except Exception:
             logger.exception("Kanal e'loni yuborilmadi (%s %s)", kind, obj_id)
+            if kind == "event":
+                raise
 
     # ------------------------------------------------------------------ e'lonlar: event / auksion
     @staticmethod
@@ -337,7 +356,9 @@ class HubService:
         from utils.tg_helpers import card_image_ref
 
         photo = card_image_ref(card)
-        await HubService.post_to_channels(text, photo, markup, extra_chats=official if scoped else None)
+        await HubService.post_to_channels(
+            text, photo, markup, extra_chats=official if scoped else None, raise_on_failure=True
+        )
 
     @staticmethod
     async def announce_auction(auction_id: int) -> None:

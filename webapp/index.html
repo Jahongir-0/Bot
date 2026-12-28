@@ -1624,6 +1624,8 @@ const GROUP = {auc: "shop", evt: "shop", store: "shop", find: "shop"};  // pastk
 
 function openTab(name) {
   tab = name; seq++;
+  clearTimeout(timer);
+  $("more").disabled = false;
   if (!$("modal").hidden) closeModal();
   const market = ["shop", "auc", "evt", "store", "find"].includes(name);
   document.querySelector("nav .on")?.classList.remove("on");
@@ -1706,19 +1708,20 @@ async function load(reset) {
   const id = tab === "mine" ? ++seq : seq;
   $("more").disabled = true;
   try {
-    const data = await api(`/api/me?offset=${offset}`);
-    applyMe(data);
+    const params = new URLSearchParams({offset: String(offset), q: $("search").value.trim(), rank});
+    const data = await api(`/api/me?${params}`);
     if (tab !== "mine" || id !== seq) return;
+    applyMe(data);
     if (reset) $("grid").replaceChildren();
     $("grid").append(...data.cards.map(cardEl));
-    if (!$("grid").children.length) $("grid").append(el("div", "empty", "Hali karta yo‘q. Kunlik sovg‘ani oling!"));
+    if (!$("grid").children.length) $("grid").append(el("div", "empty", params.get("q") || rank ? "Mos karta topilmadi." : "Hali karta yo‘q. Kunlik sovg‘ani oling!"));
     offset += data.cards.length;
     $("more").hidden = !data.more;
-    filter();
   } catch (e) {
     if (id === seq) failed(e.message);
+  } finally {
+    if (id === seq) $("more").disabled = false;
   }
-  $("more").disabled = false;
 }
 
 async function loadHome() {
@@ -1744,11 +1747,6 @@ async function loadHome() {
   }
 }
 
-function filter() {
-  const q = $("search").value.trim().toLowerCase();
-  for (const c of $("grid").querySelectorAll(".card")) c.hidden = !c.dataset.q.includes(q) || (rank !== "" && c.dataset.r !== rank);
-}
-
 let timer;
 for (const name of ["", ...Object.keys(colors)]) {
   const chip = el("button", name ? "" : "on", name ? name[0].toUpperCase() + name.slice(1) : "Barchasi");
@@ -1756,14 +1754,17 @@ for (const name of ["", ...Object.keys(colors)]) {
   chip.onclick = () => {
     rank = name;
     $("chips").querySelector(".on").classList.remove("on"); chip.classList.add("on");
-    filter();
+    load(true);
   };
   $("chips").append(chip);
 }
 $("search").oninput = () => {
   clearTimeout(timer);
-  if (tab === "mine") filter();
-  else timer = setTimeout(() => (tab === "find" ? loadFind() : loadShop(true)), 350);
+  if (tab === "mine") {
+    ++seq;
+    $("more").disabled = true;
+    timer = setTimeout(() => { if (tab === "mine") load(true); }, 350);
+  } else timer = setTimeout(() => (tab === "find" ? loadFind() : loadShop(true)), 350);
 };
 for (const [key, icon, label] of RANKINGS) {
   const b = el("button", key === scope ? "on" : "", label);
