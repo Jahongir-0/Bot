@@ -185,7 +185,7 @@ async def _show_referral(target, tg_id: int, db_user: User) -> None:
             )
         )
     builder.row(
-        InlineKeyboardButton(text="🏠 BOSH MENU", callback_data=NavCb(owner_id=tg_id, target="home").pack()),
+        InlineKeyboardButton(text="🏠 Bosh menu", callback_data=NavCb(owner_id=tg_id, target="home").pack()),
     )
     await edit_or_answer(target, text, reply_markup=builder.as_markup())
 

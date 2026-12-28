@@ -68,7 +68,7 @@ async def cb_v2_season(callback: CallbackQuery, callback_data: AdmV2Cb, state: F
         b = InlineKeyboardBuilder()
         for d in (7, 15, 30):
             b.add(InlineKeyboardButton(text=f"+{d} kun", callback_data=AdmV2Cb(owner_id=owner_id, sec="season", act="ext_go", tid=d).pack()))
-        b.row(InlineKeyboardButton(text="⬅️ ORQAGA", callback_data=AdmV2Cb(owner_id=owner_id, sec="season", act="v").pack()))
+        b.row(InlineKeyboardButton(text="⬅️ Orqaga", callback_data=AdmV2Cb(owner_id=owner_id, sec="season", act="v").pack()))
         await edit_or_answer(callback, "⏳ Mavsum muddatini necha kunga uzaytiramiz?", reply_markup=b.as_markup())
         return
 

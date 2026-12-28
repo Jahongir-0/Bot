@@ -17,9 +17,9 @@ from utils.formatting import level_badge, event_tag
 
 def _footer(builder: InlineKeyboardBuilder, owner_id: int, back_pack: str) -> None:
     builder.row(
-        InlineKeyboardButton(text="⬅️ ORQAGA", callback_data=back_pack),
+        InlineKeyboardButton(text="⬅️ Orqaga", callback_data=back_pack),
         InlineKeyboardButton(
-            text="🏠 BOSH MENU",
+            text="🏠 Bosh menu",
             callback_data=NavCb(owner_id=owner_id, target="home").pack(),
         ),
     )

@@ -79,7 +79,7 @@ async def _home(target, db_user_id: int, owner: int) -> None:
     if cfg["enabled"] and n_cards >= TEAM_SIZE:
         kb.row(InlineKeyboardButton(text="🤝 Duel (do‘st bilan)", callback_data=_cb(owner, "duel")))
     kb.row(InlineKeyboardButton(text="🏆 Jang reytingi", callback_data=_cb(owner, "top")))
-    kb.row(InlineKeyboardButton(text="🏠 Bosh Menu", callback_data=NavCb(owner_id=owner, target="home").pack()))
+    kb.row(InlineKeyboardButton(text="🏠 Bosh menu", callback_data=NavCb(owner_id=owner, target="home").pack()))
     if n_cards < TEAM_SIZE:
         text += f"\n\n⚠️ Jang uchun kamida {TEAM_SIZE} ta karta kerak."
     await edit_or_answer(target, text, reply_markup=kb.as_markup())

@@ -81,7 +81,7 @@ async def _list_view(owner: int, db_user: User):
     if not puzzles:
         lines.append("📭 Hozircha faol puzzle yo‘q. Tez orada yangi karta bo‘laklari paydo bo‘ladi!")
     b.row(InlineKeyboardButton(text="🎮 O‘yinlar", callback_data=NavCb(owner_id=owner, target="grp_play").pack()),
-          InlineKeyboardButton(text="🏠 Bosh Menu", callback_data=NavCb(owner_id=owner, target="home").pack()))
+          InlineKeyboardButton(text="🏠 Bosh menu", callback_data=NavCb(owner_id=owner, target="home").pack()))
     return "\n".join(lines)[:4000], b.as_markup()
 
 

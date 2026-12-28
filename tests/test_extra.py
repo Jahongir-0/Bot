@@ -232,42 +232,6 @@ async def test_v2_rbac_permissions_and_revocation(db_session):
 
 
 @pytest.mark.asyncio
-async def test_v2_zip_import_zipslip_protection_and_duplicates(db_session):
-    import io
-    import json
-    from types import SimpleNamespace
-    import zipfile
-    from PIL import Image
-    from services.security_backup_service import SecurityBackupService
-
-    buf = io.BytesIO()
-    image = io.BytesIO()
-    Image.new("RGB", (64, 64), color="blue").save(image, format="JPEG")
-    with zipfile.ZipFile(buf, "w") as zf:
-        zf.writestr("../../etc/passwd", "bad")
-        zf.writestr("cards/hero.jpg", image.getvalue())
-        manifest = [
-            {"character_name": "V2 Test Hero", "media_type": "Anime", "media_name": "V2 Anime", "rank_id": "Epic", "image": "hero.jpg"},
-            {"character_name": "V2 Test Hero", "media_type": "Anime", "media_name": "V2 Anime", "rank_id": "Epic", "image": "hero.jpg"},
-        ]
-        zf.writestr("cards.json", json.dumps(manifest))
-
-    class FakeBot:
-        async def send_photo(self, **kwargs):
-            return SimpleNamespace(photo=[SimpleNamespace(file_id="test-file-id")], message_id=1)
-
-        async def delete_message(self, **kwargs):
-            return None
-
-    rep = await SecurityBackupService.import_cards_from_zip(
-        db_session, buf.getvalue(), admin_tg_id=999999, bot=FakeBot()
-    )
-    assert rep.added == 1
-    assert rep.duplicates == 1
-    assert rep.failed >= 1  # ZipSlip entry rejected
-
-
-@pytest.mark.asyncio
 async def test_v2_dynamic_ranks_must_sum_to_100(db_session):
     from services.gameplay_service import GameplayService
 

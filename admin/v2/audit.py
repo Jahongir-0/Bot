@@ -45,8 +45,8 @@ def _ago(iso: str | None) -> str:
 
 def _footer(b: InlineKeyboardBuilder, o: int, back_act: str = "v") -> None:
     b.row(
-        InlineKeyboardButton(text="⬅️ ORQAGA", callback_data=_cb(o, back_act)),
-        InlineKeyboardButton(text="🏠 BOSH MENU", callback_data=NavCb(owner_id=o, target="home").pack()),
+        InlineKeyboardButton(text="⬅️ Orqaga", callback_data=_cb(o, back_act)),
+        InlineKeyboardButton(text="🏠 Bosh menu", callback_data=NavCb(owner_id=o, target="home").pack()),
     )
 
 
@@ -306,7 +306,7 @@ async def cb_audit(callback: CallbackQuery, callback_data: AdmV2Cb, state: FSMCo
     if ures:
         b.row(InlineKeyboardButton(text="📋 Oxirgi akkaunt natijalari", callback_data=_cb(o, "u_list", p=1)))
     b.row(
-        InlineKeyboardButton(text="⬅️ ORQAGA", callback_data=AdmV2Cb(owner_id=o, sec="grp", act="v").pack()),
-        InlineKeyboardButton(text="🏠 BOSH MENU", callback_data=NavCb(owner_id=o, target="home").pack()),
+        InlineKeyboardButton(text="⬅️ Orqaga", callback_data=AdmV2Cb(owner_id=o, sec="grp", act="v").pack()),
+        InlineKeyboardButton(text="🏠 Bosh menu", callback_data=NavCb(owner_id=o, target="home").pack()),
     )
     await edit_or_answer(callback, "\n".join(lines), reply_markup=b.as_markup())

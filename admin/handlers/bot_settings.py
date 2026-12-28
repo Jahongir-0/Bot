@@ -134,7 +134,7 @@ async def _render_daily_menu(target, owner_id: int) -> None:
     b.row(InlineKeyboardButton(text=f"🔥 Streak qadam: +{dcfg['streak_step']}", callback_data=AdminCb(owner_id=owner_id, section="settings", action="daily_ed", extra="streak_step").pack()))
     b.row(InlineKeyboardButton(text=f"🏆 Max streak bonus: {dcfg['max_streak_bonus']}", callback_data=AdminCb(owner_id=owner_id, section="settings", action="daily_ed", extra="max_streak_bonus").pack()))
     b.row(InlineKeyboardButton(text=f"🧱 Umumiy chegara: {dcfg['max_total_coins']:,}", callback_data=AdminCb(owner_id=owner_id, section="settings", action="daily_ed", extra="max_total_coins").pack()))
-    b.row(InlineKeyboardButton(text="⬅️ ORQAGA", callback_data=AdminCb(owner_id=owner_id, section="settings").pack()))
+    b.row(InlineKeyboardButton(text="⬅️ Orqaga", callback_data=AdminCb(owner_id=owner_id, section="settings").pack()))
     await edit_or_answer(
         target,
         "🎁 <b>KUNLIK BONUS SOZLAMALARI</b>\n━━━━━━━━━━━━━━━\n"
@@ -167,7 +167,7 @@ async def _render_drop_rules(target, owner_id: int) -> None:
         InlineKeyboardButton(text=f"🌃 Tugash: {rules['window_end_hour']}:00", callback_data=AdminCb(owner_id=owner_id, section="settings", action="dr_ed", extra="weh").pack()),
         InlineKeyboardButton(text=f"🚫 Min a’zo: {rules['min_members']}", callback_data=AdminCb(owner_id=owner_id, section="settings", action="dr_ed", extra="mmem").pack()),
     )
-    b.row(InlineKeyboardButton(text="⬅️ ORQAGA", callback_data=AdminCb(owner_id=owner_id, section="settings").pack()))
+    b.row(InlineKeyboardButton(text="⬅️ Orqaga", callback_data=AdminCb(owner_id=owner_id, section="settings").pack()))
     await edit_or_answer(target, f"📡 <b>DROP QOIDALARI</b>\n\n🚫 Guruhda <b>{rules['min_members']}</b> tadan kam haqiqiy a’zo bo‘lsa karta tushmaydi.\n\nO‘zgartirish uchun bosing:", reply_markup=b.as_markup())
 
 
@@ -183,7 +183,7 @@ async def _render_vip_menu(target, owner_id: int) -> None:
             InlineKeyboardButton(text=f"🪙 {key} Coin", callback_data=AdminCb(owner_id=owner_id, section="settings", action="vip_ed", extra=f"{key}.coins").pack()),
             InlineKeyboardButton(text=f"⭐ {key} Stars", callback_data=AdminCb(owner_id=owner_id, section="settings", action="vip_ed", extra=f"{key}.stars").pack()),
         )
-    b.row(InlineKeyboardButton(text="⬅️ ORQAGA", callback_data=AdminCb(owner_id=owner_id, section="settings").pack()))
+    b.row(InlineKeyboardButton(text="⬅️ Orqaga", callback_data=AdminCb(owner_id=owner_id, section="settings").pack()))
     await edit_or_answer(target, "\n".join(lines), reply_markup=b.as_markup())
 
 
@@ -557,7 +557,7 @@ async def _coin_gift_menu_text_and_kb(owner_id: int):
         InlineKeyboardButton(text=f"📅 Limit: {cfg['daily_limit']:,}", callback_data=cb("cg_ed", "daily_limit")),
     )
     b.row(InlineKeyboardButton(text=f"💸 Komissiya: {cfg['fee_percent']}%", callback_data=cb("cg_ed", "fee_percent")))
-    b.row(InlineKeyboardButton(text="⬅️ ORQAGA", callback_data=admin_nav.origin_back_cb(owner_id, AdminCb(owner_id=owner_id, section="settings", action="view").pack())))
+    b.row(InlineKeyboardButton(text="⬅️ Orqaga", callback_data=admin_nav.origin_back_cb(owner_id, AdminCb(owner_id=owner_id, section="settings", action="view").pack())))
     return text, b.as_markup()
 
 
@@ -619,7 +619,7 @@ async def _rewards_menu_text_and_kb(owner_id: int):
         InlineKeyboardButton(text=f"{r3_meta.emoji} Karta: {'✅' if gcfg['give_epic_card'] else '❌'}", callback_data=cb("grp_tog", "give_epic_card")),
     )
     builder.row(
-        InlineKeyboardButton(text="⬅️ ORQAGA", callback_data=admin_nav.origin_back_cb(owner_id, AdminCb(owner_id=owner_id, section="settings", action="view").pack()))
+        InlineKeyboardButton(text="⬅️ Orqaga", callback_data=admin_nav.origin_back_cb(owner_id, AdminCb(owner_id=owner_id, section="settings", action="view").pack()))
     )
     return text, builder.as_markup()
 

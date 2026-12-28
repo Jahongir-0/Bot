@@ -75,7 +75,7 @@ async def _render(target, db_user_id: int, owner: int, note: str = "") -> None:
         inline_keyboard=[
             [InlineKeyboardButton(text="💰 Yig‘ib olish", callback_data=IncomeCb(owner_id=owner, act="collect").pack())],
             *sub_btn,
-            [InlineKeyboardButton(text="🏠 Bosh Menu", callback_data=NavCb(owner_id=owner, target="home").pack())],
+            [InlineKeyboardButton(text="🏠 Bosh menu", callback_data=NavCb(owner_id=owner, target="home").pack())],
         ]
     )
     await edit_or_answer(target, text, reply_markup=kb)

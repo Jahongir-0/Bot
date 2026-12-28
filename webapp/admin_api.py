@@ -3,11 +3,9 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
-import io
 import logging
 import os
 import re
-import zipfile
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Set, Tuple
@@ -58,8 +56,6 @@ logger = logging.getLogger(__name__)
 UPLOAD_DIR = (Path(__file__).resolve().parent / "uploads").resolve()
 UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
 MAX_UPLOAD_BYTES = 8 * 1024 * 1024
-MAX_ZIP_BYTES = 40 * 1024 * 1024
-MAX_ZIP_IMAGES = 100
 BOT_KEY = web.AppKey("admin_bot", Any)
 TOKEN_KEY = web.AppKey("admin_token", str)
 
@@ -806,91 +802,6 @@ async def admin_upload(request: web.Request) -> web.Response:
         "filename": filename,
         "guess": guess,
     })
-
-
-async def admin_upload_zip(request: web.Request) -> web.Response:
-    """Safely unpack a ZIP file of card images directly into Express Card Studio queue."""
-    async with get_session() as session:
-        await _require_admin(request, session, "cards.add")
-        ranks = await GameplayService.get_rank_definitions(session)
-    rank_names = [str(r["name"]) for r in ranks]
-    token = request.app[TOKEN_KEY]
-    raw = b""
-    if request.content_type.startswith("multipart/"):
-        reader = await request.multipart()
-        part = await reader.next()
-        while part is not None:
-            if part.name in ("file", "zip"):
-                chunks = []
-                total = 0
-                while True:
-                    chunk = await part.read_chunk(65536)
-                    if not chunk:
-                        break
-                    total += len(chunk)
-                    if total > MAX_ZIP_BYTES:
-                        return web.json_response({"ok": False, "message": "ZIP hajmi 40 MB dan oshmasligi kerak."}, status=413)
-                    chunks.append(chunk)
-                raw = b"".join(chunks)
-                break
-            part = await reader.next()
-    else:
-        raw = await request.read()
-    if not raw or len(raw) > MAX_ZIP_BYTES:
-        return web.json_response({"ok": False, "message": "ZIP fayl bo‘sh yoki juda katta."}, status=400)
-
-    items = []
-    skipped = 0
-    json_meta: List[dict] = []
-    try:
-        with zipfile.ZipFile(io.BytesIO(raw)) as zf:
-            infos = sorted(
-                [zi for zi in zf.infolist() if not zi.is_dir()],
-                key=lambda x: x.filename.lower(),
-            )
-            total_uncompressed = 0
-            for zi in infos:
-                name = zi.filename
-                if "__MACOSX" in name or Path(name).name.startswith("._"):
-                    continue
-                if zi.file_size > MAX_UPLOAD_BYTES:
-                    skipped += 1
-                    continue
-                total_uncompressed += zi.file_size
-                if total_uncompressed > 120 * 1024 * 1024:
-                    break
-                ext = Path(name).suffix.lower()
-                if ext == ".json" and not json_meta:
-                    import json as _json
-                    try:
-                        parsed = _json.loads(zf.read(zi).decode("utf-8"))
-                        if isinstance(parsed, list):
-                            json_meta = [x for x in parsed if isinstance(x, dict)]
-                        elif isinstance(parsed, dict) and isinstance(parsed.get("cards"), list):
-                            json_meta = [x for x in parsed["cards"] if isinstance(x, dict)]
-                    except Exception:
-                        pass
-                    continue
-                if ext not in (".jpg", ".jpeg", ".png", ".webp", ".gif"):
-                    continue
-                if len(items) >= MAX_ZIP_IMAGES:
-                    skipped += 1
-                    continue
-                data = zf.read(zi)
-                try:
-                    ref = _save_upload_bytes(data)
-                except ValueError:
-                    skipped += 1
-                    continue
-                items.append({
-                    "ref": ref,
-                    "preview": _upload_preview(ref, token),
-                    "filename": Path(name).name,
-                    "guess": _parse_filename_guess(Path(name).name, rank_names),
-                })
-    except zipfile.BadZipFile:
-        return web.json_response({"ok": False, "message": "ZIP fayl buzilgan yoki noto‘g‘ri."}, status=400)
-    return web.json_response({"ok": True, "images": items, "json_meta": json_meta, "skipped": skipped})
 
 
 async def admin_cards_list(request: web.Request) -> web.Response:
@@ -1852,6 +1763,7 @@ async def admin_groups(request: web.Request) -> web.Response:
     async with get_session() as session:
         await _require_admin(request, session, "groups")
         rows = (await session.execute(select(Group).order_by(Group.is_active.desc(), Group.id.desc()).limit(120))).scalars().all()
+        token = request.app[TOKEN_KEY]
         return web.json_response({
             "groups": [
                 {
@@ -1865,6 +1777,7 @@ async def admin_groups(request: web.Request) -> web.Response:
                     "daily_limit": int(g.daily_drop_count or 0),
                     "blocked": bool(g.is_banned),
                     "active": bool(g.is_active and g.bot_status == "active"),
+                    "avatar": f"/avatar/{g.telegram_chat_id}?s={sign(-g.telegram_chat_id, token)}",
                 }
                 for g in rows
             ]
@@ -2055,7 +1968,6 @@ def register_admin_routes(app: web.Application, bot, token: str) -> None:
         web.post("/api/admin/check-dups", admin_check_dups),
         web.post("/api/admin/upload", admin_upload),
         web.post("/api/admin/upload/cleanup", admin_upload_cleanup),
-        web.post("/api/admin/upload-zip", admin_upload_zip),
         web.get("/api/admin/cards", admin_cards_list),
         web.post("/api/admin/cards", admin_card_create),
         web.post("/api/admin/cards/batch", admin_cards_batch),

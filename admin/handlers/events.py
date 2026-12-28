@@ -78,7 +78,7 @@ async def _render_bonus_menu(callback: CallbackQuery) -> None:
             "Bonus event — belgilangan vaqt davomida tanlangan rank kartalari guruhlarga tez-tez tushishini ta’minlaydi."
         )
     b.row(InlineKeyboardButton(text="➕ Yangi bonus event", callback_data=AdminCb(owner_id=owner_id, section="events", action="bonus_new").pack()))
-    b.row(InlineKeyboardButton(text="⬅️ ORQAGA", callback_data=AdminCb(owner_id=owner_id, section="evt", action="menu").pack()))
+    b.row(InlineKeyboardButton(text="⬅️ Orqaga", callback_data=AdminCb(owner_id=owner_id, section="evt", action="menu").pack()))
     await edit_or_answer(callback, text, reply_markup=b.as_markup())
 
 

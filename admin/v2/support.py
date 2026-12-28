@@ -254,7 +254,7 @@ async def cb_v2_security(callback: CallbackQuery, callback_data: AdmV2Cb, state:
             InlineKeyboardButton(text="👤 Foydalanuvchi", callback_data=AdmV2Cb(owner_id=owner_id, sec="security", act="ban_type", ext="user").pack()),
             InlineKeyboardButton(text="👥 Guruh", callback_data=AdmV2Cb(owner_id=owner_id, sec="security", act="ban_type", ext="group").pack()),
         )
-        b.row(InlineKeyboardButton(text="⬅️ ORQAGA", callback_data=AdmV2Cb(owner_id=owner_id, sec="security", act="v").pack()))
+        b.row(InlineKeyboardButton(text="⬅️ Orqaga", callback_data=AdmV2Cb(owner_id=owner_id, sec="security", act="v").pack()))
         await edit_or_answer(callback, "🚫 <b>KIMNI BLOKLAYMIZ?</b>", reply_markup=b.as_markup())
         return
 
@@ -292,7 +292,7 @@ async def cb_v2_security(callback: CallbackQuery, callback_data: AdmV2Cb, state:
                 InlineKeyboardButton(text=f"✅ Tasdiqlash {pid[:6]}", callback_data=AdmV2Cb(owner_id=owner_id, sec="security", act="propapp", ext=pid).pack()),
                 InlineKeyboardButton(text="❌ Rad", callback_data=AdmV2Cb(owner_id=owner_id, sec="security", act="proprej", ext=pid).pack()),
             )
-        b.row(InlineKeyboardButton(text="⬅️ ORQAGA", callback_data=AdmV2Cb(owner_id=owner_id, sec="security", act="v").pack()))
+        b.row(InlineKeyboardButton(text="⬅️ Orqaga", callback_data=AdmV2Cb(owner_id=owner_id, sec="security", act="v").pack()))
         await edit_or_answer(callback, "\n".join(lines), reply_markup=b.as_markup())
         return
 

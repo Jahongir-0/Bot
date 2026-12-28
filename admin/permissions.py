@@ -154,7 +154,7 @@ _AV2_CARDS: Dict[str, str] = {}
 for _act in ("v", "view_start", "view_tabs", "titles", "titles_start", "mtitle", "jump", "srch_res", "search",
              "about", "owners", "hist", "card_det", "lvl_info"):
     _AV2_CARDS[_act] = "cards.view"
-for _act in ("add_menu", "batch", "zip", "zip_sample", "jsonq", "jq_cancel", "jq_done", "jq_list", "jq_prompt", "jq_skip", "jq_undo"):
+for _act in ("add_menu", "jsonq", "jq_cancel", "jq_done", "jq_list", "jq_prompt", "jq_skip", "jq_undo"):
     _AV2_CARDS[_act] = "cards.add"
 for _act in ("edit_pick", "edit_f", "edit_list", "edit_search", "set_mtype", "set_rank"):
     _AV2_CARDS[_act] = "cards.edit"

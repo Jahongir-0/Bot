@@ -159,7 +159,7 @@ async def cb_v2_quiz(callback: CallbackQuery, callback_data: AdmV2Cb, state: FSM
         b = InlineKeyboardBuilder()
         for g in groups:
             b.row(InlineKeyboardButton(text=f"👥 {g.title[:36]}", callback_data=AdmV2Cb(owner_id=owner_id, sec="quiz", act="set_grp", tid=g.id).pack()))
-        b.row(InlineKeyboardButton(text="⬅️ ORQAGA", callback_data=AdmV2Cb(owner_id=owner_id, sec="quiz", act="q_scope").pack()))
+        b.row(InlineKeyboardButton(text="⬅️ Orqaga", callback_data=AdmV2Cb(owner_id=owner_id, sec="quiz", act="q_scope").pack()))
         await edit_or_answer(callback, "👥 Qaysi guruhni tanlaysiz?", reply_markup=b.as_markup())
         return
 
@@ -307,7 +307,7 @@ async def cb_v2_quiz(callback: CallbackQuery, callback_data: AdmV2Cb, state: FSM
         )
         b.row(
             InlineKeyboardButton(text="🗑 O‘chirish", callback_data=AdmV2Cb(owner_id=owner_id, sec="quiz", act="del", tid=q.id).pack()),
-            InlineKeyboardButton(text="⬅️ ORQAGA", callback_data=AdmV2Cb(owner_id=owner_id, sec="quiz", act="v").pack()),
+            InlineKeyboardButton(text="⬅️ Orqaga", callback_data=AdmV2Cb(owner_id=owner_id, sec="quiz", act="v").pack()),
         )
         await edit_or_answer(callback, "\n".join(lines), reply_markup=b.as_markup())
         return

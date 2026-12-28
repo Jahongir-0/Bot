@@ -61,8 +61,8 @@ def admin_cards_list_kb(
         nav.append(InlineKeyboardButton(text="➡️", callback_data=AdminCb(owner_id=owner_id, section="cards", action=mode, extra=filter_mode, page=page + 1).pack()))
     builder.row(*nav)
     builder.row(
-        InlineKeyboardButton(text="⬅️ ORQAGA", callback_data=AdmV2Cb(owner_id=owner_id, sec="cards", act="v").pack()),
-        InlineKeyboardButton(text="🏠 BOSH MENU", callback_data=NavCb(owner_id=owner_id, target="home").pack()),
+        InlineKeyboardButton(text="⬅️ Orqaga", callback_data=AdmV2Cb(owner_id=owner_id, sec="cards", act="v").pack()),
+        InlineKeyboardButton(text="🏠 Bosh menu", callback_data=NavCb(owner_id=owner_id, target="home").pack()),
     )
     return builder.as_markup()
 
@@ -113,11 +113,11 @@ def admin_pick_group_for_card_kb(
     builder.row(*nav)
     builder.row(
         InlineKeyboardButton(
-            text="⬅️ ORQAGA",
+            text="⬅️ Orqaga",
             callback_data=AdmV2Cb(owner_id=owner_id, sec="cards", act="card_det", tid=card_id).pack(),
         ),
         InlineKeyboardButton(
-            text="🏠 BOSH MENU",
+            text="🏠 Bosh menu",
             callback_data=NavCb(owner_id=owner_id, target="home").pack(),
         ),
     )
@@ -137,8 +137,8 @@ def admin_users_menu_kb(owner_id: int) -> InlineKeyboardMarkup:
         ),
     )
     builder.row(
-        InlineKeyboardButton(text="⬅️ ORQAGA", callback_data=AdmV2Cb(owner_id=owner_id, sec="hub", act="v", ext="community").pack()),
-        InlineKeyboardButton(text="🏠 BOSH MENU", callback_data=NavCb(owner_id=owner_id, target="home").pack()),
+        InlineKeyboardButton(text="⬅️ Orqaga", callback_data=AdmV2Cb(owner_id=owner_id, sec="hub", act="v", ext="community").pack()),
+        InlineKeyboardButton(text="🏠 Bosh menu", callback_data=NavCb(owner_id=owner_id, target="home").pack()),
     )
     return builder.as_markup()
 
@@ -204,10 +204,10 @@ def admin_users_list_kb(
     builder.row(*nav)
     builder.row(
         InlineKeyboardButton(text="🔍 Qidirish", callback_data=AdminCb(owner_id=owner_id, section="users", action="search_prompt").pack()),
-        InlineKeyboardButton(text="⬅️ ORQAGA", callback_data=AdminCb(owner_id=owner_id, section="users", action="menu").pack()),
+        InlineKeyboardButton(text="⬅️ Orqaga", callback_data=AdminCb(owner_id=owner_id, section="users", action="menu").pack()),
     )
     builder.row(
-        InlineKeyboardButton(text="🏠 BOSH MENU", callback_data=NavCb(owner_id=owner_id, target="home").pack()),
+        InlineKeyboardButton(text="🏠 Bosh menu", callback_data=NavCb(owner_id=owner_id, target="home").pack()),
     )
     return builder.as_markup()
 
@@ -286,7 +286,7 @@ def admin_user_detail_kb(owner_id: int, target_user: User) -> InlineKeyboardMark
             text="⬅️ ORQAGA (ro‘yxat)",
             callback_data=AdminCb(owner_id=owner_id, section="users", action="list", extra=_mode, page=_page).pack(),
         ),
-        InlineKeyboardButton(text="🏠 BOSH MENU", callback_data=NavCb(owner_id=owner_id, target="home").pack()),
+        InlineKeyboardButton(text="🏠 Bosh menu", callback_data=NavCb(owner_id=owner_id, target="home").pack()),
     )
     return builder.as_markup()
 
@@ -324,7 +324,7 @@ def admin_pick_card_for_user_kb(
     builder.row(*nav)
     builder.row(
         InlineKeyboardButton(
-            text="⬅️ ORQAGA",
+            text="⬅️ Orqaga",
             callback_data=AdminCb(owner_id=owner_id, section="users", action="detail", target_id=target_user_id).pack(),
         )
     )
@@ -369,7 +369,7 @@ def admin_user_cards_remove_kb(
     builder.row(*nav)
     builder.row(
         InlineKeyboardButton(
-            text="⬅️ ORQAGA",
+            text="⬅️ Orqaga",
             callback_data=AdminCb(owner_id=owner_id, section="users", action="detail", target_id=target_user_id).pack(),
         )
     )
@@ -434,8 +434,8 @@ def admin_groups_list_kb(
             nav.append(InlineKeyboardButton(text="➡️", callback_data=AdminCb(owner_id=owner_id, section=section, action=act_list, extra=ext_val, page=page + 1).pack()))
         builder.row(*nav)
     builder.row(
-        InlineKeyboardButton(text="⬅️ ORQAGA", callback_data=AdmV2Cb(owner_id=owner_id, sec="grp", act="v").pack()),
-        InlineKeyboardButton(text="🏠 BOSH MENU", callback_data=NavCb(owner_id=owner_id, target="home").pack()),
+        InlineKeyboardButton(text="⬅️ Orqaga", callback_data=AdmV2Cb(owner_id=owner_id, sec="grp", act="v").pack()),
+        InlineKeyboardButton(text="🏠 Bosh menu", callback_data=NavCb(owner_id=owner_id, target="home").pack()),
     )
     return builder.as_markup()
 
@@ -465,7 +465,7 @@ def admin_schedule_detail_kb(
             text="⬅️ Guruh",
             callback_data=AdminCb(owner_id=owner_id, section="groups", action="group_view", target_id=group_id).pack(),
         ),
-        InlineKeyboardButton(text="🏠 BOSH MENU", callback_data=NavCb(owner_id=owner_id, target="home").pack()),
+        InlineKeyboardButton(text="🏠 Bosh menu", callback_data=NavCb(owner_id=owner_id, target="home").pack()),
     )
     return builder.as_markup()
 
@@ -548,7 +548,7 @@ def admin_group_settings_kb(owner_id: int, group: Group, link: Optional[str] = N
             text="⬅️ Guruhlar",
             callback_data=AdminCb(owner_id=owner_id, section="groups", action="list", page=1).pack(),
         ),
-        InlineKeyboardButton(text="🏠 BOSH MENU", callback_data=NavCb(owner_id=owner_id, target="home").pack()),
+        InlineKeyboardButton(text="🏠 Bosh menu", callback_data=NavCb(owner_id=owner_id, target="home").pack()),
     )
     return builder.as_markup()
 
@@ -640,16 +640,16 @@ def admin_settings_kb(
             )
         )
     builder.row(
-        InlineKeyboardButton(text="⬅️ ORQAGA", callback_data=AdmV2Cb(owner_id=owner_id, sec="hub", act="v", ext="system").pack()),
-        InlineKeyboardButton(text="🏠 BOSH MENU", callback_data=NavCb(owner_id=owner_id, target="home").pack()),
+        InlineKeyboardButton(text="⬅️ Orqaga", callback_data=AdmV2Cb(owner_id=owner_id, sec="hub", act="v", ext="system").pack()),
+        InlineKeyboardButton(text="🏠 Bosh menu", callback_data=NavCb(owner_id=owner_id, target="home").pack()),
     )
     return builder.as_markup()
 
 
 def _cards_footer(builder: InlineKeyboardBuilder, owner_id: int, back_cb: str) -> None:
     builder.row(
-        InlineKeyboardButton(text="⬅️ ORQAGA", callback_data=back_cb),
-        InlineKeyboardButton(text="🏠 BOSH MENU", callback_data=NavCb(owner_id=owner_id, target="home").pack()),
+        InlineKeyboardButton(text="⬅️ Orqaga", callback_data=back_cb),
+        InlineKeyboardButton(text="🏠 Bosh menu", callback_data=NavCb(owner_id=owner_id, target="home").pack()),
     )
 
 
@@ -672,7 +672,7 @@ def admin_stars_kb(owner_id: int, packages: List[dict]) -> InlineKeyboardMarkup:
             callback_data=AdminCb(owner_id=owner_id, section="stars", action="add").pack(),
         )
     )
-    _cards_footer(builder, owner_id, AdmV2Cb(owner_id=owner_id, sec="hub", act="v", ext="gameplay").pack())
+    _cards_footer(builder, owner_id, AdmV2Cb(owner_id=owner_id, sec="hub", act="v", ext="coin").pack())
     return builder.as_markup()
 
 

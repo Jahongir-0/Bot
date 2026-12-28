@@ -95,7 +95,7 @@ async def cb_v2_admins(callback: CallbackQuery, callback_data: AdmV2Cb, state: F
                 InlineKeyboardButton(text="✏️ Ruxsatlarni tahrirlash", callback_data=AdmV2Cb(owner_id=owner_id, sec="admins", act="edit_p", tid=r.telegram_id).pack()),
                 InlineKeyboardButton(text="🗑 O‘chirish", callback_data=AdmV2Cb(owner_id=owner_id, sec="admins", act="del", tid=r.telegram_id).pack()),
             )
-        b.row(InlineKeyboardButton(text="⬅️ ORQAGA", callback_data=AdmV2Cb(owner_id=owner_id, sec="admins", act="v").pack()))
+        b.row(InlineKeyboardButton(text="⬅️ Orqaga", callback_data=AdmV2Cb(owner_id=owner_id, sec="admins", act="v").pack()))
         await edit_or_answer(callback, txt, reply_markup=b.as_markup())
         return
 
@@ -291,7 +291,7 @@ async def fsm_v2_admin_search(message: Message, state: FSMContext) -> None:
                 callback_data=AdmV2Cb(owner_id=message.from_user.id, sec="admins", act="pick_u", tid=u.telegram_id).pack(),
             )
         )
-    b.row(InlineKeyboardButton(text="⬅️ ORQAGA", callback_data=AdmV2Cb(owner_id=message.from_user.id, sec="admins", act="v").pack()))
+    b.row(InlineKeyboardButton(text="⬅️ Orqaga", callback_data=AdmV2Cb(owner_id=message.from_user.id, sec="admins", act="v").pack()))
     await message.answer("👇 Qidiruv natijalaridan birini tanlang:", reply_markup=b.as_markup())
 
 

@@ -77,7 +77,7 @@ async def _show_sender_cards_for_trade(
         b.row(*nav)
     b.row(
         InlineKeyboardButton(text="⬅️ Hamkor qidirish", callback_data=TradeCb(owner_id=owner_tg_id, act="v").pack()),
-        InlineKeyboardButton(text="🏠 Bosh Menu", callback_data=NavCb(owner_id=owner_tg_id, target="home").pack()),
+        InlineKeyboardButton(text="🏠 Bosh menu", callback_data=NavCb(owner_id=owner_tg_id, target="home").pack()),
     )
     await edit_or_answer(
         target,

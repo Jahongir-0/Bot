@@ -41,7 +41,7 @@ Bot: Admin panel → Kartalar → ➕ Karta qo‘shish → **⚡ Tezkor qo‘shi
 4. Qo‘shimcha: 📋 ismlar ro‘yxati (hammasini birdan), ↩️ bekor qilish (o‘zi 60 daqiqa ichida qo‘shgan karta), kunlik maqsad halqasi.
 
 Huquq: «Kartalar» bo‘limi huquqi bor admin. Rasm Telegram’da adminning o‘z chatiga yuborilib (file_id olish uchun) darhol o‘chiriladi, shuning uchun admin botga `/start` bosgan bo‘lishi kerak.
-Eski usullar (qo‘lda, ZIP, JSON) «Boshqa usullar» ostida qoldi.
+Boshqa usullar (botda qo‘lda va JSON) «Boshqa usullar» ostida qoldi.
 
 ## Birinchi marta sinash ro‘yxati (test botda)
 - [ ] Ilova ochiladi, rasm va avatar ko‘rinadi

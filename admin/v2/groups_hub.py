@@ -64,11 +64,10 @@ async def cb_groups_hub(callback: CallbackQuery, callback_data: AdmV2Cb, state: 
     )
     b.row(
         InlineKeyboardButton(text="🗑 Chiqib ketgan (oxirgisi birinchi)", callback_data=AdminCb(owner_id=o, section="groups", action="list", extra="left", page=1).pack()),
-        InlineKeyboardButton(text="📡 Drop sozlamalari", callback_data=AdmV2Cb(owner_id=o, sec="hub", act="v", ext="drop").pack()),
     )
     b.row(InlineKeyboardButton(text="🔍 Guruhlarni tekshirish (nakrutka)", callback_data=AdmV2Cb(owner_id=o, sec="audit", act="v").pack()))
     b.row(
-        InlineKeyboardButton(text="⬅️ ORQAGA", callback_data=AdmV2Cb(owner_id=o, sec="hub", act="v", ext="community").pack()),
+        InlineKeyboardButton(text="⬅️ Orqaga", callback_data=AdmV2Cb(owner_id=o, sec="hub", act="v", ext="community").pack()),
         InlineKeyboardButton(text="🏠 Bosh menu", callback_data=NavCb(owner_id=o, target="home").pack()),
     )
     await edit_or_answer(callback, "\n".join(lines), reply_markup=b.as_markup())

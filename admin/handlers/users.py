@@ -281,7 +281,7 @@ async def cb_admin_user_vip_menu(callback: CallbackQuery, callback_data: AdminCb
             callback_data=AdminCb(owner_id=owner_id, section="users", action="vip_revoke", target_id=user.id).pack(),
         ))
     b.row(InlineKeyboardButton(
-        text="⬅️ ORQAGA",
+        text="⬅️ Orqaga",
         callback_data=AdminCb(owner_id=owner_id, section="users", action="detail", target_id=user.id).pack(),
     ))
     cur = f"{esc(user.vip_tier)} ({fmt_tashkent(user.vip_until, '%d.%m.%Y')} gacha)" if CommunityService.is_vip_active(user) else "yo‘q"
@@ -303,7 +303,7 @@ async def cb_admin_user_vip_days(callback: CallbackQuery, callback_data: AdminCb
         ))
     b.adjust(3)
     b.row(InlineKeyboardButton(
-        text="⬅️ ORQAGA",
+        text="⬅️ Orqaga",
         callback_data=AdminCb(owner_id=owner_id, section="users", action="vip_menu", target_id=callback_data.target_id).pack(),
     ))
     await edit_or_answer(callback, f"💎 <b>{esc(callback_data.extra)}</b> VIP — necha kunga beramiz?", reply_markup=b.as_markup())
@@ -691,7 +691,7 @@ async def cb_admin_ban_toggle(callback: CallbackQuery, callback_data: AdminCb, s
         b = InlineKeyboardBuilder()
         for lbl, hrs in [("⏱ 1 soat", 1), ("⏱ 6 soat", 6), ("⏱ 24 soat", 24), ("📅 3 kun", 72), ("📅 7 kun", 168), ("📅 30 kun", 720)]:
             b.row(InlineKeyboardButton(text=lbl, callback_data=AdminCb(owner_id=callback.from_user.id, section="ban", action="temp_hrs", target_id=uid, extra=str(hrs)).pack()))
-        b.row(InlineKeyboardButton(text="⬅️ ORQAGA", callback_data=AdminCb(owner_id=callback.from_user.id, section="users", action="detail", target_id=uid).pack()))
+        b.row(InlineKeyboardButton(text="⬅️ Orqaga", callback_data=AdminCb(owner_id=callback.from_user.id, section="users", action="detail", target_id=uid).pack()))
         await edit_or_answer(callback, "⏱ <b>VAQTLI BAN MUDDATINI TANLANG:</b>", reply_markup=b.as_markup())
         return
     if act == "temp_hrs" and callback_data.extra.isdigit():

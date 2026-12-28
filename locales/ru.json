@@ -1958,5 +1958,8 @@
  "• Ball teng bo‘lsa: ko‘p karta topgan, keyin ko‘p XP yig‘gan yuqorida": "• При равенстве очков выше тот, кто нашёл больше карт, затем набрал больше XP",
  "• Bloklangan o‘yinchilar reytingda ko‘rinmaydi": "• Заблокированные игроки не отображаются в рейтинге",
  "🎯 Event: {}": "🎯 Ивент: {}",
- "🎯 <b>EVENT · {}</b>　•　{}": "🎯 <b>ИВЕНТ · {}</b>　•　{}"
+ "🎯 <b>EVENT · {}</b>　•　{}": "🎯 <b>ИВЕНТ · {}</b>　•　{}",
+  "🎴 Kartamni taklif qilish": "🎴 Предложить свою карту",
+  "✅ Taklifni yuborish": "✅ Отправить предложение",
+  "⬅️ Boshqa karta": "⬅️ Другая карта"
 }

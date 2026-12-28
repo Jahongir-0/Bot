@@ -150,7 +150,7 @@ async def _render_settings(callback: CallbackQuery, db_user: User) -> None:
             callback_data=NavCb(owner_id=callback.from_user.id, target="profile").pack(),
         ),
         InlineKeyboardButton(
-            text="🏠 Bosh Menu",
+            text="🏠 Bosh menu",
             callback_data=NavCb(owner_id=callback.from_user.id, target="home").pack(),
         ),
     )

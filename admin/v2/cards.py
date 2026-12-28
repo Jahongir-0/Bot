@@ -1,11 +1,9 @@
-"""Kartalar: qo‘shish (qo‘lda va ZIP), ko‘rish, tahrirlash, o‘chirish, qidirish, tiklash."""
+"""Kartalar: qo‘shish (qo‘lda va JSON), ko‘rish, tahrirlash, o‘chirish, qidirish, tiklash."""
 
-import io
 import logging
 
 from aiogram import F, Router
 from aiogram.filters import Command, CommandStart
-from aiogram.exceptions import TelegramBadRequest
 from aiogram.fsm.context import FSMContext
 from aiogram.types import CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup, Message
 from aiogram.utils.keyboard import InlineKeyboardBuilder
@@ -13,16 +11,14 @@ from sqlalchemy import func, select
 
 from admin.filters import IsAdminFilter, has_admin_perm
 from admin.permissions import perm_ok
-from admin.v2.common import AdminV2States, _cancel_kb, _deny_if_no_perm
+from admin.v2.common import AdminV2States, _deny_if_no_perm
 from database.session import get_session
 from keyboards.panel import panel_text
 from keyboards.v2 import (
     _cards_pager,
     admin_card_give_users_kb,
     admin_v2_add_choice_kb,
-    admin_v2_add_more_kb,
     admin_v2_card_detail_kb,
-    admin_v2_cards_action_list_kb,
     admin_v2_cards_menu_kb,
     admin_v2_edit_fields_kb,
     admin_v2_media_titles_kb,
@@ -39,10 +35,9 @@ from services.card_service import CardService
 from services.community_service import CommunityService
 from services.event_service import EventService
 from services.gameplay_service import GameplayService
-from services.security_backup_service import SecurityBackupService
 from utils import admin_nav
 from utils.callback_data import AdmV2Cb, AdminCb
-from utils.constants import MEDIA_TYPES, PAGE_SIZE, get_rarity_meta, sync_runtime_ranks
+from utils.constants import MEDIA_TYPES, PAGE_SIZE, get_rarity_meta
 from utils.formatting import esc, format_card_about, format_card_block
 from utils.image_check import validate_image_url
 from utils.tg_helpers import NotCommandFilter, edit_or_answer, is_super_admin, safe_delete, send_card_message
@@ -55,7 +50,7 @@ router.callback_query.filter(IsAdminFilter())
 
 
 # ===========================================================================
-# 1. CARDS V2 (Add choice, ZIP, View Tabs, Media Titles, Edit, Delete, Search, Restore)
+# 1. CARDS V2 (Add choice, View Tabs, Media Titles, Edit, Delete, Search, Restore)
 # ===========================================================================
 @router.callback_query(AdmV2Cb.filter((F.sec == "cards") & (F.act == "v")))
 async def cb_v2_cards_menu(callback: CallbackQuery, state: FSMContext, admin_perms: set | None = None) -> None:
@@ -82,400 +77,7 @@ async def cb_v2_add_choice(callback: CallbackQuery, state: FSMContext, admin_per
     )
 
 
-@router.callback_query(AdmV2Cb.filter((F.sec == "cards") & (F.act == "add_more")))
-async def cb_v2_add_more(callback: CallbackQuery, state: FSMContext, admin_perms: set | None = None) -> None:
-    if await _deny_if_no_perm(callback, admin_perms, "cards"):
-        return
-    await state.clear()
-    await edit_or_answer(
-        callback,
-        "▫️ <b>QO‘SHISH USULLARI</b>\n━━━━━━━━━━━━━━━\nAsosiy usul — qo‘lda qo‘shish. ZIP/JSON — ko‘p ma’lumot va ommaviy import uchun.",
-        reply_markup=admin_v2_add_more_kb(callback.from_user.id),
-    )
-
-
-@router.callback_query(AdmV2Cb.filter((F.sec == "cards") & (F.act == "zip")))
-async def cb_v2_zip_prompt(callback: CallbackQuery, state: FSMContext, admin_perms: set | None = None) -> None:
-    if await _deny_if_no_perm(callback, admin_perms, "cards"):
-        return
-    from services.card_zip_import import rank_table
-
-    async with get_session() as session:
-        sync_runtime_ranks(await GameplayService.get_rank_definitions(session))
-    await state.set_state(AdminV2States.waiting_zip_cards)
-    await state.update_data(owner_tg_id=callback.from_user.id)
-    ranks = "\n".join(f"   <b>{rid}</b> = {esc(name)}" for rid, name in rank_table())
-    kb = InlineKeyboardBuilder()
-    kb.row(InlineKeyboardButton(text="📥 Namuna ZIP olish", callback_data=AdmV2Cb(owner_id=callback.from_user.id, sec="cards", act="zip_sample").pack()))
-    kb.row(InlineKeyboardButton(text="❌ Bekor qilish", callback_data=AdmV2Cb(owner_id=callback.from_user.id, sec="cards", act="v").pack()))
-    await edit_or_answer(
-        callback,
-        "📦 <b>ZIP ORQALI KARTA QO‘SHISH</b>\n\n"
-        "ZIP ichida <code>cards.json</code> (yoki <code>cards.csv</code>) va rasmlar bo‘lsin.\n\n"
-        "<b>Majburiy maydonlar</b> (bittasi yo‘q bo‘lsa karta qo‘shilmaydi):\n"
-        "• <code>image</code> — rasm fayl nomi\n"
-        "• <code>character_name</code> — personaj ismi\n"
-        "• <code>media_type</code> — Anime, Manga, Manhwa, Manhua, Comic, Cartoon, Movie, TV Series, Other\n"
-        "• <code>media_name</code> — asar nomi\n"
-        "• <code>rank_id</code> — rank raqami:\n"
-        f"{ranks}\n\n"
-        "ℹ️ Rank nomini o‘zgartirsangiz ham raqami o‘zgarmaydi.\n"
-        "📥 Namuna ZIP ichida sun’iy intellekt uchun tayyor ko‘rsatma ham bor.\n\n"
-        "⚠️ <b>Hajm chegarasi: 20 MB.</b> Telegram botlarga shundan katta fayl bermaydi. "
-        "Katta bo‘lsa ZIP ni bir necha qismga bo‘lib (masalan, har bir rank alohida) ketma-ket yuboring — "
-        "bot hammasini birin-ketin qabul qiladi.\n\n"
-        "Endi <b>.zip</b> faylni yuboring:",
-        reply_markup=kb.as_markup(),
-    )
-
-
-@router.callback_query(AdmV2Cb.filter((F.sec == "cards") & (F.act == "zip_sample")))
-async def cb_v2_zip_sample(callback: CallbackQuery, admin_perms: set | None = None) -> None:
-    if await _deny_if_no_perm(callback, admin_perms, "cards"):
-        return
-    from aiogram.types import BufferedInputFile
-
-    from services.card_zip_sample import build_sample_zip
-
-    async with get_session() as session:
-        sync_runtime_ranks(await GameplayService.get_rank_definitions(session))
-    await callback.message.answer_document(
-        BufferedInputFile(build_sample_zip(), filename="namuna_kartalar.zip"),
-        caption="📥 Namuna ZIP. Ichida: cards.json, images/ va PROMPT_FOR_AI.txt (AI ga berish uchun).",
-    )
-    await callback.answer()
-
-
 TG_DOWNLOAD_LIMIT = 20 * 1024 * 1024  # Telegram Bot API: bot yuklab ola oladigan eng katta fayl
-
-
-def _zip_next_kb(owner_id: int) -> InlineKeyboardMarkup:
-    """ZIP qabul qilingandan keyin: yana ZIP yuborish mumkin yoki tugatish."""
-    return InlineKeyboardMarkup(
-        inline_keyboard=[
-            [InlineKeyboardButton(text="✅ Tugatish", callback_data=AdmV2Cb(owner_id=owner_id, sec="cards", act="v").pack())]
-        ]
-    )
-
-
-_ZIP_TOO_BIG_TEXT = (
-    "⚠️ <b>Fayl juda katta.</b> Telegram botlarga <b>20 MB</b> dan katta fayl yuklab olishga ruxsat bermaydi.\n\n"
-    "Nima qilish kerak:\n"
-    "1️⃣ ZIP ni bir nechta kichik qismga bo‘ling (masalan, har bir rank yoki har 30–50 karta alohida ZIP)\n"
-    "2️⃣ Rasmlarni kichraytiring (PNG o‘rniga JPG/WEBP)\n"
-    "3️⃣ Qismlarni ketma-ket shu yerga yuboring — bot har birini qabul qiladi\n\n"
-    "Tayyor bo‘lgach «Tugatish» tugmasini bosing."
-)
-
-
-@router.message(AdminV2States.waiting_zip_cards, F.document)
-async def fsm_v2_zip_upload(message: Message, state: FSMContext) -> None:
-    data = await state.get_data()
-    if data.get("owner_tg_id") != message.from_user.id:
-        return
-    owner_id = message.from_user.id
-    next_kb = _zip_next_kb(owner_id)
-    doc = message.document
-    if not doc or not (doc.file_name or "").lower().endswith(".zip"):
-        await message.answer("⚠️ Faqat <code>.zip</code> fayl yuboring.", reply_markup=next_kb)
-        return
-    if (doc.file_size or 0) >= TG_DOWNLOAD_LIMIT:
-        # Holat saqlanadi: admin keyingi (kichik) ZIP ni darhol yuborishi mumkin
-        await message.answer(_ZIP_TOO_BIG_TEXT, reply_markup=next_kb)
-        return
-    wait_msg = await message.answer("⏳ ZIP yuklanmoqda va tekshirilmoqda...")
-
-    buf = io.BytesIO()
-    try:
-        await message.bot.download(doc, destination=buf)
-    except TelegramBadRequest as exc:
-        too_big = "too big" in str(exc).lower()
-        await wait_msg.edit_text(
-            _ZIP_TOO_BIG_TEXT if too_big else f"❌ Faylni yuklab bo‘lmadi: <code>{esc(str(exc)[:150])}</code>",
-            reply_markup=next_kb,
-        )
-        return
-
-    async def _progress(text: str) -> None:
-        await wait_msg.edit_text(text)
-
-    try:
-        async with get_session() as session:
-            rep = await SecurityBackupService.import_cards_from_zip(
-                session, buf.getvalue(), owner_id, message.bot, _progress
-            )
-            await session.commit()
-    except Exception as exc:  # kutilmagan xato
-        logger.exception("ZIP import crashed")
-        await wait_msg.edit_text(f"❌ ZIP import to‘xtadi: <code>{esc(str(exc)[:200])}</code>", reply_markup=next_kb)
-        return
-
-    if rep.fatal:
-        await wait_msg.edit_text(f"❌ <b>QO‘SHILMADI</b>\n\nSabab: {esc(rep.fatal)}", reply_markup=next_kb)
-        return
-
-    head = "✅ <b>KARTALAR QO‘SHILDI!</b>" if rep.added and not rep.failed else (
-        "⚠️ <b>QISMAN QO‘SHILDI</b>" if rep.added else "❌ <b>HECH QANDAY KARTA QO‘SHILMADI</b>"
-    )
-    lines = [
-        head, "",
-        f"📁 Fayllar: <b>{rep.total_files}</b>  |  🖼 Rasmlar: <b>{rep.total_images}</b>",
-        f"🎴 Ro‘yxatdagi kartalar: <b>{rep.total_cards}</b>",
-        f"✅ Qo‘shildi: <b>{rep.added}</b>",
-        f"♻️ Takroriy (o‘tkazildi): <b>{rep.duplicates}</b>",
-        f"❌ Qo‘shilmadi: <b>{rep.failed}</b>",
-    ]
-    if rep.added_by_rank:
-        lines.append("\n<b>Rank bo‘yicha:</b> " + ", ".join(f"{esc(k)} — {v}" for k, v in rep.added_by_rank.items()))
-    if rep.added_by_media:
-        lines.append("<b>Tur bo‘yicha:</b> " + ", ".join(f"{esc(k)} — {v}" for k, v in rep.added_by_media.items()))
-    if rep.failed_files:
-        lines.append("\n<b>Qo‘shilmaganlar va sababi:</b>")
-        for item in rep.failed_files[:10]:
-            lines.append(f"• {esc(item)}")
-        if len(rep.failed_files) > 10:
-            lines.append(f"… va yana {len(rep.failed_files) - 10} ta (to‘liq ro‘yxat fayl ichida)")
-    lines.append("\n📤 Yana ZIP bo‘lsa, shu yerga yuboring. Tugagan bo‘lsa «Tugatish» ni bosing.")
-    await wait_msg.edit_text("\n".join(lines), reply_markup=next_kb)
-    if len(rep.failed_files) > 10:
-        from aiogram.types import BufferedInputFile
-
-        await message.answer_document(
-            BufferedInputFile("\n".join(rep.failed_files).encode("utf-8"), filename="qoshilmaganlar.txt"),
-            caption="❌ Qo‘shilmagan kartalarning to‘liq ro‘yxati",
-        )
-
-
-@router.callback_query(AdmV2Cb.filter((F.sec == "cards") & (F.act == "batch")))
-async def cb_v2_batch_prompt(callback: CallbackQuery, state: FSMContext, admin_perms: set | None = None) -> None:
-    if await _deny_if_no_perm(callback, admin_perms, "cards"):
-        return
-    from services.card_zip_import import rank_table
-
-    async with get_session() as session:
-        sync_runtime_ranks(await GameplayService.get_rank_definitions(session))
-    await state.set_state(AdminV2States.waiting_batch_text)
-    await state.update_data(owner_tg_id=callback.from_user.id)
-    ranks_hint = ", ".join(f"{rid}={name}" for rid, name in rank_table())
-    await edit_or_answer(
-        callback,
-        "📋 <b>MATN / CSV / JSON ORQALI KARTA QO‘SHISH (ZIP-siz)</b>\n\n"
-        "Quyidagi formatlardan birida matn yuboring yoki <code>.json</code> / <code>.csv</code> / <code>.txt</code> fayl tashlang:\n\n"
-        "1️⃣ <b>Har qator (| bilan):</b>\n"
-        "<code>Personaj | Media turi | Asar nomi | Rank | Rasm URL (yoki file_id)</code>\n"
-        "<i>(yoki 4 ustun: Personaj | Asar nomi | Rank | Rasm URL — turi Anime bo‘ladi)</i>\n\n"
-        "2️⃣ <b>JSON:</b> <code>[{\"character_name\": ..., \"media_type\": \"Anime\", \"media_name\": ..., \"rank_id\": 1, \"image\": \"https://...\"}]</code>\n"
-        "3️⃣ <b>CSV:</b> sarlavhali yoki 5 ustunli CSV\n\n"
-        "💡 <b>JSON da rasm URL yo‘q bo‘lsa</b> — «📄 JSON + rasmlar ketma-ket» usulidan foydalaning: "
-        "JSON ni tashlaysiz, rasmlarni esa botga ketma-ket yuborasiz.\n\n"
-        f"⭐ <b>Ranklar:</b> {esc(ranks_hint)}\n"
-        "<i>Bekor qilish: /cancel</i>",
-        reply_markup=_cancel_kb(callback.from_user.id, "cards", "add_menu"),
-    )
-
-
-def _parse_batch_records(raw_text: str) -> tuple[list[dict], str | None]:
-    import csv
-    import json
-
-    txt = (raw_text or "").strip()
-    if not txt:
-        return [], "Bo‘sh matn yuborildi."
-
-    if txt.startswith("[") or txt.startswith("{"):
-        try:
-            parsed = json.loads(txt)
-            if isinstance(parsed, dict):
-                parsed = parsed.get("cards") if isinstance(parsed.get("cards"), list) else [parsed]
-            if isinstance(parsed, list):
-                return [dict(r) for r in parsed if isinstance(r, dict)], None
-        except Exception as exc:
-            return [], f"JSON o‘qishda xato: {exc}"
-
-    lines = [ln.strip() for ln in txt.splitlines() if ln.strip() and not ln.strip().startswith("#")]
-    if not lines:
-        return [], "Qatorlar topilmadi."
-
-    if any("|" in ln for ln in lines):
-        out: list[dict] = []
-        for idx, ln in enumerate(lines, start=1):
-            parts = [p.strip() for p in ln.split("|")]
-            if len(parts) == 4:
-                out.append({
-                    "_line": idx,
-                    "character_name": parts[0],
-                    "media_type": "Anime",
-                    "media_name": parts[1],
-                    "rank_id": parts[2],
-                    "image": parts[3],
-                })
-            elif len(parts) >= 5:
-                out.append({
-                    "_line": idx,
-                    "character_name": parts[0],
-                    "media_type": parts[1],
-                    "media_name": parts[2],
-                    "rank_id": parts[3],
-                    "image": parts[4],
-                    "description": parts[5] if len(parts) > 5 else "",
-                })
-            else:
-                out.append({"_line": idx, "_err": f"{idx}-qator: kamida 4 ta '|' qismi bo‘lishi kerak."})
-        return out, None
-
-    reader = list(csv.reader(io.StringIO("\n".join(lines))))
-    if not reader:
-        return [], "CSV ma’lumoti topilmadi."
-    first_low = [c.strip().lower() for c in reader[0]]
-    has_header = any(k in first_low for k in ("character_name", "character", "personaj", "anime_name", "media_name", "image"))
-    out = []
-    if has_header:
-        dict_reader = csv.DictReader(io.StringIO("\n".join(lines)))
-        for idx, row in enumerate(dict_reader, start=2):
-            rec = dict(row)
-            rec["_line"] = idx
-            out.append(rec)
-    else:
-        for idx, cols in enumerate(reader, start=1):
-            cols = [c.strip() for c in cols]
-            if len(cols) == 4:
-                out.append({"_line": idx, "character_name": cols[0], "media_type": "Anime", "media_name": cols[1], "rank_id": cols[2], "image": cols[3]})
-            elif len(cols) >= 5:
-                out.append({"_line": idx, "character_name": cols[0], "media_type": cols[1], "media_name": cols[2], "rank_id": cols[3], "image": cols[4]})
-            else:
-                out.append({"_line": idx, "_err": f"{idx}-qator: kamida 4 ustun bo‘lishi kerak."})
-    return out, None
-
-
-@router.message(AdminV2States.waiting_batch_text)
-async def fsm_v2_batch_input(message: Message, state: FSMContext) -> None:
-    data = await state.get_data()
-    if data.get("owner_tg_id") != message.from_user.id:
-        return
-    if message.text and message.text.strip().startswith("/"):
-        return
-
-    raw_text = (message.text or "").strip()
-    if message.document:
-        fname = (message.document.file_name or "").lower()
-        if not fname.endswith((".json", ".csv", ".txt")):
-            await message.answer("⚠️ Faqat <code>.json</code>, <code>.csv</code> yoki <code>.txt</code> fayl yuboring (yoki matn tashlang).")
-            return
-        if (message.document.file_size or 0) > 2 * 1024 * 1024:
-            await message.answer("⚠️ Matn fayl 2 MB dan kichik bo‘lishi kerak.")
-            return
-        buf = io.BytesIO()
-        await message.bot.download(message.document, destination=buf)
-        raw_text = buf.getvalue().decode("utf-8", errors="replace")
-
-    records, parse_err = _parse_batch_records(raw_text)
-    if parse_err:
-        await message.answer(f"❌ {esc(parse_err)}")
-        return
-
-    from services.card_zip_import import _MEDIA_LOOKUP, _pick, resolve_rank
-
-    async with get_session() as session:
-        ranks = await GameplayService.get_rank_definitions(session)
-        sync_runtime_ranks(ranks)
-        rank_by_name = {str(r["name"]).lower(): r for r in ranks}
-        # Takroriy = bir xil RASM (URL / file_id). Bir personajning turli rasmli kartalari ruxsat.
-        existing_keys = {
-            str(v).strip().lower()
-            for row in (await session.execute(select(Card.image, Card.image_file_id).where(Card.is_deleted.is_(False)))).all()
-            for v in row
-            if v
-        }
-
-        added = 0
-        dups = 0
-        failed_reasons: list[str] = []
-        for idx, rec in enumerate(records[:200], start=1):
-            ln = rec.get("_line", idx)
-            if rec.get("_err"):
-                failed_reasons.append(str(rec["_err"]))
-                continue
-            char_name = str(_pick(rec, "character_name") or "").strip()
-            anime_name = str(_pick(rec, "media_name") or "").strip()
-            raw_mtype = str(_pick(rec, "media_type") or "Anime").strip()
-            raw_rank = _pick(rec, "rank_id")
-            img_ref = str(_pick(rec, "image") or "").strip()
-
-            if not char_name or not anime_name or not img_ref:
-                failed_reasons.append(f"#{ln}: personaj, asar nomi yoki rasm yo‘q.")
-                continue
-            mtype = _MEDIA_LOOKUP.get(raw_mtype.lower())
-            if not mtype:
-                failed_reasons.append(f"#{ln} ({char_name}): noma’lum media_type '{raw_mtype}'.")
-                continue
-            rarity = resolve_rank(raw_rank)
-            if not rarity:
-                failed_reasons.append(f"#{ln} ({char_name}): rank topilmadi '{raw_rank}'.")
-                continue
-
-            if img_ref.startswith(("http://", "https://")):
-                ok_img, img_err = await validate_image_url(img_ref)
-                if not ok_img:
-                    failed_reasons.append(f"#{ln} ({char_name}): {img_err}")
-                    continue
-            elif len(img_ref) < 20 or " " in img_ref:
-                failed_reasons.append(f"#{ln} ({char_name}): rasm URL (https://...) yoki Telegram file_id bo‘lishi kerak.")
-                continue
-
-            dup_key = img_ref.strip().lower()
-            if dup_key in existing_keys:
-                dups += 1
-                continue
-
-            try:
-                async with session.begin_nested():  # bitta xato qator qolganlarini buzmaydi
-                    r_obj = rank_by_name.get(rarity.lower())
-                    meta_r = get_rarity_meta(rarity)
-                    base_val = int(rec.get("base_value") or (r_obj.get("base_value") if r_obj else meta_r.default_base_value) or meta_r.default_base_value)
-                    drop_lim = int(rec.get("drop_limit") or (r_obj.get("drop_limit") if r_obj else meta_r.default_drop_limit) or meta_r.default_drop_limit)
-                    drop_w = int((r_obj.get("drop_probability") if r_obj else meta_r.default_drop_weight) or meta_r.default_drop_weight)
-                    desc = str(rec.get("description") or "").strip()
-                    meta_json = {"description": desc} if desc else {}
-                    card = await CardService.create_card(
-                        session,
-                        character_name=char_name,
-                        anime_name=anime_name,
-                        image=img_ref,
-                        rarity=rarity,
-                        base_value=base_val,
-                        drop_weight=drop_w,
-                        drop_limit=drop_lim,
-                        media_type=mtype,
-                        metadata_json=meta_json,
-                        auto_fill_profile=True,
-                    )
-                    if not img_ref.startswith(("http://", "https://")):
-                        card.image_file_id = img_ref
-            except Exception as exc:
-                logger.exception("Ommaviy qo'shishda xato: %s", char_name)
-                failed_reasons.append(f"{char_name}: {str(exc)[:80]}")
-                continue
-            existing_keys.add(dup_key)
-            added += 1
-
-        if added:
-            await CommunityService.log_audit(session, message.from_user.id, "batch_add_cards", "card", str(added))
-        await session.commit()
-
-    await state.clear()
-    lines = [
-        "📋 <b>OMMAVIY QO‘SHISH NATIJASI</b>",
-        f"✅ Qo‘shildi: <b>{added}</b> ta",
-        f"♻️ Takroriy (o‘tkazildi): <b>{dups}</b> ta",
-        f"❌ Xato: <b>{len(failed_reasons)}</b> ta",
-    ]
-    if failed_reasons and any("rasm" in fr for fr in failed_reasons):
-        lines.append("\n💡 Rasm URL siz JSON uchun: Karta qo‘shish → «📄 JSON + rasmlar ketma-ket».")
-    if failed_reasons:
-        lines.append("\n<b>Sabablar:</b>")
-        for fr in failed_reasons[:8]:
-            lines.append(f"• {esc(fr[:120])}")
-    await message.answer("\n".join(lines), reply_markup=admin_v2_cards_menu_kb(message.from_user.id))
 
 
 _TAB_TITLES = {
@@ -1216,7 +818,7 @@ async def cb_v2_card_give_user_search(callback: CallbackQuery, callback_data: Ad
         back_tab=callback_data.ext or "all",
     )
     cancel_kb = InlineKeyboardMarkup(
-        inline_keyboard=[[InlineKeyboardButton(text="⬅️ ORQAGA", callback_data=AdmV2Cb(owner_id=callback.from_user.id, sec="cards", act="give_u", tid=callback_data.tid, ext=callback_data.ext or "all", p=1).pack())]]
+        inline_keyboard=[[InlineKeyboardButton(text="⬅️ Orqaga", callback_data=AdmV2Cb(owner_id=callback.from_user.id, sec="cards", act="give_u", tid=callback_data.tid, ext=callback_data.ext or "all", p=1).pack())]]
     )
     await edit_or_answer(
         callback,
@@ -1496,7 +1098,7 @@ async def cb_v2_edit_field_start(callback: CallbackQuery, callback_data: AdmV2Cb
         b = InlineKeyboardBuilder()
         for i in range(0, len(MEDIA_TYPES), 3):
             b.row(*[InlineKeyboardButton(text=m, callback_data=AdmV2Cb(owner_id=callback.from_user.id, sec="cards", act="set_mtype", tid=cid, ext=m).pack()) for m in MEDIA_TYPES[i : i + 3]])
-        b.row(InlineKeyboardButton(text="⬅️ ORQAGA", callback_data=AdmV2Cb(owner_id=callback.from_user.id, sec="cards", act="edit_pick", tid=cid).pack()))
+        b.row(InlineKeyboardButton(text="⬅️ Orqaga", callback_data=AdmV2Cb(owner_id=callback.from_user.id, sec="cards", act="edit_pick", tid=cid).pack()))
         await edit_or_answer(callback, "🎬 Yangi Media Type tanlang:", reply_markup=b.as_markup())
         return
     if field == "rank":
@@ -1510,7 +1112,7 @@ async def cb_v2_edit_field_start(callback: CallbackQuery, callback_data: AdmV2Cb
                     callback_data=AdmV2Cb(owner_id=callback.from_user.id, sec="cards", act="set_rank", tid=cid, ext=str(idx)).pack(),
                 )
             )
-        b.row(InlineKeyboardButton(text="⬅️ ORQAGA", callback_data=AdmV2Cb(owner_id=callback.from_user.id, sec="cards", act="edit_pick", tid=cid).pack()))
+        b.row(InlineKeyboardButton(text="⬅️ Orqaga", callback_data=AdmV2Cb(owner_id=callback.from_user.id, sec="cards", act="edit_pick", tid=cid).pack()))
         await edit_or_answer(callback, "⭐ Yangi Rank tanlang:", reply_markup=b.as_markup())
         return
 

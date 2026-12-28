@@ -33,7 +33,7 @@ def event_buy_kb(event: LimitedEvent) -> InlineKeyboardMarkup:
 def event_list_footer_kb(owner_id: int) -> InlineKeyboardMarkup:
     builder = InlineKeyboardBuilder()
     builder.row(
-        InlineKeyboardButton(text="🏠 BOSH MENU", callback_data=NavCb(owner_id=owner_id, target="home").pack())
+        InlineKeyboardButton(text="🏠 Bosh menu", callback_data=NavCb(owner_id=owner_id, target="home").pack())
     )
     return builder.as_markup()
 
@@ -41,7 +41,7 @@ def event_list_footer_kb(owner_id: int) -> InlineKeyboardMarkup:
 # ----------------------------- ADMIN -----------------------------
 def _back_row(builder: InlineKeyboardBuilder, owner_id: int, back_cb: str) -> None:
     builder.row(
-        InlineKeyboardButton(text="⬅️ ORQAGA", callback_data=back_cb),
+        InlineKeyboardButton(text="⬅️ Orqaga", callback_data=back_cb),
         InlineKeyboardButton(text="🏠 ADMIN", callback_data=AdminCb(owner_id=owner_id, section="home").pack()),
     )
 
@@ -86,7 +86,7 @@ def admin_evt_menu_kb(owner_id: int, events: List[Tuple[LimitedEvent, Card]]) ->
             callback_data=AdminCb(owner_id=owner_id, section="evt", action="hist", page=1).pack(),
         )
     )
-    _back_row(builder, owner_id, AdmV2Cb(owner_id=owner_id, sec="hub", act="v", ext="cards_evt").pack())
+    _back_row(builder, owner_id, AdmV2Cb(owner_id=owner_id, sec="hub", act="v", ext="drop").pack())
     return builder.as_markup()
 
 

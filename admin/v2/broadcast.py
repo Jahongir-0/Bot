@@ -47,7 +47,7 @@ async def cb_v2_message_menu(callback: CallbackQuery, callback_data: AdmV2Cb, st
             InlineKeyboardButton(text="⚡ Hozir yuborish", callback_data=AdmV2Cb(owner_id=owner_id, sec="message", act="when_now").pack()),
             InlineKeyboardButton(text="⏰ Vaqtga rejalash", callback_data=AdmV2Cb(owner_id=owner_id, sec="message", act="when_sched").pack()),
         )
-        b.row(InlineKeyboardButton(text="⬅️ ORQAGA", callback_data=AdmV2Cb(owner_id=owner_id, sec="message", act="v").pack()))
+        b.row(InlineKeyboardButton(text="⬅️ Orqaga", callback_data=AdmV2Cb(owner_id=owner_id, sec="message", act="v").pack()))
         await edit_or_answer(
             callback,
             f"🎯 Qabul qiluvchilar: <b>{scope_names.get(scope_val, scope_val)}</b>\n\nQachon yuborilsin?",

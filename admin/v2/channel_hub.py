@@ -96,7 +96,7 @@ async def cb_hub_home(callback: CallbackQuery, state: FSMContext, admin_perms: s
         InlineKeyboardButton(text="🏆 Turnirni hozir hisoblash", callback_data=_cb(o, "tour_now")),
     )
     b.row(
-        InlineKeyboardButton(text="⬅️ ORQAGA", callback_data=AdmV2Cb(owner_id=o, sec="hub", act="v", ext="community").pack()),
+        InlineKeyboardButton(text="⬅️ Orqaga", callback_data=AdmV2Cb(owner_id=o, sec="hub", act="v", ext="community").pack()),
         InlineKeyboardButton(text="🏠 Bosh menu", callback_data=NavCb(owner_id=o, target="home").pack()),
     )
     await edit_or_answer(

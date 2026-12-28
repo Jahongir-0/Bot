@@ -75,11 +75,11 @@ def market_list_kb(
     )
     builder.row(
         InlineKeyboardButton(
-            text="⬅️ ORQAGA",
+            text="⬅️ Orqaga",
             callback_data=NavCb(owner_id=owner_id, target="home").pack(),
         ),
         InlineKeyboardButton(
-            text="🏠 BOSH MENU",
+            text="🏠 Bosh menu",
             callback_data=NavCb(owner_id=owner_id, target="home").pack(),
         ),
     )
@@ -139,7 +139,7 @@ def bot_sell_list_kb(
             callback_data=MarketCb(owner_id=owner_id, action="list", page=1).pack(),
         ),
         InlineKeyboardButton(
-            text="🏠 BOSH MENU",
+            text="🏠 Bosh menu",
             callback_data=NavCb(owner_id=owner_id, target="home").pack(),
         ),
     )
@@ -206,11 +206,11 @@ def listing_detail_kb(
         )
     builder.row(
         InlineKeyboardButton(
-            text="⬅️ ORQAGA",
+            text="⬅️ Orqaga",
             callback_data=MarketCb(owner_id=owner_id, action="list", page=page).pack(),
         ),
         InlineKeyboardButton(
-            text="🏠 BOSH MENU",
+            text="🏠 Bosh menu",
             callback_data=NavCb(owner_id=owner_id, target="home").pack(),
         ),
     )
@@ -247,11 +247,11 @@ def search_menu_kb(owner_id: int) -> InlineKeyboardMarkup:
     )
     builder.row(
         InlineKeyboardButton(
-            text="⬅️ ORQAGA",
+            text="⬅️ Orqaga",
             callback_data=NavCb(owner_id=owner_id, target="home").pack(),
         ),
         InlineKeyboardButton(
-            text="🏠 BOSH MENU",
+            text="🏠 Bosh menu",
             callback_data=NavCb(owner_id=owner_id, target="home").pack(),
         ),
     )
@@ -276,11 +276,11 @@ def search_rarity_kb(owner_id: int) -> InlineKeyboardMarkup:
         )
     builder.row(
         InlineKeyboardButton(
-            text="⬅️ ORQAGA",
+            text="⬅️ Orqaga",
             callback_data=SearchCb(owner_id=owner_id, action="menu").pack(),
         ),
         InlineKeyboardButton(
-            text="🏠 BOSH MENU",
+            text="🏠 Bosh menu",
             callback_data=NavCb(owner_id=owner_id, target="home").pack(),
         ),
     )
@@ -376,11 +376,11 @@ def search_results_kb(
 
     builder.row(
         InlineKeyboardButton(
-            text="⬅️ ORQAGA",
+            text="⬅️ Orqaga",
             callback_data=SearchCb(owner_id=owner_id, action="menu").pack(),
         ),
         InlineKeyboardButton(
-            text="🏠 BOSH MENU",
+            text="🏠 Bosh menu",
             callback_data=NavCb(owner_id=owner_id, target="home").pack(),
         ),
     )
@@ -428,7 +428,7 @@ def search_inspect_kb(
     )
     builder.row(
         InlineKeyboardButton(
-            text="⬅️ ORQAGA",
+            text="⬅️ Orqaga",
             callback_data=SearchCb(
                 owner_id=owner_id,
                 action="results",
@@ -438,7 +438,7 @@ def search_inspect_kb(
             ).pack(),
         ),
         InlineKeyboardButton(
-            text="🏠 BOSH MENU",
+            text="🏠 Bosh menu",
             callback_data=NavCb(owner_id=owner_id, target="home").pack(),
         ),
     )
@@ -521,11 +521,11 @@ def search_catalog_results_kb(
 
     builder.row(
         InlineKeyboardButton(
-            text="⬅️ ORQAGA",
+            text="⬅️ Orqaga",
             callback_data=SearchCb(owner_id=owner_id, action="menu").pack(),
         ),
         InlineKeyboardButton(
-            text="🏠 BOSH MENU",
+            text="🏠 Bosh menu",
             callback_data=NavCb(owner_id=owner_id, target="home").pack(),
         ),
     )
@@ -551,7 +551,7 @@ def search_catalog_inspect_kb(
         )
     builder.row(
         InlineKeyboardButton(
-            text="⬅️ ORQAGA",
+            text="⬅️ Orqaga",
             callback_data=SearchCb(
                 owner_id=owner_id,
                 action="results",
@@ -561,7 +561,7 @@ def search_catalog_inspect_kb(
             ).pack(),
         ),
         InlineKeyboardButton(
-            text="🏠 BOSH MENU",
+            text="🏠 Bosh menu",
             callback_data=NavCb(owner_id=owner_id, target="home").pack(),
         ),
     )
@@ -584,12 +584,67 @@ def offer_decision_kb(owner_id: int, offer_id: int) -> InlineKeyboardMarkup:
     return builder.as_markup()
 
 
-def incoming_offers_kb(owner_id: int, offers: List[tuple[Offer, Card, User]]) -> InlineKeyboardMarkup:
+def offer_type_kb(owner_id: int, target_uc_id: int) -> InlineKeyboardMarkup:
+    builder = InlineKeyboardBuilder()
+    builder.row(
+        InlineKeyboardButton(
+            text="🪙 Coin taklif qilish",
+            callback_data=OfferCb(owner_id=owner_id, action="coin", user_card_id=target_uc_id).pack(),
+        )
+    )
+    builder.row(
+        InlineKeyboardButton(
+            text="🎴 Kartamni taklif qilish",
+            callback_data=OfferCb(owner_id=owner_id, action="cards", user_card_id=target_uc_id).pack(),
+        )
+    )
+    builder.row(InlineKeyboardButton(text="🏠 Bosh menu", callback_data=NavCb(owner_id=owner_id, target="home").pack()))
+    return builder.as_markup()
+
+
+def offer_pick_card_kb(
+    owner_id: int, target_uc_id: int, items: List[tuple[int, str]], page: int, has_next: bool
+) -> InlineKeyboardMarkup:
+    """items: (mening user_card id, tugma matni). offer_id maydoni tanlangan kartani tashiydi."""
+    builder = InlineKeyboardBuilder()
+    for uc_id, label in items:
+        builder.row(
+            InlineKeyboardButton(
+                text=label,
+                callback_data=OfferCb(owner_id=owner_id, action="give", user_card_id=target_uc_id, offer_id=uc_id).pack(),
+            )
+        )
+    nav = []
+    if page > 1:
+        nav.append(InlineKeyboardButton(text="⬅️", callback_data=OfferCb(owner_id=owner_id, action="cards", user_card_id=target_uc_id, page=page - 1).pack()))
+    if has_next:
+        nav.append(InlineKeyboardButton(text="➡️", callback_data=OfferCb(owner_id=owner_id, action="cards", user_card_id=target_uc_id, page=page + 1).pack()))
+    if nav:
+        builder.row(*nav)
+    builder.row(InlineKeyboardButton(text="⬅️ Orqaga", callback_data=OfferCb(owner_id=owner_id, action="prompt", user_card_id=target_uc_id).pack()))
+    return builder.as_markup()
+
+
+def offer_confirm_card_kb(owner_id: int, target_uc_id: int, my_uc_id: int) -> InlineKeyboardMarkup:
+    builder = InlineKeyboardBuilder()
+    builder.row(
+        InlineKeyboardButton(
+            text="✅ Taklifni yuborish",
+            callback_data=OfferCb(owner_id=owner_id, action="give_go", user_card_id=target_uc_id, offer_id=my_uc_id).pack(),
+        )
+    )
+    builder.row(InlineKeyboardButton(text="⬅️ Boshqa karta", callback_data=OfferCb(owner_id=owner_id, action="cards", user_card_id=target_uc_id).pack()))
+    return builder.as_markup()
+
+
+def incoming_offers_kb(
+    owner_id: int, offers: List[tuple[Offer, Card, User]], given: dict[int, str] | None = None
+) -> InlineKeyboardMarkup:
     builder = InlineKeyboardBuilder()
     for off, card, buyer in offers[:8]:
         builder.row(
             InlineKeyboardButton(
-                text=f"✅ {card.character_name} ({off.amount:,} 🪙)",
+                text=f"✅ {card.character_name} ({('🎴 ' + given[off.id]) if given and off.id in given else f'{off.amount:,} 🪙'})",
                 callback_data=OfferCb(owner_id=owner_id, action="accept", offer_id=off.id).pack(),
             ),
             InlineKeyboardButton(
@@ -599,11 +654,11 @@ def incoming_offers_kb(owner_id: int, offers: List[tuple[Offer, Card, User]]) ->
         )
     builder.row(
         InlineKeyboardButton(
-            text="⬅️ ORQAGA",
+            text="⬅️ Orqaga",
             callback_data=NavCb(owner_id=owner_id, target="cards").pack(),
         ),
         InlineKeyboardButton(
-            text="🏠 BOSH MENU",
+            text="🏠 Bosh menu",
             callback_data=NavCb(owner_id=owner_id, target="home").pack(),
         ),
     )
@@ -679,11 +734,11 @@ def stars_shop_kb(owner_id: int, packages: List[Dict]) -> InlineKeyboardMarkup:
         )
     builder.row(
         InlineKeyboardButton(
-            text="⬅️ ORQAGA",
+            text="⬅️ Orqaga",
             callback_data=NavCb(owner_id=owner_id, target="profile").pack(),
         ),
         InlineKeyboardButton(
-            text="🏠 BOSH MENU",
+            text="🏠 Bosh menu",
             callback_data=NavCb(owner_id=owner_id, target="home").pack(),
         ),
     )

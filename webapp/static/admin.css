@@ -738,3 +738,20 @@
 .st-success { display: grid; place-items: center; gap: 8px; padding: 8px 2px 18px; text-align: center; }
 .st-success-icon { font-size: 54px; }
 .st-success p { margin: 0; color: var(--adm-dim); }
+
+/* Foydalanuvchi va guruh kartochkalari */
+.adm-person { align-items: flex-start; }
+.adm-person .adm-row-actions { flex: 1 0 100%; }
+.adm-person .adm-row-actions .adm-btn { flex: 1 1 auto; }
+.adm-avatar {
+  width: 48px; height: 48px; flex: 0 0 48px; border-radius: 50%;
+  object-fit: cover; border: 1px solid var(--adm-line-strong); background: #110c27;
+}
+.adm-badges { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 5px; }
+.adm-badge {
+  font-size: 11.5px; padding: 2px 8px; border-radius: 999px;
+  border: 1px solid var(--adm-line); color: var(--adm-dim);
+}
+.adm-badge.gold { color: #ffd166; border-color: rgba(255,209,102,.4); }
+.adm-badge.cyan { color: #4fd8ff; border-color: rgba(79,216,255,.4); }
+.adm-badge.rose { color: #ff7b93; border-color: rgba(255,123,147,.4); }

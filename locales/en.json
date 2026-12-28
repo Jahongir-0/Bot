@@ -1957,5 +1957,8 @@
  "• Ball teng bo‘lsa: ko‘p karta topgan, keyin ko‘p XP yig‘gan yuqorida": "• If points are tied: more cards found first, then more XP",
  "• Bloklangan o‘yinchilar reytingda ko‘rinmaydi": "• Blocked players do not appear in the ranking",
  "🎯 Event: {}": "🎯 Event: {}",
- "🎯 <b>EVENT · {}</b>　•　{}": "🎯 <b>EVENT · {}</b>　•　{}"
+ "🎯 <b>EVENT · {}</b>　•　{}": "🎯 <b>EVENT · {}</b>　•　{}",
+  "🎴 Kartamni taklif qilish": "🎴 Offer my card",
+  "✅ Taklifni yuborish": "✅ Send offer",
+  "⬅️ Boshqa karta": "⬅️ Another card"
 }

@@ -30,7 +30,7 @@ def _footer(b: InlineKeyboardBuilder, owner: int, back_to_menu: bool = True) -> 
     row = []
     if back_to_menu:
         row.append(InlineKeyboardButton(text="⬅️ VAZIFALAR", callback_data=_qcb(owner, "view")))
-    row.append(InlineKeyboardButton(text="🏠 BOSH MENU", callback_data=NavCb(owner_id=owner, target="home").pack()))
+    row.append(InlineKeyboardButton(text="🏠 Bosh menu", callback_data=NavCb(owner_id=owner, target="home").pack()))
     b.row(*row)
 
 
@@ -67,7 +67,7 @@ async def _show_menu(target, owner: int, db_user: User) -> None:
     b.row(InlineKeyboardButton(text=("🔴 " if any(i.completed and not i.claimed for i in main_items) else "") + "🏆 Asosiy yutuqlar", callback_data=_qcb(owner, "main")))
     b.row(
         InlineKeyboardButton(text="⬅️ O‘YINLAR", callback_data=NavCb(owner_id=owner, target="grp_play").pack()),
-        InlineKeyboardButton(text="🏠 BOSH MENU", callback_data=NavCb(owner_id=owner, target="home").pack()),
+        InlineKeyboardButton(text="🏠 Bosh menu", callback_data=NavCb(owner_id=owner, target="home").pack()),
     )
     await edit_or_answer(target, "\n".join(lines), reply_markup=b.as_markup())
 

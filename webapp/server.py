@@ -525,8 +525,14 @@ async def avatar(request: web.Request) -> web.Response:
     if cached is None or now - cached[0] > _AVATAR_TTL:
         body = b""
         try:
-            photos = await request.app[BOT].get_user_profile_photos(tg_id, limit=1)
-            if photos.photos:
+            photos = None
+            if tg_id < 0:  # guruh: profil rasmi chat ma'lumotidan olinadi
+                chat = await request.app[BOT].get_chat(tg_id)
+                if chat.photo:
+                    body = (await request.app[BOT].download(chat.photo.small_file_id)).read()
+            else:
+                photos = await request.app[BOT].get_user_profile_photos(tg_id, limit=1)
+            if photos and photos.photos:
                 sizes = photos.photos[0]
                 pick = next((p for p in sizes if p.width >= 200), sizes[-1])
                 body = (await request.app[BOT].download(pick.file_id)).read()
@@ -632,15 +638,29 @@ async def send_offer(request: web.Request) -> web.Response:
 async def offers(request: web.Request) -> web.Response:
     async with get_session() as session:
         user = await _current_user(request, session)
+        token = request.app[TOKEN]
         incoming = await OfferService.get_incoming_offers(session, user.id)
         outgoing = await OfferService.get_outgoing_offers(session, user.id)
-        await session.commit()  # eskirgan takliflar tozalandi
+
+        # Karta almashuvida evaziga berilayotgan karta ham ko'rsatiladi
+        given_ids = [o.offered_user_card_id for o, _c, _u in incoming + outgoing if o.offered_user_card_id]
+        given: dict = {}
+        if given_ids:
+            rows = await session.execute(
+                select(UserCard.id, Card).join(Card, Card.id == UserCard.card_id).where(UserCard.id.in_(given_ids))
+            )
+            given = {uc_id: _card(card, token) for uc_id, card in rows.all()}
 
         def pack(rows):
             return [{"id": o.id, "card": c.character_name, "who": u.first_name,
+                     "avatar": _avatar(u.telegram_id, token), "want": _card(c, token),
+                     "give": given.get(o.offered_user_card_id),
                      "swap": getattr(o, "offer_type", "coins") == "card", "amount": int(o.amount or 0)}
                     for o, c, u in rows]
-        return web.json_response({"incoming": pack(incoming), "outgoing": pack(outgoing)})
+
+        data = {"incoming": pack(incoming), "outgoing": pack(outgoing)}
+        await session.commit()  # eskirgan takliflar tozalandi
+        return web.json_response(data)
 
 
 async def answer_offer(request: web.Request) -> web.Response:
@@ -1596,7 +1616,7 @@ async def start_webapp(bot: Bot, token: str) -> Optional[web.AppRunner]:
         web.get("/api/offers", offers),
         web.post(r"/api/offers/{offer_id:\d+}/{action:accept|reject}", answer_offer),
         web.get("/api/find", find),
-        web.get(r"/avatar/{tg_id:\d+}", avatar),
+        web.get(r"/avatar/{tg_id:-?\d+}", avatar),
         web.get("/api/merge", merge),
         web.post(r"/api/merge/{order:\d+}", merge),
         web.post(r"/api/gift/{uc_id:\d+}", gift),

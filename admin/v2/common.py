@@ -20,8 +20,6 @@ class AdminV2States(StatesGroup):
     waiting_page_jump = State()
     waiting_auc_search = State()
     # Cards
-    waiting_zip_cards = State()
-    waiting_batch_text = State()
     waiting_card_search = State()
     waiting_card_edit_val = State()
     waiting_card_give_user_search = State()

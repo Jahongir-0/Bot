@@ -111,10 +111,6 @@ async def cb_hist_menu(callback: CallbackQuery, state: FSMContext, admin_perms: 
             callback_data=_cb(o, "feed"),
         )
     )
-    b.row(
-        InlineKeyboardButton(text="📋 Admin harakatlari jurnali", callback_data=AdmV2Cb(owner_id=o, sec="logs", act="v").pack()),
-        InlineKeyboardButton(text="📈 Faollik", callback_data=AdmV2Cb(owner_id=o, sec="report", act="v").pack()),
-    )
     b.row(_back_home_btn(o))
     await edit_or_answer(
         callback,

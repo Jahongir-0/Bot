@@ -58,7 +58,7 @@ def help_kb(owner_id: int) -> InlineKeyboardMarkup:
     b = InlineKeyboardBuilder()
     b.row(_nav(owner_id, "🎴 Karta olish", "help_cards"), _nav(owner_id, "🛒 Savdo qilish", "help_trade"))
     b.row(_nav(owner_id, "🪙 Coin topish", "help_coins"), _nav(owner_id, "⌨️ Buyruqlar", "help_cmd"))
-    b.row(_nav(owner_id, "🏠 Bosh Menu", "home"))
+    b.row(_nav(owner_id, "🏠 Bosh menu", "home"))
     return b.as_markup()
 
 
@@ -84,7 +84,7 @@ def savdo_hub_kb(owner_id: int) -> InlineKeyboardMarkup:
         _nav(owner_id, "🎁 Sovg‘a berish", "give"),
     )
     b.row(InlineKeyboardButton(text="📩 Takliflar", callback_data=OfferCb(owner_id=owner_id, action="incoming", page=1).pack()))
-    b.row(_nav(owner_id, "🏠 Bosh Menu", "home"))
+    b.row(_nav(owner_id, "🏠 Bosh menu", "home"))
     return b.as_markup()
 
 
@@ -102,7 +102,7 @@ def games_hub_kb(owner_id: int, has_games: bool = True, has_pack: bool = True) -
         buttons.append(_nav(owner_id, "🎁 Paketlar", "packs"))
     b.add(*buttons)
     b.adjust(2)
-    b.row(_nav(owner_id, "🏠 Bosh Menu", "home"))
+    b.row(_nav(owner_id, "🏠 Bosh menu", "home"))
     return b.as_markup()
 
 
@@ -121,18 +121,18 @@ def profile_kb(owner_id: int) -> InlineKeyboardMarkup:
         _nav(owner_id, "👥 Do‘stlar", "referral"),
         _nav(owner_id, "⚙️ Sozlamalar", "settings"),
     )
-    b.row(_nav(owner_id, "🏠 Bosh Menu", "home"))
+    b.row(_nav(owner_id, "🏠 Bosh menu", "home"))
     return b.as_markup()
 
 
 def back_home_kb(owner_id: int, back_target: str = "home") -> InlineKeyboardMarkup:
     builder = InlineKeyboardBuilder()
     if back_target == "home":  # "orqaga" ham bosh menyu bo'lsa, ikki xil tugma kerak emas
-        builder.row(InlineKeyboardButton(text="🏠 BOSH MENU", callback_data=NavCb(owner_id=owner_id, target="home").pack()))
+        builder.row(InlineKeyboardButton(text="🏠 Bosh menu", callback_data=NavCb(owner_id=owner_id, target="home").pack()))
         return builder.as_markup()
     builder.row(
-        InlineKeyboardButton(text="⬅️ ORQAGA", callback_data=NavCb(owner_id=owner_id, target=back_target).pack()),
-        InlineKeyboardButton(text="🏠 BOSH MENU", callback_data=NavCb(owner_id=owner_id, target="home").pack()),
+        InlineKeyboardButton(text="⬅️ Orqaga", callback_data=NavCb(owner_id=owner_id, target=back_target).pack()),
+        InlineKeyboardButton(text="🏠 Bosh menu", callback_data=NavCb(owner_id=owner_id, target="home").pack()),
     )
     return builder.as_markup()
 

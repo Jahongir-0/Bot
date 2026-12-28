@@ -27,37 +27,15 @@ from utils.callback_data import (
     VipCb,
     WishCb,
 )
+from keyboards.panel import ROOT_CATEGORIES
 from utils.constants import ADMIN_PERMISSION_SECTIONS, MEDIA_TYPES, PROFILE_BACKGROUNDS, PROFILE_FRAMES, get_pack_configs, get_rarity_meta
 
 
-ADMIN_HUB_CATEGORIES: List[Tuple[str, str, str, Tuple[str, ...]]] = [
-    ("cards_evt", "🎴 Karta", "Kartalar va eventlar bilan bog‘liq hamma narsa", ("cards", "ranks", "events", "auction", "settings")),
-    ("rankcoin", "🪙 Rank va Coin", "Rank va coin iqtisodiyoti", ("ranks", "settings", "history", "stars")),
-    ("community", "👥 Foydalanuvchi", "Foydalanuvchilar, guruhlar, adminlar, kanallar va referal", ("users", "groups", "admins", "channels", "settings")),
-    ("history", "📜 Tarix va hisobot", "Foydalanuvchi harakatlari, savdolar, komissiya va jurnal", ("history", "report", "stats", "logs")),
-    ("gameplay", "🎮 O‘yin va mukofot", "Viktorina, mini-o‘yinlar, mavsum va mukofotlar", ("quiz", "games", "stars", "season", "settings")),
-    ("comms", "📣 Aloqa", "Murojaatlar, xabar yuborish va reklama", ("support", "message", "reklama")),
-    ("system", "⚙️ Tizim", "Bot sozlamalari, xavfsizlik, zaxira/baza va texnik rejim", ("settings", "security", "memory", "stats", "report", "logs")),
-]
-
-
-def _admin_section_cb(owner_id: int, sec_key: str) -> str:
-    legacy_routes = {
-        "events": AdminCb(owner_id=owner_id, section="evt", action="menu").pack(),
-        "users": AdminCb(owner_id=owner_id, section="users", action="menu").pack(),
-        "groups": AdminCb(owner_id=owner_id, section="groups", action="list", page=1).pack(),
-        "stars": AdminCb(owner_id=owner_id, section="stars", action="list").pack(),
-        "stats": AdminCb(owner_id=owner_id, section="stats", action="view").pack(),
-        "settings": AdminCb(owner_id=owner_id, section="settings", action="view").pack(),
-    }
-    return legacy_routes.get(sec_key) or AdmV2Cb(owner_id=owner_id, sec=sec_key, act="v").pack()
-
-
 def admin_v2_home_kb(owner_id: int, allowed_sections: Set[str]) -> InlineKeyboardMarkup:
-    """Admin Panel asosiy markazi: ixcham 5 ta toifa (RBAC ruxsatlariga mos)."""
+    """Admin Panel asosiy markazi: toifalar keyboards/panel.py da (RBAC ruxsatlariga mos)."""
     builder = InlineKeyboardBuilder()
     cat_btns: List[InlineKeyboardButton] = []
-    for cat_key, title, _desc, secs in ADMIN_HUB_CATEGORIES:
+    for cat_key, title, secs in ROOT_CATEGORIES:
         if any(perm_ok(allowed_sections, s) for s in secs):
             cat_btns.append(
                 InlineKeyboardButton(
@@ -93,29 +71,6 @@ def admin_v2_home_kb(owner_id: int, allowed_sections: Set[str]) -> InlineKeyboar
     return builder.as_markup()
 
 
-def admin_v2_hub_kb(owner_id: int, cat_key: str, allowed_sections: Set[str]) -> InlineKeyboardMarkup:
-    """Tanlangan admin toifasi ichidagi bo'limlar."""
-    sec_labels = dict(ADMIN_PERMISSION_SECTIONS)
-    target_secs = next((secs for k, _t, _d, secs in ADMIN_HUB_CATEGORIES if k == cat_key), ())
-    builder = InlineKeyboardBuilder()
-    btns: List[InlineKeyboardButton] = []
-    for sec_key in target_secs:
-        if sec_key in allowed_sections:
-            btns.append(
-                InlineKeyboardButton(
-                    text=sec_labels.get(sec_key, sec_key.title()),
-                    callback_data=_admin_section_cb(owner_id, sec_key),
-                )
-            )
-    for i in range(0, len(btns), 2):
-        builder.row(*btns[i : i + 2])
-    builder.row(
-        InlineKeyboardButton(text="⬅️ Admin Panel", callback_data=AdminCb(owner_id=owner_id, section="home").pack()),
-        InlineKeyboardButton(text="🏠 Bosh menu", callback_data=NavCb(owner_id=owner_id, target="home").pack()),
-    )
-    return builder.as_markup()
-
-
 def admin_v2_cards_menu_kb(owner_id: int) -> InlineKeyboardMarkup:
     b = InlineKeyboardBuilder()
     b.row(
@@ -135,7 +90,7 @@ def admin_v2_cards_menu_kb(owner_id: int) -> InlineKeyboardMarkup:
         InlineKeyboardButton(text="♻️ O‘chirilganlar", callback_data=AdmV2Cb(owner_id=owner_id, sec="cards", act="view_tabs", ext="deleted", p=1).pack()),
     )
     b.row(
-        InlineKeyboardButton(text="⬅️ ORQAGA", callback_data=AdminCb(owner_id=owner_id, section="home").pack()),
+        InlineKeyboardButton(text="⬅️ Orqaga", callback_data=AdminCb(owner_id=owner_id, section="home").pack()),
         InlineKeyboardButton(text="🏠 Bosh menu", callback_data=NavCb(owner_id=owner_id, target="home").pack()),
     )
     return b.as_markup()
@@ -148,22 +103,7 @@ def admin_v2_add_choice_kb(owner_id: int) -> InlineKeyboardMarkup:
         InlineKeyboardButton(text="📄 JSON bilan qo‘shish", callback_data=AdmV2Cb(owner_id=owner_id, sec="cards", act="jsonq").pack()),
     )
     b.row(
-        InlineKeyboardButton(text="⬅️ ORQAGA", callback_data=AdmV2Cb(owner_id=owner_id, sec="cards", act="v").pack()),
-    )
-    return b.as_markup()
-
-
-def admin_v2_add_more_kb(owner_id: int) -> InlineKeyboardMarkup:
-    b = InlineKeyboardBuilder()
-    b.row(
-        InlineKeyboardButton(text="📝 Qo‘lda qo‘shish", callback_data=AdminCb(owner_id=owner_id, section="cards", action="add_start").pack()),
-        InlineKeyboardButton(text="📦 ZIP yuklash", callback_data=AdmV2Cb(owner_id=owner_id, sec="cards", act="zip").pack()),
-    )
-    b.row(
-        InlineKeyboardButton(text="📄 JSON qo‘shish (rasmlar ketma-ket)", callback_data=AdmV2Cb(owner_id=owner_id, sec="cards", act="jsonq").pack()),
-    )
-    b.row(
-        InlineKeyboardButton(text="⬅️ ORQAGA", callback_data=AdmV2Cb(owner_id=owner_id, sec="cards", act="add_menu").pack()),
+        InlineKeyboardButton(text="⬅️ Orqaga", callback_data=AdmV2Cb(owner_id=owner_id, sec="cards", act="v").pack()),
     )
     return b.as_markup()
 
@@ -222,7 +162,7 @@ def admin_v2_view_cards_kb(
     b.row(*nav)
     b.row(
         InlineKeyboardButton(text="🔍 Qidirish", callback_data=AdmV2Cb(owner_id=owner_id, sec="cards", act="search").pack()),
-        InlineKeyboardButton(text="⬅️ ORQAGA", callback_data=AdmV2Cb(owner_id=owner_id, sec="cards", act="v").pack()),
+        InlineKeyboardButton(text="⬅️ Orqaga", callback_data=AdmV2Cb(owner_id=owner_id, sec="cards", act="v").pack()),
     )
     b.row(InlineKeyboardButton(text="🏠 Bosh menu", callback_data=NavCb(owner_id=owner_id, target="home").pack()))
     return b.as_markup()
@@ -255,7 +195,7 @@ def admin_v2_media_titles_kb(
     b.row(*nav)
     b.row(
         InlineKeyboardButton(text="📋 Barcha kartalar", callback_data=AdmV2Cb(owner_id=owner_id, sec="cards", act="view_tabs", ext=mgroup, p=1).pack()),
-        InlineKeyboardButton(text="⬅️ ORQAGA", callback_data=AdmV2Cb(owner_id=owner_id, sec="cards", act="v").pack()),
+        InlineKeyboardButton(text="⬅️ Orqaga", callback_data=AdmV2Cb(owner_id=owner_id, sec="cards", act="v").pack()),
     )
     return b.as_markup()
 
@@ -328,7 +268,7 @@ def admin_v2_cards_action_list_kb(
         nav.append(InlineKeyboardButton(text="➡️", callback_data=AdmV2Cb(owner_id=owner_id, sec="cards", act=mode, p=page + 1).pack()))
     b.row(*nav)
     b.row(
-        InlineKeyboardButton(text="⬅️ ORQAGA", callback_data=AdmV2Cb(owner_id=owner_id, sec="cards", act="v").pack()),
+        InlineKeyboardButton(text="⬅️ Orqaga", callback_data=AdmV2Cb(owner_id=owner_id, sec="cards", act="v").pack()),
         InlineKeyboardButton(text="🏠 Bosh menu", callback_data=NavCb(owner_id=owner_id, target="home").pack()),
     )
     return b.as_markup()
@@ -422,7 +362,7 @@ def admin_v2_card_detail_kb(
             InlineKeyboardButton(text="♻️ Kartani tiklash", callback_data=AdmV2Cb(owner_id=owner_id, sec="cards", act="restore", tid=card.id).pack())
         )
     b.row(
-        InlineKeyboardButton(text="⬅️ ORQAGA", callback_data=AdmV2Cb(owner_id=owner_id, sec="cards", act="view_tabs", ext=tab, p=page).pack()),
+        InlineKeyboardButton(text="⬅️ Orqaga", callback_data=AdmV2Cb(owner_id=owner_id, sec="cards", act="view_tabs", ext=tab, p=page).pack()),
         InlineKeyboardButton(text="🏠 Bosh menu", callback_data=NavCb(owner_id=owner_id, target="home").pack()),
     )
     return b.as_markup()
@@ -508,7 +448,7 @@ def admin_rbac_pick_user_kb(
     if page < total_pages:
         nav.append(InlineKeyboardButton(text="➡️", callback_data=AdmV2Cb(owner_id=owner_id, sec="admins", act="add_pick", p=page + 1).pack()))
     b.row(*nav)
-    b.row(InlineKeyboardButton(text="⬅️ ORQAGA", callback_data=AdmV2Cb(owner_id=owner_id, sec="admins", act="v").pack()))
+    b.row(InlineKeyboardButton(text="⬅️ Orqaga", callback_data=AdmV2Cb(owner_id=owner_id, sec="admins", act="v").pack()))
     return b.as_markup()
 
 
@@ -575,7 +515,7 @@ def admin_undropped_cards_kb(
     if page < total_pages:
         nav.append(InlineKeyboardButton(text="➡️", callback_data=AdmV2Cb(owner_id=owner_id, sec=sec, act="pick_card", tid=target_ctx_id, p=page + 1).pack()))
     b.row(*nav)
-    b.row(InlineKeyboardButton(text="⬅️ ORQAGA", callback_data=back_cb))
+    b.row(InlineKeyboardButton(text="⬅️ Orqaga", callback_data=back_cb))
     return b.as_markup()
 
 

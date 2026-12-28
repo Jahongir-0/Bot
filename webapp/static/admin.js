@@ -1030,32 +1030,10 @@
     const files = Array.from(fileList || []);
     if (!files.length) return;
     const jsonFiles = files.filter(f => /\.json$/i.test(f.name) || f.type === "application/json");
-    const zipFiles = files.filter(f => /\.zip$/i.test(f.name));
     const imgFiles = files.filter(f => f.type.startsWith("image/") || /\.(jpe?g|png|webp|gif)$/i.test(f.name));
 
     for (const jf of jsonFiles) {
       try { applyJsonMetadata(await jf.text()); } catch (_) {}
-    }
-
-    for (const zf of zipFiles) {
-      A.studio.uploading++;
-      rerenderStudioOnly();
-      try {
-        const fd = new FormData();
-        fd.append("file", zf);
-        const res = await admApi("/api/admin/upload-zip", "POST", fd);
-        for (const im of (res.images || [])) pairIncomingImage(im);
-        if (res.json_meta && res.json_meta.length) {
-          applyJsonMetadata(JSON.stringify(res.json_meta));
-        }
-        notify(`ZIP ochildi: ${res.images?.length || 0} rasm${res.skipped ? ` (${res.skipped} o‘tkazildi)` : ""} ✅`);
-        haptic("ok");
-      } catch (e) {
-        notify(`ZIP xatosi: ${e.message}`);
-      } finally {
-        A.studio.uploading--;
-        rerenderStudioOnly();
-      }
     }
 
     // Parallel image upload (chunks of 4)
@@ -1936,10 +1914,19 @@
           return listBox.replaceChildren(h("div", { class: "adm-empty" }, "Foydalanuvchi topilmadi."));
         }
         listBox.replaceChildren(...users.map(u =>
-          h("div", { class: "adm-row" },
+          h("div", { class: "adm-row adm-person" },
+            imgEl(u.avatar, "adm-avatar", u.name || "?"),
             h("div", { class: "adm-row-main" },
-              h("b", {}, `${u.name}${u.username ? ` (@${u.username})` : ""}${u.vip ? " 💎" : ""}${u.frozen ? " ❄️" : ""}${u.banned ? " 🚫" : ""}`),
-              h("small", { class: "adm-num" }, `ID ${u.tg_id} · ${fmtNum(u.coins)} 🪙 · ${u.cards} karta · ${u.level} lvl`)
+              h("b", {}, u.name),
+              h("small", {}, `${u.username ? "@" + u.username + " · " : ""}ID ${u.tg_id}`),
+              h("div", { class: "adm-badges" },
+                badge(`🪙 ${fmtNum(u.coins)}`), badge(`🎴 ${u.cards} (${u.unique} xil)`), badge(`⭐ ${u.level}-daraja`),
+                u.locked ? badge(`🔒 ${fmtNum(u.locked)}`) : null,
+                u.vip ? badge(`💎 ${u.vip_tier || "VIP"}`, "gold") : null,
+                u.frozen ? badge("❄️ Muzlatilgan", "cyan") : null,
+                u.banned ? badge("🚫 Bloklangan", "rose") : null
+              ),
+              u.last_activity ? h("small", {}, `Oxirgi faollik: ${u.last_activity.slice(0, 16).replace("T", " ")}`) : null
             ),
             h("div", { class: "adm-row-actions" },
               h("button", { class: "adm-btn ghost sm", onclick: () => {
@@ -1949,7 +1936,7 @@
                   const r = await admApi(`/api/admin/users/${u.id}/action`, "POST", { action: "coins", delta: amt });
                   notify(r.message); loadUsers();
                 }, "number");
-              } }, "🪙"),
+              } }, "🪙 Coin"),
               h("button", { class: u.vip ? "adm-btn gold sm" : "adm-btn ghost sm", onclick: () => {
                 if (u.vip) {
                   openDlg(`${u.name} — VIP boshqaruvi`, [h("p", { style: "margin:0;color:#d6d0ef;font-size:13px" }, `Joriy status: ${u.vip_tier || "VIP"}`)], [
@@ -1978,17 +1965,17 @@
                     } }, "Berish"),
                   ]);
                 }
-              } }, "💎"),
+              } }, "💎 VIP"),
               h("button", { class: "adm-btn ghost sm", onclick: () => {
                 askInput(`${u.name} ga xabar`, "Xabar matni...", "", async txt => {
                   const r = await admApi(`/api/admin/users/${u.id}/action`, "POST", { action: "message", text: txt });
                   notify(r.message);
                 });
-              } }, "✉️"),
+              } }, "✉️ Xabar"),
               h("button", { class: "adm-btn ghost sm", onclick: async () => {
                 const r = await admApi(`/api/admin/users/${u.id}/action`, "POST", { action: u.frozen ? "unfreeze" : "freeze" });
                 notify(r.message); loadUsers();
-              } }, u.frozen ? "🔥" : "❄️"),
+              } }, u.frozen ? "🔥 Eritish" : "❄️ Muzlatish"),
               h("button", { class: u.banned ? "adm-btn ok sm" : "adm-btn danger sm", onclick: async () => {
                 const r = await admApi(`/api/admin/users/${u.id}/action`, "POST", { action: u.banned ? "unban" : "ban" });
                 notify(r.message); loadUsers();
@@ -2262,39 +2249,88 @@
   }
 
   /* ==================== 7. GROUPS ==================== */
+  function badge(text, tone) {
+    return h("span", { class: "adm-badge" + (tone ? " " + tone : "") }, text);
+  }
+
   async function renderGroups(main) {
+    let all = [];
+    let filter = "all";
     const listBox = h("div", { class: "adm-list" }, h("div", { class: "adm-empty" }, "Yuklanmoqda..."));
-    main.replaceChildren(h("div", { class: "adm-section-head" }, h("div", {}, h("h3", {}, "Guruhlar"), h("p", {}, "Drop yoqish/o‘chirish, limit va hozir tashlash."))), listBox);
-    try {
-      const { groups } = await admApi("/api/admin/groups");
-      if (!groups?.length) return listBox.replaceChildren(h("div", { class: "adm-empty" }, "Guruhlar yo‘q."));
-      listBox.replaceChildren(...groups.map(g =>
-        h("div", { class: "adm-row" },
-          h("div", { class: "adm-row-main" },
-            h("b", {}, `${g.title}${g.blocked ? " 🚫" : ""}${g.active ? "" : " (nofaol)"}`),
-            h("small", { class: "adm-num" }, `${fmtNum(g.members)} a‘zo · Limit: ${g.daily_limit}/kun · Drop: ${g.drop_enabled ? "ON" : "OFF"}`)
-          ),
-          h("div", { class: "adm-row-actions" },
-            h("button", { class: "adm-btn gold sm", onclick: async () => {
-              const r = await admApi(`/api/admin/groups/${g.id}/action`, "POST", { action: "drop_now" });
-              notify(r.message);
-            } }, "🎁 Drop"),
-            h("button", { class: g.drop_enabled ? "adm-btn ok sm" : "adm-btn ghost sm", onclick: async () => {
-              await admApi(`/api/admin/groups/${g.id}/action`, "POST", { action: "toggle_drop" });
-              renderGroups(main);
-            } }, g.drop_enabled ? "ON" : "OFF"),
-            h("button", { class: "adm-btn ghost sm", onclick: () => {
-              askInput(`${g.title} — kunlik limit`, "Limit (0–500)", String(g.daily_limit || 5), async val => {
-                const l = Number(val);
-                if (!Number.isFinite(l) || l < 0) return;
-                await admApi(`/api/admin/groups/${g.id}/action`, "POST", { action: "set_limit", limit: l });
-                renderGroups(main);
-              }, "number");
-            } }, "Limit")
+    const summary = h("div", { class: "adm-badges", style: "margin-bottom:10px" });
+    const qIn = h("input", { class: "adm-input", placeholder: "Guruh nomi, @username yoki ID..." });
+    const fSel = h("select", { class: "adm-select", style: "width:auto" },
+      ...[["all", "Barchasi"], ["active", "Faol"], ["inactive", "Nofaol"], ["blocked", "Bloklangan"], ["off", "Drop o‘chiq"]]
+        .map(([v, l]) => h("option", { value: v }, l)));
+    qIn.oninput = () => draw();
+    fSel.onchange = () => { filter = fSel.value; draw(); };
+    main.replaceChildren(
+      h("div", { class: "adm-section-head" }, h("div", {}, h("h3", {}, "Guruhlar"), h("p", {}, "Drop, avto-rejim, limit, bloklash va hozir tashlash."))),
+      summary,
+      h("div", { style: "display:flex;gap:8px;margin-bottom:12px" }, qIn, fSel),
+      listBox
+    );
+
+    async function act(g, action, extra) {
+      try {
+        const r = await admApi(`/api/admin/groups/${g.id}/action`, "POST", { action, ...(extra || {}) });
+        notify(r.message);
+        if (action !== "drop_now") await load();
+      } catch (e) { notify(e.message); }
+    }
+
+    function row(g) {
+      return h("div", { class: "adm-row adm-person" },
+        imgEl(g.avatar, "adm-avatar", g.title),
+        h("div", { class: "adm-row-main" },
+          h("b", {}, g.title),
+          h("small", {}, g.username ? "@" + g.username : `ID ${g.chat_id}`),
+          h("div", { class: "adm-badges" },
+            badge(`👥 ${fmtNum(g.members)}`), badge(`📦 ${g.daily_limit}/kun`),
+            badge(g.auto_drop ? "🤖 Avto" : "✋ Qo‘lda"),
+            badge(g.drop_enabled ? "Drop yoqiq" : "Drop o‘chiq", g.drop_enabled ? "cyan" : ""),
+            g.active ? null : badge("Nofaol", "gold"),
+            g.blocked ? badge("🚫 Bloklangan", "rose") : null
           )
+        ),
+        h("div", { class: "adm-row-actions" },
+          h("button", { class: "adm-btn gold sm", onclick: () => act(g, "drop_now") }, "🎁 Tashlash"),
+          h("button", { class: "adm-btn ghost sm", onclick: () => act(g, "toggle_drop") }, g.drop_enabled ? "⏸ Drop o‘chirish" : "▶️ Drop yoqish"),
+          h("button", { class: "adm-btn ghost sm", onclick: () => act(g, "toggle_auto") }, g.auto_drop ? "✋ Qo‘lda rejim" : "🤖 Avto rejim"),
+          h("button", { class: "adm-btn ghost sm", onclick: () => {
+            askInput(`${g.title} — kunlik limit`, "Limit (0–500)", String(g.daily_limit || 5), async val => {
+              const l = Number(val);
+              if (!Number.isFinite(l) || l < 0) return;
+              await act(g, "set_limit", { limit: l });
+            }, "number");
+          } }, "📦 Limit"),
+          h("button", { class: g.blocked ? "adm-btn ok sm" : "adm-btn danger sm", onclick: () => act(g, "toggle_block") }, g.blocked ? "Blokdan ochish" : "Bloklash")
         )
-      ));
-    } catch (e) { listBox.replaceChildren(h("div", { class: "adm-empty" }, e.message)); }
+      );
+    }
+
+    function draw() {
+      const q = qIn.value.trim().toLowerCase().replace(/^@/, "");
+      const shown = all.filter(g =>
+        (!q || `${g.title} ${g.username} ${g.chat_id}`.toLowerCase().includes(q)) &&
+        (filter === "all" || (filter === "active" && g.active) || (filter === "inactive" && !g.active) ||
+          (filter === "blocked" && g.blocked) || (filter === "off" && !g.drop_enabled)));
+      if (!shown.length) return listBox.replaceChildren(h("div", { class: "adm-empty" }, "Guruh topilmadi."));
+      listBox.replaceChildren(...shown.map(row));
+    }
+
+    async function load() {
+      try {
+        const { groups } = await admApi("/api/admin/groups");
+        all = groups || [];
+        summary.replaceChildren(
+          badge(`Jami: ${all.length}`), badge(`Faol: ${all.filter(g => g.active).length}`, "cyan"),
+          badge(`A‘zolar: ${fmtNum(all.reduce((n, g) => n + (g.members || 0), 0))}`),
+          badge(`Bloklangan: ${all.filter(g => g.blocked).length}`, "rose"));
+        draw();
+      } catch (e) { listBox.replaceChildren(h("div", { class: "adm-empty" }, e.message)); }
+    }
+    await load();
   }
 
   /* ==================== 8. SUPPORT TICKETS ==================== */

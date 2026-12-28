@@ -35,136 +35,83 @@ def _suggest() -> CbFn:
     return lambda o: SuggestCb(owner_id=o, act="adm", p=1).pack()
 
 
+# Har bir tugma faqat BITTA bo‘limda turadi.
 PANEL: Dict[str, dict] = {
-    # ------------------------------------------------------------------ 🎴 KARTA
     "cards_evt": {
-        "title": "🎴 KARTA BO‘LIMI",
-        "desc": "Kartalar bilan bog‘liq hamma narsa shu yerda.",
+        "title": "🎴 KARTALAR",
+        "desc": "Kartalar, ranklar, daraja va kuch.",
         "parent": None,
         "items": [
             ("➕ Karta qo‘shish", _v2("cards", "add_menu"), "cards.add"),
             ("📋 Kartalar ro‘yxati", _v2("cards", "view_start", ext="sent_group", p=1), "cards.view"),
             ("🔍 Qidirish", _v2("cards", "search"), "cards.view"),
-            ("🏆 Sezon kartalari", _v2("sprize"), "season"),
-            ("📡 Drop sozlamalari", _menu("drop"), "settings"),
-            ("⚙️ Karta sozlamalari", _menu("card_set"), "cards"),
-            ("🔨 Auksion", _v2("auction"), "auction"),
-            ("🎯 Event", _old("evt", "menu"), "events"),
-            ("🏛 Bot Market", _v2("econ", "bs"), "settings"),
+            ("💡 Karta takliflari", _suggest(), "cards"),
+            ("🎬 Anime bo‘yicha", _v2("cards", "titles_start", ext="anime", p=1), "cards"),
+            ("📖 Manga bo‘yicha", _v2("cards", "titles_start", ext="manga", p=1), "cards"),
+            ("♻️ O‘chirilganlar", _v2("cards", "view_start", ext="deleted", p=1), "cards"),
+            ("⭐ Ranklar", _v2("ranks"), "ranks"),
+            ("📈 Daraja va narx", _v2("crules", ext="level"), "cards"),
+            ("💪 Kuch", _v2("crules", ext="power"), "cards.power"),
+            ("🔮 Birlashtirish", _v2("crules", ext="merge"), "cards"),
         ],
     },
     "drop": {
-        "title": "📡 DROP SOZLAMALARI",
-        "desc": (
-            "Guruhlarga karta tushishining hamma sozlamalari:\n"
-            "• Qoidalar — qancha tez-tez, qancha kutish\n"
-            "• Rank bo‘yicha tushish — qaysi rank tushadi/tushmaydi\n"
-            "• Navbatdagi karta va jadval — aniq karta/vaqtni belgilash"
-        ),
-        "parent": "cards_evt",
+        "title": "📡 DROP VA EVENT",
+        "desc": "Guruhlarga karta tushishi va eventlar.",
+        "parent": None,
         "items": [
             ("📡 Drop qoidalari", _old("settings", "drop_rules"), "settings"),
             ("🎲 Rank bo‘yicha tushish", _v2("crules", ext="drop"), "cards"),
             ("🎯 Navbatdagi karta", _old("priority", "view"), "settings"),
-            ("🗓 Drop jadvali (slotlar)", _old("schedule", "overview"), "groups"),
+            ("🗓 Drop jadvali", _old("schedule", "overview"), "groups"),
             ("👥 Guruhga karta tashlash", _old("groups", "list", page=1), "groups"),
-            ("🎁 Paket limiti", _old("settings", "pack_limit"), "settings"),
-        ],
-    },
-    "card_set": {
-        "title": "⚙️ KARTA SOZLAMALARI",
-        "desc": "Faqat kartaning o‘ziga tegishli sozlamalar: daraja, birlashtirish, bo‘limlar, takliflar.",
-        "parent": "cards_evt",
-        "items": [
-            ("📈 Daraja va narx", _v2("crules", ext="level"), "cards"),
-            ("💪 Kuch sozlamalari", _v2("crules", ext="power"), "cards.power"),
-            ("🎬 Anime bo‘limi", _v2("cards", "titles_start", ext="anime", p=1), "cards"),
-            ("📖 Manga bo‘limi", _v2("cards", "titles_start", ext="manga", p=1), "cards"),
-            ("♻️ O‘chirilgan kartalar", _v2("cards", "view_start", ext="deleted", p=1), "cards"),
-            ("💡 Karta takliflari", _suggest(), "cards"),
-        ],
-    },
-    # ------------------------------------------------------------------ 🪙 RANK VA COIN
-    "rankcoin": {
-        "title": "🪙 RANK VA COIN",
-        "desc": "Rank va coin iqtisodiyoti: ranklar, narxlar, komissiya, VIP, hisobotlar.",
-        "parent": None,
-        "items": [
-            ("⭐ Rank bo‘limi", _menu("rank"), "ranks"),
-            ("🪙 Coin bo‘limi", _menu("coin"), "settings"),
-        ],
-    },
-    "rank": {
-        "title": "⭐ RANK BO‘LIMI",
-        "desc": "Rank qo‘shish, tahrirlash, o‘chirish, narx va tushish ehtimoli, birlashtirish.",
-        "parent": "rankcoin",
-        "items": [
-            ("⭐ Ranklar (qo‘shish/tahrir/o‘chirish)", _v2("ranks"), "ranks"),
-            ("🔮 Birlashtirish", _v2("crules", ext="merge"), "cards"),
+            ("🎉 Event", _old("evt", "menu"), "events"),
         ],
     },
     "coin": {
-        "title": "🪙 COIN BO‘LIMI",
-        "desc": "Komissiya, VIP, coin yuborish, kunlik bonus, coin tarixi va hisobotlari.",
-        "parent": "rankcoin",
+        "title": "💰 IQTISOD",
+        "desc": "Coin, savdo, bonuslar, VIP va Stars.",
+        "parent": None,
         "items": [
-            ("💸 Komissiya sozlamalari", _v2("econ", "comm"), "settings"),
-            ("📊 Komissiya hisoboti", _v2("hist", "comm", ext="d7"), "history"),
-            ("💎 VIP", _old("settings", "vip_menu"), "settings"),
-            ("💸 Coin yuborish sozlamasi", _old("settings", "cg_menu"), "settings"),
+            ("💸 Komissiya", _v2("econ", "comm"), "settings"),
+            ("🏛 Bot Market", _v2("econ", "bs"), "settings"),
+            ("🔨 Auksion", _v2("auction"), "auction"),
+            ("🤝 Coin yuborish", _old("settings", "cg_menu"), "settings"),
             ("🎁 Kunlik bonus", _old("settings", "daily_menu"), "settings"),
-            ("💰 Passiv daromad", _v2("passive"), "settings"),
-            ("🧾 Coin tarixi", _v2("hist", "tx", ext="d7-all"), "history"),
-            ("⚖️ Coin balansi", _v2("hist", "bal", ext="d7"), "history"),
-            ("🏆 Top foydalanuvchilar", _v2("hist", "top", ext="d7-seller"), "history"),
+            ("💤 Passiv daromad", _v2("passive"), "settings"),
+            ("📦 Paket limiti", _old("settings", "pack_limit"), "settings"),
+            ("💎 VIP", _old("settings", "vip_menu"), "settings"),
             ("⭐ Stars", _old("stars", "list"), "stars"),
         ],
     },
-    # ------------------------------------------------------------------ 👥 FOYDALANUVCHI
-    "community": {
-        "title": "👥 FOYDALANUVCHI BO‘LIMI",
-        "desc": "Foydalanuvchilar, guruhlar, adminlar, kanallar, referal va sozlamalar.",
-        "parent": None,
-        "items": [
-            ("👥 Foydalanuvchilar", _old("users", "menu"), "users"),
-            ("🏘 Guruhlar", _v2("grp"), "groups"),
-            ("🛡 Adminlar", _v2("admins"), "admins"),
-            ("👁 Adminlar ko‘rinishi", _v2("vis"), "admins"),
-            ("📣 Majburiy obuna kanallari", _v2("channels"), "channels"),
-            ("📢 Kanal va jamoa markazi", _v2("chub"), "channels"),
-            ("🤝 Referal", _v2("ref"), "users"),
-            ("👋 Kirish matni", _old("settings", "welcome_edit"), "settings"),
-        ],
-    },
-    # ------------------------------------------------------------------ 📜 TARIX
-    "history": {
-        "title": "📜 TARIX VA HISOBOT",
-        "desc": "Foydalanuvchi harakatlari, savdolar, komissiya, statistika va jurnal.",
-        "parent": None,
-        "items": [
-            ("📜 Tarix va hisobotlar", _v2("hist"), "history"),
-            ("📊 Statistika", _v2("hist", "stat"), "stats"),
-            ("📈 Davr bo‘yicha hisobot", _v2("hist", "rep", ext="d7"), "history"),
-            ("📈 Faollik hisoboti", _v2("report"), "report"),
-            ("📋 Jurnal", _v2("logs"), "logs"),
-        ],
-    },
-    # ------------------------------------------------------------------ 🎮 O'YIN
     "gameplay": {
-        "title": "🎮 O‘YIN VA MUKOFOT",
-        "desc": "Viktorina, mini-o‘yinlar, mavsum, Stars va kunlik bonus.",
+        "title": "🎮 O‘YINLAR",
+        "desc": "Viktorina, mini-o‘yinlar, jang va mavsum.",
         "parent": None,
         "items": [
             ("🧠 Viktorina", _v2("quiz"), "quiz"),
             ("🎮 Mini-o‘yinlar", _v2("games"), "games"),
+            ("⚔️ Jang", _v2("battle"), "games"),
             ("🏆 Mavsum", _v2("season"), "season"),
-            ("⚔️ Jang sozlamalari", _v2("battle"), "games"),
+            ("🎴 Mavsum sovrin kartalari", _v2("sprize"), "season"),
         ],
     },
-    # ------------------------------------------------------------------ 📣 ALOQA
+    "community": {
+        "title": "👥 FOYDALANUVCHILAR",
+        "desc": "Foydalanuvchilar, guruhlar, kanallar va referal.",
+        "parent": None,
+        "items": [
+            ("👤 Foydalanuvchilar", _old("users", "menu"), "users"),
+            ("🏘 Guruhlar", _v2("grp"), "groups"),
+            ("📣 Majburiy obuna", _v2("channels"), "channels"),
+            ("📢 Kanal va jamoa markazi", _v2("chub"), "channels"),
+            ("🔗 Referal", _v2("ref"), "users"),
+            ("👋 Kirish matni", _old("settings", "welcome_edit"), "settings"),
+        ],
+    },
     "comms": {
         "title": "📣 ALOQA",
-        "desc": "Murojaatlar (xabarga reply qilib ham javob berasiz), xabar yuborish, reklama.",
+        "desc": "Murojaatlar, xabar yuborish va reklama.",
         "parent": None,
         "items": [
             ("💬 Murojaatlar", _v2("support"), "support"),
@@ -172,29 +119,41 @@ PANEL: Dict[str, dict] = {
             ("📣 Reklama", _v2("reklama"), "reklama"),
         ],
     },
-    # ------------------------------------------------------------------ ⚙️ TIZIM
+    "history": {
+        "title": "📊 HISOBOTLAR",
+        "desc": "Tarix, statistika, faollik va adminlar jurnali.",
+        "parent": None,
+        "items": [
+            ("📜 Tarix va savdolar", _v2("hist"), "history"),
+            ("📊 Statistika", _v2("hist", "stat"), "stats"),
+            ("📈 Faollik", _v2("report"), "report"),
+            ("📋 Admin jurnali", _v2("logs"), "logs"),
+        ],
+    },
     "system": {
         "title": "⚙️ TIZIM",
-        "desc": "Bot sozlamalari, xavfsizlik, zaxira nusxa va texnik rejim.",
+        "desc": "Sozlamalar, xavfsizlik va zaxira.",
         "parent": None,
         "items": [
             ("⚙️ Tizim sozlamalari", _v2("sys"), "settings"),
+            ("👁 Adminlar ko‘rinishi", _v2("vis"), "admins"),
             ("🔐 Xavfsizlik", _v2("security"), "security"),
-            ("🚩 Soxta guruhlardan himoya", _v2("fraud"), "security"),
-            ("💾 Zaxira / xotira", _v2("memory"), "memory"),
+            ("🚩 Soxta guruh himoyasi", _v2("fraud"), "security"),
+            ("💾 Zaxira nusxa", _v2("memory"), "memory"),
         ],
     },
 }
 
-# Bosh admin ekrandagi toifalar: (kalit, sarlavha, tavsif, har biri uchun kamida bittasi kerak bo'lgan ruxsatlar)
-ROOT_CATEGORIES: List[Tuple[str, str, str, Tuple[str, ...]]] = [
-    ("cards_evt", "🎴 Karta", PANEL["cards_evt"]["desc"], ("cards", "ranks", "events", "auction", "settings")),
-    ("rankcoin", "🪙 Rank va Coin", PANEL["rankcoin"]["desc"], ("ranks", "settings", "history", "stars")),
-    ("community", "👥 Foydalanuvchi", PANEL["community"]["desc"], ("users", "groups", "admins", "channels", "settings")),
-    ("history", "📜 Tarix va hisobot", PANEL["history"]["desc"], ("history", "report", "stats", "logs")),
-    ("gameplay", "🎮 O‘yin va mukofot", PANEL["gameplay"]["desc"], ("quiz", "games", "season", "stars", "settings")),
-    ("comms", "📣 Aloqa", PANEL["comms"]["desc"], ("support", "message", "reklama")),
-    ("system", "⚙️ Tizim", PANEL["system"]["desc"], ("settings", "security", "memory")),
+# Bosh admin ekranidagi toifalar: (kalit, sarlavha, kamida bittasi kerak bo‘lgan ruxsatlar)
+ROOT_CATEGORIES: List[Tuple[str, str, Tuple[str, ...]]] = [
+    ("cards_evt", "🎴 Kartalar", ("cards", "ranks")),
+    ("drop", "📡 Drop va event", ("settings", "cards", "groups", "events")),
+    ("coin", "💰 Iqtisod", ("settings", "auction", "stars")),
+    ("gameplay", "🎮 O‘yinlar", ("quiz", "games", "season")),
+    ("community", "👥 Foydalanuvchilar", ("users", "groups", "channels", "settings")),
+    ("comms", "📣 Aloqa", ("support", "message", "reklama")),
+    ("history", "📊 Hisobotlar", ("history", "stats", "report", "logs")),
+    ("system", "⚙️ Tizim", ("settings", "admins", "security", "memory")),
 ]
 
 
@@ -221,7 +180,7 @@ def panel_kb(owner_id: int, key: str, allowed: Optional[Set[str]]) -> InlineKeyb
         else AdminCb(owner_id=owner_id, section="home").pack()
     )
     b.row(
-        InlineKeyboardButton(text="⬅️ ORQAGA", callback_data=back),
+        InlineKeyboardButton(text="⬅️ Orqaga", callback_data=back),
         InlineKeyboardButton(text="🏠 Bosh menu", callback_data=NavCb(owner_id=owner_id, target="home").pack()),
     )
     return b.as_markup()

@@ -60,41 +60,38 @@ class JsonImportStates(StatesGroup):
 # --------------------------------------------------------------------------
 # AI uchun ko'rsatma (jonli rank jadvali bilan)
 # --------------------------------------------------------------------------
+_RANGES_6 = ("0–44", "45–54", "55–64", "65–74", "75–84", "85–94")
+
+
 def build_ai_prompt() -> str:
-    from services.card_zip_import import rank_table
+    from services.card_import_utils import rank_table
 
     table = rank_table()
     n = len(table)
-    lines = []
-    if n >= 3:
-        bounds = [round(45 + (95 - 45) * i / (n - 2)) for i in range(n - 1)]
+    if n == len(_RANGES_6):
+        ranges = list(_RANGES_6)
+        ranges[-1] = "85–100"
     else:
-        bounds = [60][: max(0, n - 1)]
-    for idx, (rid, name) in enumerate(table):
-        if idx == 0:
-            rng = f"0–{bounds[0] - 1} ball" if bounds else "hamma ball"
-        elif idx == n - 1:
-            rng = f"{bounds[-1]}+ ball"
-        else:
-            rng = f"{bounds[idx - 1]}–{bounds[idx] - 1} ball"
-        lines.append(f"  {rid} = {name}  →  {rng}")
-    rank_block = "\n".join(lines)
+        step = 100 / max(1, n)
+        ranges = [f"{round(i * step)}–{round((i + 1) * step) - (0 if i == n - 1 else 1)}" for i in range(n)]
+    rank_block = "\n".join(f"{rid} = {name}  →  {rng} ball" for (rid, name), rng in zip(table, ranges))
     media = ", ".join(MEDIA_TYPES)
     return f"""Sen anime/manga karta kolleksiyasi kuratorisan. Men sanga personaj rasmlarini yuboraman.
 Internetda (Google) qidirib har bir personajni aniq top va karta ma'lumotlari bilan JSON fayl tuzib ber.
 
 QOIDALAR
-1. Rasmlarni men yuborgan TARTIBDA tahlil qil: 1-rasm = JSON dagi 1-karta, 2-rasm = 2-karta ... (tartib buzilmasin).
-2. Personajni internetdan tekshirib aniqla. Ishonching komil bo'lmasa o'ylab topma: "character_name": "UNKNOWN" yoz va "note" ga sababini yoz.
-3. Ism va asar nomi rasmiy inglizcha (lotin) yozuvida bo'lsin. Ixtiyoriy maydonlarni faqat ishonchli bo'lsa to'ldir.
+Rasmlarni men yuborgan TARTIBDA tahlil qil: 1-rasm = JSON dagi 1-karta, 2-rasm = 2-karta ... (tartib buzilmasin).
+Personajni internetdan tekshirib aniqla. Personajni har tomonlama tahlil qil, hamma joydan qidir va aynan o'sha personaj ekaniga amin bo'lib, yuborgan hamma rasmlarimni aniqlab ber. Agar topolmasang yoki ishonching komil bo'lmasa o'ylab topma: o'sha kartani "cards" ga qo'shma va aynan qaysi rasmni qo'shmaganingni "skipped" ro'yxatida ayt.
+Ism va asar nomi rasmiy inglizcha (lotin) yozuvida bo'lsin. Ixtiyoriy maydonlarni faqat ishonchli bo'lsa to'ldir.
 
 HAR KARTA MAYDONLARI
 character_name (majburiy) · media_type (majburiy: {media}) · media_name (majburiy, asar nomi) · rank_id (majburiy, son)
-aliases (boshqa ismlari, ro'yxat) · description (1–2 gap, o'zbekcha) · birthday · age · height · weight · personality · abilities · history
+aliases (boshqa ismlari va taxalluslari, to'liq va to'g'ri ismlar; qancha bo'lsa ham hammasini ro'yxat qilib yoz, faqat to'g'rilarini) · description (1–2 gap, o'zbekcha) · birthday · age · height · weight · personality · abilities · history
 score (umumiy ball) · rank_reason (rank sababi, 1 gap)
-i18n (ixtiyoriy) — ingliz va rus tillarida: {{"i18n": {{"en": {{"character_name":"...", "media_name":"..."}}, "ru": {{"character_name":"...", "media_name":"..."}}}}}}
 
-RANK (rank_id) — quyidagilarni birgalikda baholab 100 ballik umumiy ball (score) chiqar:
+RANK (rank_id) — quyidagilarni birgalikda baholab 100 ballik umumiy ball (score) chiqar.
+Rasmning hamma narsasiga e'tibor ber, to'liq o'rganib chiq: rasm sifati va tiniqligi, chizilishi, grafikasi, dizayni, personajning turishi, mashhurligi, chiroyliligi, odamlar qanchalik yoqtirishi; qiz bolalar bo'lsa rasm qanchalik waifu; personajning kiyimi va fon rasmi. Oddiy rasmlarga katta rank berma, olsa arziydigan munosib rasm bo'lsagina ber — hammasi adolatli tanlansin.
+
 • Rasm grafikasi va sifati (aniqlik, chizilish, ranglar) — 25
 • Dizayn, poza, personajning ko'rinishi — 20
 • Fon va kompozitsiyaning yoqimliligi — 15
@@ -104,8 +101,8 @@ RANK (rank_id) — quyidagilarni birgalikda baholab 100 ballik umumiy ball (scor
 Ballga qarab rank ber (yuqori ranklarni kam, pastkilarni ko'p ber):
 {rank_block}
 
-JAVOB: faqat .json fayl (yoki bitta ```json bloki), boshqa matn yo'q:
-{{"cards": [{{"character_name": "Naruto Uzumaki", "media_type": "Anime", "media_name": "Naruto", "rank_id": 3, "aliases": ["Naruto"], "description": "...", "score": 78, "rank_reason": "..."}}]}}
+JAVOB: faqat .json fayl, boshqa matn yo'q:
+{{"cards": [{{"character_name": "Naruto Uzumaki", "media_type": "Anime", "media_name": "Naruto", "rank_id": 3, "aliases": ["Naruto"], "description": "...", "score": 78, "rank_reason": "..."}}], "skipped": ["3-rasm: personaj aniqlanmadi"]}}
 """
 
 
@@ -245,7 +242,7 @@ async def cb_jsonq_start(callback: CallbackQuery, state: FSMContext, admin_perms
     kb = InlineKeyboardMarkup(
         inline_keyboard=[
             [InlineKeyboardButton(text="🤖 AI uchun ko‘rsatma (.txt)", callback_data=_cb(owner, "jq_prompt"))],
-            [InlineKeyboardButton(text="⬅️ ORQAGA", callback_data=_cb(owner, "add_menu"))],
+            [InlineKeyboardButton(text="⬅️ Orqaga", callback_data=_cb(owner, "add_menu"))],
         ]
     )
     await edit_or_answer(
@@ -303,13 +300,16 @@ async def fsm_jsonq_input(message: Message, state: FSMContext) -> None:
     except Exception as exc:
         await _say(message, message.from_user.id, f"❌ JSON o‘qilmadi: <code>{esc(str(exc)[:200])}</code>\nAI ga «faqat to‘g‘ri JSON ber» deb ayting.")
         return
+    skipped_by_ai: List[str] = []
     if isinstance(parsed, dict):
+        if isinstance(parsed.get("skipped"), list):
+            skipped_by_ai = [str(x)[:120] for x in parsed["skipped"][:20]]
         parsed = parsed.get("cards") if isinstance(parsed.get("cards"), list) else [parsed]
     if not isinstance(parsed, list) or not parsed:
         await _say(message, message.from_user.id, "❌ JSON ichida kartalar ro‘yxati topilmadi.")
         return
 
-    from services.card_zip_import import _MEDIA_LOOKUP, _pick, resolve_rank
+    from services.card_import_utils import _MEDIA_LOOKUP, _pick, resolve_rank
 
     async with get_session() as session:
         ranks = await GameplayService.get_rank_definitions(session)
@@ -376,6 +376,8 @@ async def fsm_jsonq_input(message: Message, state: FSMContext) -> None:
     )
     if problems:
         head += "\n⚠️ Bu kartalar ro‘yxatda YO‘Q (ularning rasmini yubormang):\n" + "\n".join(f"• {p}" for p in problems[:8])
+    if skipped_by_ai:
+        head += "\n🚫 AI aniqlay olmagan — bu rasmlarni <b>yubormang</b>:\n" + "\n".join(f"• {esc(x)}" for x in skipped_by_ai)
     await _say(message, message.from_user.id, head)
     for chunk in _chunks(_numbered_lines(records, [None] * len(records), set())):
         await _say(message, message.from_user.id, chunk)
@@ -454,7 +456,7 @@ async def _doc_to_photo_id(bot, chat_id: int, document):
     """Rasm faylini foto sifatida yuklaydi. (file_id, unikal belgi) qaytaradi."""
     import hashlib
 
-    from services.card_zip_import import _to_jpeg, _upload_photo
+    from services.card_import_utils import _to_jpeg, _upload_photo
 
     buf = io.BytesIO()
     await bot.download(document, destination=buf)
