@@ -612,6 +612,15 @@
 .adm-row-main b { display: block; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .adm-row-main small { display: block; font-size: 12px; color: var(--adm-dim); }
 .adm-row-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.adm-row-thumb {
+  width: 54px; height: 68px; flex: 0 0 54px; border-radius: 10px;
+  object-fit: cover; border: 1px solid var(--adm-line-strong); background: #110c27;
+}
+.adm-settings-note {
+  padding: 11px 13px; border-radius: 12px;
+  background: rgba(79,216,255,.08); border: 1px solid rgba(79,216,255,.24);
+  color: var(--adm-dim); font-size: 12.5px; line-height: 1.5;
+}
 
 /* Settings sub-tabs */
 .adm-subtabs { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }

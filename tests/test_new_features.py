@@ -71,9 +71,18 @@ async def test_merge_options_cover_all_ranks_and_can_be_disabled(db_session):
     cfg = await CardLevelService.get_config(db_session)
     orders = [o for o, _c in CardLevelService.merge_options(cfg)]
     assert orders == [1, 2, 3, 4, 5]
+    assert cfg["merge_daily_limit"] == 5
     await CardLevelService.set_config_value(db_session, "merge_cost_2", 0)
     cfg = await CardLevelService.get_config(db_session)
     assert 2 not in [o for o, _c in CardLevelService.merge_options(cfg)]
+
+    await CardLevelService.set_config_value(db_session, "merge_cost_6", 7)
+    await CardLevelService.set_config_value(db_session, "merge_daily_limit", 5)
+    await CardLevelService.set_config_value(db_session, "merge_count", 1)
+    cfg = await CardLevelService.get_config(db_session)
+    assert cfg["merge_cost_6"] == 7
+    assert cfg["merge_daily_limit"] == 5
+    assert cfg["merge_count"] == 2
 
 
 @pytest.mark.asyncio

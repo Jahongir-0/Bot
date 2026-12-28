@@ -54,7 +54,7 @@ DEFAULT_LEVEL_CONFIG: Dict[str, Any] = {
     "bot_sell_level_bonus_pct": 10,  # Botga sotishda har bir qo'shimcha daraja uchun +foiz (o'rtacha 10%)
     "merge_enabled": True,     # Birlashtirish yoqilgan/o'chiq
     "merge_count": 3,          # Birlashtirish uchun kerakli kartalar soni (standart 3)
-    "merge_daily_limit": 1,    # Kuniga necha marta birlashtirish mumkin (standart 1, 0 = cheklovsiz)
+    "merge_daily_limit": 5,    # Kuniga necha marta birlashtirish mumkin (standart 5, 0 = cheklovsiz)
     "merge_pairs": {"1": True, "2": True, "3": True, "4": True, "5": True},  # from_order -> from_order+1
     "merge_cost_1": 3,
     "merge_cost_2": 3,
@@ -100,6 +100,8 @@ class CardLevelService:
                     cfg["base_power"].update({str(a): int(b) for a, b in v.items()})
                 elif k == "merge_pairs" and isinstance(v, dict):
                     cfg["merge_pairs"].update({str(a): bool(b) for a, b in v.items()})
+                elif k.startswith("merge_cost_") and k.removeprefix("merge_cost_").isdigit():
+                    cfg[k] = max(0, int(v))
                 elif k in cfg:
                     cfg[k] = v
         cfg["max_level"] = max(2, min(50, int(cfg["max_level"])))
@@ -146,8 +148,17 @@ class CardLevelService:
     @staticmethod
     async def set_config_value(session: AsyncSession, key: str, value: Any) -> None:
         cfg = await CardLevelService.get_config(session)
-        if key not in cfg or key == "base_power" or key.startswith("_"):
+        is_merge_cost = key.startswith("merge_cost_") and key.removeprefix("merge_cost_").isdigit()
+        if (key not in cfg and not is_merge_cost) or key == "base_power" or key.startswith("_"):
             raise ValueError("Noma’lum sozlama")
+        if key == "merge_enabled":
+            value = bool(value)
+        elif key == "merge_count":
+            value = max(2, min(20, int(value)))
+        elif is_merge_cost:
+            value = max(0, min(20, int(value)))
+        elif key == "merge_daily_limit":
+            value = max(0, min(50, int(value)))
         cfg[key] = value
         await SettingsService.set_value(session, CFG_KEY, {k: v for k, v in cfg.items() if not k.startswith("_")})
 

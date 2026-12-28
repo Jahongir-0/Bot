@@ -18,8 +18,8 @@ from services.user_service import InsufficientCoinsError
 from utils.callback_data import MarketCb, NavCb
 from utils.constants import PAGE_SIZE
 from utils.constants import get_rarity_meta
-from utils.formatting import LINE, header, esc, fmt_coins, format_card_block
-from utils.tg_helpers import edit_or_answer
+from utils.formatting import LINE, header, esc, fmt_coins
+from utils.tg_helpers import edit_or_answer, show_card_with_prompt
 
 logger = logging.getLogger(__name__)
 router = Router(name="market")
@@ -175,10 +175,7 @@ async def cb_listing_view(callback: CallbackQuery, callback_data: MarketCb, db_u
         await _show_market(callback, callback.from_user.id, db_user, page=callback_data.page)
         return
 
-    text = (
-        f"{header('🛒 <b>BOZOR</b>')}\n"
-        f"{format_card_block(detail.card)}\n"
-        f"{LINE}\n"
+    prompt = (
         f"👤 Sotuvchi: <b>{esc(detail.seller.display_name)}</b>\n"
         f"💰 Narxi: <b>{fmt_coins(detail.listing.price)}</b> 🪙"
     )
@@ -188,7 +185,13 @@ async def cb_listing_view(callback: CallbackQuery, callback_data: MarketCb, db_u
         is_seller=(detail.seller.id == db_user.id),
         page=callback_data.page,
     )
-    await edit_or_answer(callback, text, reply_markup=kb)
+    await show_card_with_prompt(
+        callback,
+        detail.card,
+        prompt,
+        reply_markup=kb,
+        title="🛒 <b>BOZOR</b>",
+    )
 
 
 @router.callback_query(MarketCb.filter(F.action == "buy"))

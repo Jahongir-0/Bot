@@ -1510,39 +1510,48 @@ async def image(request: web.Request) -> web.StreamResponse:
         card = await session.get(Card, card_id)
     if card is None:
         raise web.HTTPNotFound()
-    source = card.image_file_id or card.image
-    if source.startswith("local:"):
-        fname = source[6:].strip()
-        if "/" in fname or "\\" in fname or ".." in fname:
-            raise web.HTTPNotFound()
-        base = UPLOAD_DIR.resolve()
-        target = (base / fname).resolve()
-        try:
-            target.relative_to(base)
-        except ValueError:
-            raise web.HTTPNotFound()
-        if not target.is_file():
-            raise web.HTTPNotFound()
-        ext = target.suffix.lower().lstrip(".")
-        return web.Response(
-            body=target.read_bytes(),
-            content_type=content_type_for_ext(ext),
-            headers={"Cache-Control": "private, max-age=86400"},
-        )
-    if source.startswith(("https://", "http://")):
-        raise web.HTTPFound(source)
-    body = _IMAGES.get(source)
-    if body is None:
+    sources = list(dict.fromkeys(filter(None, (card.image, card.image_file_id))))
+    for source in sources:
+        if source.startswith("local:"):
+            fname = source[6:].strip()
+            if "/" in fname or "\\" in fname or ".." in fname:
+                continue
+            target = (UPLOAD_DIR / fname).resolve()
+            try:
+                target.relative_to(UPLOAD_DIR.resolve())
+            except ValueError:
+                continue
+            if not target.is_file():
+                continue
+            ext = target.suffix.lower().lstrip(".")
+            return web.Response(
+                body=target.read_bytes(),
+                content_type=content_type_for_ext(ext),
+                headers={"Cache-Control": "private, max-age=86400"},
+            )
+        if source.startswith(("https://", "http://")):
+            raise web.HTTPFound(source)
+        body = _IMAGES.get(source)
+        if body is not None:
+            return web.Response(
+                body=body,
+                content_type="image/jpeg",
+                headers={"Cache-Control": "private, max-age=86400"},
+            )
         try:
             body = (await request.app[BOT].download(source)).read()
         except Exception:
-            logger.warning("Karta rasmi yuklanmadi: %s", card_id, exc_info=True)
-            raise web.HTTPNotFound()
+            logger.warning("Karta #%s rasm manbasi yuklanmadi", card_id, exc_info=True)
+            continue
         if len(_IMAGES) >= _IMAGES_MAX:
             _IMAGES.pop(next(iter(_IMAGES)))  # eng eskisini chiqaramiz
         _IMAGES[source] = body
-    return web.Response(body=body, content_type="image/jpeg",
-                        headers={"Cache-Control": "private, max-age=86400"})
+        return web.Response(
+            body=body,
+            content_type="image/jpeg",
+            headers={"Cache-Control": "private, max-age=86400"},
+        )
+    raise web.HTTPNotFound()
 
 
 async def start_webapp(bot: Bot, token: str) -> Optional[web.AppRunner]:

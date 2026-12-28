@@ -1897,6 +1897,13 @@
       base_power: "Bazaviy kuch",
       win_coins: "G'alaba coin",
       daily_limit_games: "Kunlik o'yin limiti",
+      max_level: "Maksimal daraja",
+      coin_cost_factor: "Daraja narxi omili",
+      dup_refund_percent: "Dublikat qaytim foizi",
+      bot_sell_level_bonus_pct: "Bot sotuv daraja bonusi",
+      stars_per_level: "Daraja boshiga Stars",
+      stars_max_level: "Stars maksimal daraja",
+      power_step: "Daraja kuchi o‘sishi",
     };
     return labels[key] || String(key)
       .replace(/_/g, " ")
@@ -2016,6 +2023,7 @@
       if (!items.length) return listBox.replaceChildren(h("div", { class: "adm-empty" }, "Faol yozuv yo‘q."));
       listBox.replaceChildren(...items.map(it =>
         h("div", { class: "adm-row" },
+          it.img ? imgEl(it.img, "adm-row-thumb", it.name || it.card || "Carta") : null,
           h("div", { class: "adm-row-main" },
             h("b", {}, `${it.name || it.card || "#" + it.id}`),
             h("small", { class: "adm-num" }, `${fmtNum(it.price || it.coins || 0)} 🪙${it.seller ? ` · ${it.seller}` : ""}${it.bids !== undefined ? ` · ${it.bids} stavka` : ""}${it.sold !== undefined ? ` · ${it.sold}/${it.total}` : ""}`)
@@ -2041,7 +2049,8 @@
     const tabs = [
       ["ranks", "Ranklar"], ["drop_rules", "Drop"], ["coin_gift", "Coin sovg‘a"],
       ["daily_bonus", "Kunlik"], ["referral", "Referal"], ["commissions", "Komissiya"],
-      ["bot_store", "Do‘kon"], ["card_level", "Daraja"], ["passive_income", "Daromad"],
+      ["bot_store", "Do‘kon"], ["merge", "🔮 Birlashtirish"], ["card_level", "Daraja"],
+      ["passive_income", "Daromad"],
       ["group_reward", "Guruh bonusi"], ["battle", "Jang"], ["games", "O‘yinlar"],
       ["welcome_text", "Salomlashish"], ["maintenance", "Texnik"]
     ];
@@ -2059,15 +2068,29 @@
         const d = await admApi("/api/admin/ranks");
         const ranks = d.ranks || [];
         const rows = ranks.map(rk => {
+          const name = h("input", { class: "adm-input", value: rk.name || "", style: "min-width:110px" });
+          const emoji = h("input", { class: "adm-input", value: rk.emoji || "⭐", style: "width:54px;text-align:center" });
           const prob = h("input", { class: "adm-input adm-num", type: "number", value: rk.drop_probability ?? 0, style: "width:68px" });
           const lim = h("input", { class: "adm-input adm-num", type: "number", value: rk.drop_limit ?? 1, style: "width:64px" });
           const val = h("input", { class: "adm-input adm-num", type: "number", value: rk.base_value ?? 1000, style: "width:92px" });
+          const mult = h("input", { class: "adm-input adm-num", type: "number", min: "0", step: "0.05", value: rk.drop_mult ?? 0, style: "width:72px" });
           return h("div", { class: "adm-row" },
-            h("div", { class: "adm-row-main" }, h("b", { style: `color:${rankColor(rk.name)}` }, `${rk.emoji || "⭐"} ${rk.name}`), h("small", {}, `Ehtimol % · Limit · Qiymat`)),
-            h("div", { class: "adm-row-actions", style: "align-items:center" }, prob, lim, val,
+            h("div", { class: "adm-row-main" },
+              h("b", { style: `color:${rankColor(rk.name)}` }, `${rk.emoji || "⭐"} ${rk.name}`),
+              h("small", {}, `Ehtimol % · Tushish limiti · Coin · Drop ko‘paytiruvchi`)
+            ),
+            h("div", { class: "adm-row-actions", style: "align-items:center;flex-wrap:wrap" },
+              emoji, name, prob, lim, val, mult,
               h("button", { class: "adm-btn ok sm", title: "Saqlash", onclick: async () => {
-                await admApi("/api/admin/ranks", "POST", { action: "edit", rank_name: rk.name, drop_probability: Number(prob.value), drop_limit: Number(lim.value), base_value: Number(val.value) });
-                notify(`${rk.name} yangilandi ✅`);
+                try {
+                  await admApi("/api/admin/ranks", "POST", {
+                    action: "edit", rank_name: rk.name, new_name: name.value.trim(),
+                    emoji: emoji.value.trim(), order: Number(rk.order),
+                    drop_probability: Number(prob.value), drop_limit: Number(lim.value),
+                    base_value: Number(val.value), drop_mult: Number(mult.value)
+                  });
+                  notify("Rank yangilandi ✅"); renderSettings(main);
+                } catch (e) { notify(e.message); }
               } }, "💾"),
               ranks.length > 1 ? h("button", { class: "adm-btn danger sm", title: "O‘chirish", onclick: async () => {
                 try {
@@ -2120,6 +2143,71 @@
 
     try {
       const all = await admApi("/api/admin/settings");
+      if (A.setTab === "merge") {
+        const rankData = await admApi("/api/admin/ranks");
+        const level = all.card_level || {};
+        const edited = {
+          merge_enabled: Boolean(level.merge_enabled),
+          merge_daily_limit: Number(level.merge_daily_limit ?? 5),
+          merge_count: Number(level.merge_count ?? 3),
+          merge_pairs: { ...(level.merge_pairs || {}) }
+        };
+        const enabled = h("input", {
+          type: "checkbox", checked: edited.merge_enabled,
+          style: "width:auto;margin:0", onchange: e => { edited.merge_enabled = e.target.checked; }
+        });
+        const daily = h("input", {
+          class: "adm-input adm-num", type: "number", min: "0", max: "50",
+          value: edited.merge_daily_limit,
+          oninput: e => { edited.merge_daily_limit = Number(e.target.value || 0); }
+        });
+        const fallback = h("input", {
+          class: "adm-input adm-num", type: "number", min: "2", max: "20",
+          value: edited.merge_count,
+          oninput: e => { edited.merge_count = Number(e.target.value || 2); }
+        });
+        const ranks = (rankData.ranks || []).slice().sort((a, b) => Number(a.order || 99) - Number(b.order || 99));
+        const pairRows = ranks.slice(0, -1).map((rank, index) => {
+          const next = ranks[index + 1];
+          const order = Number(rank.order || index + 1);
+          const key = `merge_cost_${order}`;
+          edited[key] = Number(level[key] ?? edited.merge_count);
+          const pairOn = h("input", {
+            type: "checkbox", checked: Boolean(edited.merge_pairs[String(order)] ?? true),
+            style: "width:auto;margin:0",
+            onchange: e => { edited.merge_pairs[String(order)] = e.target.checked; }
+          });
+          const cost = h("input", {
+            class: "adm-input adm-num", type: "number", min: "0", max: "20",
+            value: edited[key], style: "width:84px",
+            oninput: e => { edited[key] = Number(e.target.value || 0); }
+          });
+          return h("div", { class: "adm-row" },
+            h("label", { style: "display:flex;align-items:center;gap:8px;font-weight:800" },
+              pairOn, `${rank.emoji || "⭐"} ${rank.name} → ${next.emoji || "⭐"} ${next.name}`),
+            h("div", { style: "display:flex;align-items:center;gap:7px" }, cost, h("small", {}, "ta karta"))
+          );
+        });
+        const save = h("button", { class: "adm-btn ok", style: "margin-top:12px", onclick: async () => {
+          try {
+            await admApi("/api/admin/settings", "POST", { section: "card_level", data: edited });
+            haptic("ok"); notify("Birlashtirish sozlamalari saqlandi ✅"); renderSettings(main);
+          } catch (e) { notify(e.message); }
+        } }, "💾 Birlashtirishni saqlash");
+        body.replaceChildren(
+          h("div", { class: "adm-settings-note" },
+            "Kunlik limitni 0 qilsangiz cheklov o‘chadi. Rank o‘tishidagi kartalar sonini 0 qilsangiz, shu o‘tish o‘chadi."
+          ),
+          h("div", { class: "adm-form-grid", style: "margin:12px 0" },
+            h("label", { style: "display:flex;align-items:center;gap:8px;padding:10px;font-weight:800" }, enabled, "Birlashtirish tizimi"),
+            field("Kuniga ruxsat (0 = cheklovsiz)", daily),
+            field("Standart karta soni", fallback)
+          ),
+          h("div", { class: "adm-list" }, ...pairRows),
+          save
+        );
+        return;
+      }
       if (A.setTab === "welcome_text") {
         const ta = h("textarea", { class: "adm-textarea", style: "min-height:140px", value: String(all.welcome_text || "") });
         const saveBtn = h("button", { class: "adm-btn ok", style: "margin-top:10px", onclick: async () => {
@@ -2152,6 +2240,7 @@
       const edited = { ...sec };
       const grid = h("div", { class: "adm-form-grid" });
       for (const [k, v] of Object.entries(sec)) {
+        if (A.setTab === "card_level" && (k.startsWith("merge_") || k.startsWith("_"))) continue;
         if (typeof v === "boolean") {
           const chk = h("input", { type: "checkbox", checked: v, style: "width:auto;margin:0", onchange: e => { edited[k] = e.target.checked; } });
           grid.append(h("label", { style: "display:flex;align-items:center;gap:8px;padding:10px;border-radius:12px;background:rgba(255,255,255,.04);border:1px solid var(--adm-line);font-size:13px" }, chk, prettySettingLabel(k)));
