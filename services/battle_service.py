@@ -206,6 +206,8 @@ class BattleService:
             return {"ok": False, "error": "Janglar hozircha o‘chirilgan."}
         if len(selected_uc_ids) != TEAM_SIZE:
             return {"ok": False, "error": f"{TEAM_SIZE} ta karta tanlang."}
+        # Parallel janglar (bot + WebApp) kunlik limitdan oshmasin: holat qulf ostida qayta o'qiladi
+        me = await UserService.lock_user(session, me.id)
         b = BattleService.state(me)
         if b["fights"] >= cfg["daily_limit"]:
             return {"ok": False, "error": f"Bugungi jang limiti tugadi ({cfg['daily_limit']} ta). Ertaga qaytib keling."}

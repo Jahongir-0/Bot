@@ -12,6 +12,7 @@ from database.session import close_db, get_session, init_db
 from services.admin_service import AdminService
 from services.card_image_service import persist_local_images
 from services.gameplay_service import GameplayService
+from services import startup_check_service
 from utils.background import spawn
 from utils.logging_config import setup_logging
 from webapp.server import start_webapp
@@ -25,6 +26,12 @@ async def _set_bot_commands(bot) -> None:
         BotCommand(command="me", description="Shaxsiy profilim va VIP status"),
         BotCommand(command="cards", description="Kartalar kolleksiyam (filter + showcase)"),
         BotCommand(command="daily", description="Kunlik bonus"),
+        BotCommand(command="income", description="Passiv daromadni yig‘ish"),
+        BotCommand(command="battle", description="Karta jangi"),
+        BotCommand(command="savdo", description="Savdo markazi"),
+        BotCommand(command="sendcoin", description="Coin yuborish"),
+        BotCommand(command="ref", description="Do‘stlarni taklif qilish"),
+        BotCommand(command="lang", description="Tilni almashtirish"),
         BotCommand(command="pack", description="Karta paketlari (Bronze, Silver, Gold)"),
         BotCommand(command="quiz", description="Kunlik anime quizlar"),
         BotCommand(command="game", description="Mini o‘yinlar (Coin Flip, Dice, Lucky Card)"),
@@ -96,6 +103,7 @@ async def main() -> None:
     channel_task = asyncio.create_task(card_channel_service.run_worker(bot, stop_event))
     await card_channel_service.resume_backfills(bot)
     async def _startup_card_channel_reconcile() -> None:
+        profiles = await startup_check_service.refresh_profiles()
         removed = 0
         duplicate_error = False
         try:
@@ -121,6 +129,13 @@ async def main() -> None:
                 sync_error,
                 sync_stats["failed"],
             )
+        await startup_check_service.send_report(
+            bot,
+            profiles,
+            removed,
+            sync_stats,
+            duplicate_error or sync_error,
+        )
 
     spawn(_startup_card_channel_reconcile())
     admin_chat_id = next(iter(settings.admin_ids), None)

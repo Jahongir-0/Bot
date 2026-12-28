@@ -226,7 +226,7 @@ def test_startup_reconciles_card_channel_duplicates():
     from pathlib import Path
     source = (Path(__file__).resolve().parents[1] / "app" / "main.py").read_text(encoding="utf-8")
     assert "remove_duplicate_channel_posts(bot)" in source
-    assert "refresh_shared_profiles_from_api" not in source
+    assert "startup_check_service.refresh_profiles()" in source
     assert "sync_all_active_cards(bot, return_details=True)" in source
     assert "Karta ma’lumoti tekshirilmoqda" not in source
     assert "Faqat shu xabar yangilanmoqda" not in source

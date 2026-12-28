@@ -82,7 +82,11 @@ class PuzzleService:
     async def claim_piece(session: AsyncSession, puzzle: CardPuzzle, user: User, idx: int) -> ClaimOutcome:
         if not PuzzleService.is_open(puzzle):
             return ClaimOutcome(False, "Bu puzzle tugagan.")
+        from services.user_service import UserService
+
+        user = await UserService.lock_user(session, user.id)  # mukofot ikki marta berilmasin
         up = await PuzzleService.get_or_start(session, puzzle, user)
+        await session.refresh(up)
         if up.completed:
             return ClaimOutcome(False, "Siz bu puzzleni allaqachon yakunlagansiz.")
         states = await PuzzleService.states(session, puzzle, up, user)

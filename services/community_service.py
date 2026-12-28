@@ -363,6 +363,7 @@ class CommunityService:
         price = int(tier.get("coins", 0))
         if price <= 0:
             return False, "Bu VIP daraja coin bilan sotilmaydi."
+        user = await UserService.lock_user(session, user.id)  # ikki xarid = ikki muddat
         try:
             await UserService.debit_coins(
                 session,

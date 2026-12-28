@@ -55,10 +55,10 @@ class StarsLedgerService:
             # Stars ishlatganlarga mavsum reytingida ozgina ko'proq ball
             from services.gameplay_service import GameplayService
 
-            await GameplayService.add_stars_points(session, user_id, int(stars))
-        except Exception:
+            async with session.begin_nested():  # ball xatosi faqat o'zini bekor qiladi
+                await GameplayService.add_stars_points(session, user_id, int(stars))
+        except Exception:  # reyting balli xatosi to'langan xizmatni bekor qilmasin
             logger.exception("Stars reyting balli yozilmadi (charge=%s)", charge_id)
-            raise
         return True
 
     @staticmethod

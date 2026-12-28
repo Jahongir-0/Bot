@@ -1550,7 +1550,10 @@ class GameplayService:
         expired = list(
             (
                 await session.execute(
-                    select(Season).where(Season.status == "active", Season.ends_at <= now, Season.finalized.is_(False))
+                    select(Season)
+                    .where(Season.status == "active", Season.ends_at <= now, Season.finalized.is_(False))
+                    .with_for_update(skip_locked=True)
+                    .execution_options(populate_existing=True)
                 )
             )
             .scalars()
@@ -1585,7 +1588,8 @@ class GameplayService:
         try:
             from services.prize_service import PrizeService
 
-            await PrizeService.award_top10(session, s)
+            async with session.begin_nested():  # xato bo'lsa coin sovrinlari saqlanib qoladi
+                await PrizeService.award_top10(session, s)
         except Exception:
             logger.exception("Sezon sovrin kartalarini berishda xato (season %s)", s.id)
 
@@ -1602,6 +1606,10 @@ class GameplayService:
     async def end_active_season_now(session: AsyncSession) -> Optional[Season]:
         s = await GameplayService.get_active_season(session)
         if s is None:
+            return None
+        # Jadval aynan shu payt yakunlayotgan bo'lsa, sovrinlar ikki marta to'lanmasin
+        await session.refresh(s, with_for_update=True)
+        if s.finalized:
             return None
         await GameplayService._finalize_season_obj(session, s)
         await session.flush()
