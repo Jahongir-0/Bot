@@ -49,16 +49,16 @@ def _prefix(rank: int) -> str:
 
 def _row(rank: int, name: str, full: str, short: str, me: bool = False) -> str:
     """Reyting qatori: 1-o'rin alohida ajralib turadi, 2-3 oddiyroq, qolganlari bir xil ixcham."""
-    tag = "  👈 <b>Siz</b>" if me else ""
+    tag = "  • <b>Siz</b>" if me else ""
     if rank == 1:
         return (
-            f"<blockquote>👑 <b>1-O‘RIN</b> 👑\n"
-            f"✨ <b>{name}</b> ✨{tag}\n"
+            f"<blockquote>👑 <b>1-O‘RIN · YETAKCHI</b>\n"
+            f"✨ <b>{name}</b>{tag}\n"
             f"{full}</blockquote>"
         )
     if rank in (2, 3):
         return f"<blockquote>{MEDALS[rank]} <b>{name}</b>{tag}\n{full}</blockquote>"
-    return f"▫️ <b>{rank}.</b> {name} · <b>{short}</b>{tag}"
+    return f"▫️ <b>{rank}.</b> {name} — <b>{short}</b>{tag}"
 
 
 def _join_rows(rows: list[str]) -> str:
@@ -137,9 +137,10 @@ async def _show_ranking(
             rows_s = await StarsLedgerService.top(session, period=period, limit=10)
             total_stars, payers = await StarsLedgerService.totals(session, period)
         lines = [
-            "⭐ <b>ENG KO‘P STARS SARFLAGANLAR</b>",
-            f"{LINE}\n🗓 {PERIOD_LABELS.get(period, period)}\n"
-            f"💫 Botga jami sarflangan: <b>{fmt_coins(total_stars)}</b> Stars · 👥 <b>{payers}</b> kishi\n",
+            "⭐ <b>STARS REYTINGI</b>",
+            f"{LINE}\n🗓 Davr: <b>{PERIOD_LABELS.get(period, period)}</b>\n"
+            f"💫 Jami: <b>{fmt_coins(total_stars)}</b> Stars · 👥 <b>{payers}</b> kishi\n"
+            "<i>Eng ko‘p Stars sarflaganlar</i>\n",
         ]
         if not rows_s:
             lines.append("📭 Hozircha Stars bilan xarid qilganlar yo‘q.")
