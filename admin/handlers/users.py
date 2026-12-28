@@ -69,13 +69,19 @@ async def _show_admin_users_list(callback: CallbackQuery, filter_mode: str, page
         users, total = await AdminService.get_users_paginated(
             session, filter_mode=filter_mode, page=page, page_size=PAGE_SIZE
         )
+        total_pages = max(1, (total + PAGE_SIZE - 1) // PAGE_SIZE)
+        if page > total_pages:
+            page = total_pages
+            users, total = await AdminService.get_users_paginated(
+                session, filter_mode=filter_mode, page=page, page_size=PAGE_SIZE
+            )
     from utils import admin_nav
 
     admin_nav.remember_users_list(callback.from_user.id, filter_mode, page)
     titles = {
-        "active": f"🟢 <b>FAOL FOYDALANUVCHILAR</b> (Jami: {total} | sahifa {page})",
-        "banned": f"🚫 <b>BANLANGANLAR</b> (Jami: {total} | sahifa {page})",
-        "all": f"👥 <b>FOYDALANUVCHILAR</b> (Jami: {total} | sahifa {page})",
+        "active": f"🟢 <b>FAOL FOYDALANUVCHILAR</b> (Jami: {total} | sahifa {page}/{total_pages})",
+        "banned": f"🚫 <b>BANLANGANLAR</b> (Jami: {total} | sahifa {page}/{total_pages})",
+        "all": f"👥 <b>FOYDALANUVCHILAR</b> (Jami: {total} | sahifa {page}/{total_pages})",
     }
     text = titles.get(filter_mode, titles["all"])
     if not users:
