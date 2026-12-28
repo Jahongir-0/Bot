@@ -600,6 +600,12 @@
   background: linear-gradient(120deg, rgba(79,216,255,.14), rgba(157,107,255,.16));
   border: 1px solid rgba(79,216,255,.4);
 }
+.adm-event-summary {
+  display: grid; gap: 4px; margin-bottom: 14px; padding: 11px 12px;
+  border: 1px solid rgba(46, 230, 168, .28); border-radius: 12px;
+  background: rgba(46, 230, 168, .07);
+}
+.adm-event-summary small { color: var(--adm-dim); overflow: hidden; text-overflow: ellipsis; }
 
 /* Lists (Users, Groups, Tickets, History, Market) */
 .adm-list { display: flex; flex-direction: column; gap: 8px; }

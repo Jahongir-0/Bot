@@ -10,7 +10,7 @@ from aiogram.utils.keyboard import InlineKeyboardBuilder
 
 from admin.filters import IsAdminFilter
 from admin.handlers.common import AdminStates, _AdminRbacCallbackMiddleware
-from app.event_announcer import announce_event
+from app.event_announcer import dispatch_event_announcements, finalize_ended_events
 from database.session import get_session
 from keyboards.admin import admin_home_kb
 from keyboards.event import (
@@ -202,6 +202,7 @@ _TARGET_LABELS = {
     "groups": "🏰 Faqat guruhlarga",
     "users": "👤 Faqat userlarga",
     "all": "🌍 Guruh va userlarga",
+    "channel": "📢 Faqat asosiy kanalga",
     "none": "🔇 E’lonsiz (jim yaratish)",
     "official": "🔒 Faqat rasmiy guruh va kanal",
 }
@@ -216,11 +217,19 @@ def _evt_summary(data: dict) -> str:
     hours = int(data.get("hours", EVENT_DURATION_HOURS))
     meta = get_rarity_meta(data.get("rarity", "Basic"))
     tgt = str(data.get("announce_target", "all"))
+    names = list(data.get("card_names") or [])
+    card_label = names[0] if len(names) == 1 else f"{len(names)} ta tanlangan karta"
+    if len(names) > 1:
+        preview = " · ".join(names[:4])
+        if len(names) > 4:
+            preview += f" · +{len(names) - 4}"
+        card_label += f" ({preview})"
     return (
         "🎁 <b>EVENTNI TASDIQLASH</b>\n\n"
-        f"🎴 Karta: <b>{esc(data.get('card_name', ''))}</b> ({meta.emoji} {esc(meta.name)})\n"
-        f"📺 Media: {esc(data.get('anime_name', ''))}\n"
-        f"📦 Nusxa soni: <b>{data.get('copies')}</b> ta\n"
+        f"🎴 Karta: <b>{esc(card_label)}</b>"
+        + (f" ({meta.emoji} {esc(meta.name)})" if len(names) == 1 else "")
+        + f"\n📺 Media: {esc(data.get('anime_name', ''))}\n"
+        f"📦 Har bir kartaga nusxa: <b>{data.get('copies')}</b> ta\n"
         f"💳 Narx: {'  yoki  '.join(prices)}\n"
         f"⏳ Davomiyligi: <b>{hours} soat</b>\n"
         f"📢 E’lon manzili: <b>{_TARGET_LABELS.get(tgt, _TARGET_LABELS['all'])}</b>"
@@ -298,16 +307,20 @@ async def cb_admin_evt(callback: CallbackQuery, callback_data: AdminCb, state: F
         return
 
     if action == "pick":
-        await state.clear()
         from services.event_type_service import EventTypeService
         from utils.tg_helpers import is_super_admin as _is_sup
 
         sup = _is_sup(callback.from_user)
-        mode = callback_data.extra if callback_data.extra in ("", "ev", "sp") or callback_data.extra.startswith("cat") else ""
+        mode = callback_data.extra if callback_data.extra in ("", "ev", "sp") or callback_data.extra.startswith(("cat", "rank-")) else ""
         async with get_session() as session:
             cards, total = await EventService.list_candidates(session, page=callback_data.page, page_size=10, mode=mode, allow_special=sup)
             cats = await EventTypeService.list_all(session, only_active=True)
+            ranks = await GameplayService.get_rank_definitions(session)
+        await state.update_data(candidate_mode=mode, candidate_page=callback_data.page)
+        data = await state.get_data()
         titles = {"": "🎴 Oddiy kartalar", "ev": "🎯 Event kartalari", "sp": "🌌 Maxsus / Eternal kartalar"}
+        if mode.startswith("rank-"):
+            titles[mode] = f"🏅 {mode.split('-', 1)[1]} rank"
         title = titles.get(mode) or next((f"{c.emoji} {c.name}" for c in cats if f"cat{c.id}" == mode), "Event kartalari")
         text = (
             f"🚀 <b>EVENT BOSHLASH</b> · {esc(title)}\nMos kartalar: <b>{total}</b> ta\nEventga qo‘yiladigan kartani tanlang:"
@@ -315,30 +328,82 @@ async def cb_admin_evt(callback: CallbackQuery, callback_data: AdminCb, state: F
             else f"🚀 <b>EVENT BOSHLASH</b> · {esc(title)}\n\n📭 Bu bo‘limda mos karta yo‘q."
         )
         await edit_or_answer(callback, text, reply_markup=admin_evt_candidates_kb(
-            admin_id, cards, callback_data.page, total, 10, mode=mode, cats=cats, show_special=sup))
+            admin_id, cards, callback_data.page, total, 10, mode=mode, cats=cats, show_special=sup,
+            selected_ids=set(data.get("selected_card_ids") or []), ranks=ranks,
+        ))
         return
 
     if action == "card":
+        from services.event_type_service import EventTypeService
         from utils.tg_helpers import is_super_admin as _is_sup
 
         async with get_session() as session:
             card = await EventService.get_candidate(session, callback_data.target_id, allow_special=_is_sup(callback.from_user))
         if card is None:
-            await callback.answer("Bu karta endi mos emas.", show_alert=True)
+            await callback.answer("Bu karta endi event uchun mos emas.", show_alert=True)
+            return
+        data = await state.get_data()
+        selected = set(data.get("selected_card_ids") or [])
+        if card.id in selected:
+            selected.remove(card.id)
+        else:
+            if len(selected) >= 50:
+                await callback.answer("Bir event jarayoniga 50 tadan ko‘p karta tanlash mumkin emas.", show_alert=True)
+                return
+            selected.add(card.id)
+        mode = str(data.get("candidate_mode") or "")
+        page = int(data.get("candidate_page") or 1)
+        await state.update_data(selected_card_ids=sorted(selected))
+        async with get_session() as session:
+            cards, total = await EventService.list_candidates(
+                session, page=page, page_size=10, mode=mode, allow_special=_is_sup(callback.from_user)
+            )
+            cats = await EventTypeService.list_all(session, only_active=True)
+            ranks = await GameplayService.get_rank_definitions(session)
+        await callback.answer(f"{len(selected)} ta karta tanlandi")
+        await edit_or_answer(
+            callback,
+            f"🚀 <b>KARTALARNI TANLANG</b>\nTanlangan: <b>{len(selected)}</b> ta",
+            reply_markup=admin_evt_candidates_kb(
+                admin_id, cards, page, total, 10, mode=mode, cats=cats,
+                show_special=_is_sup(callback.from_user), selected_ids=selected, ranks=ranks,
+            ),
+        )
+        return
+
+    if action == "prepare":
+        data = await state.get_data()
+        selected = list(dict.fromkeys(int(cid) for cid in (data.get("selected_card_ids") or [])))
+        if not selected:
+            await callback.answer("Avval kamida bitta karta tanlang.", show_alert=True)
+            return
+        async with get_session() as session:
+            cards = []
+            for card_id in selected:
+                card = await EventService.get_candidate(session, card_id, allow_special=_is_sup2(callback.from_user))
+                if card is not None:
+                    cards.append(card)
+        if len(cards) != len(selected):
+            await callback.answer("Tanlangan kartalardan biri endi mos emas. Ro‘yxatni qayta tanlang.", show_alert=True)
             return
         await state.set_state(AdminStates.evt_copies)
-        await state.update_data(card_id=card.id, card_name=card.character_name, anime_name=card.anime_name, rarity=card.rarity)
+        await state.update_data(
+            card_ids=selected,
+            card_names=[c.character_name for c in cards],
+            anime_name="Bir nechta media" if len({c.anime_name for c in cards}) > 1 else cards[0].anime_name,
+            rarity=cards[0].rarity if len(cards) == 1 else "Basic",
+        )
         await show_card_with_prompt(
             callback,
-            card,
-            "📦 Necha nusxa sotiladi? Sonni kiriting:",
-            title="🎁 <b>YANGI EVENT</b>",
+            cards[0],
+            f"📦 Har bir karta uchun necha nusxa sotiladi? Sonni kiriting:\nTanlangan kartalar: <b>{len(cards)}</b> ta",
+            title="🎁 <b>YANGI EVENT PAKETI</b>" if len(cards) > 1 else "🎁 <b>YANGI EVENT</b>",
         )
         return
 
     if action == "ptype":
         data = await state.get_data()
-        if "card_id" not in data or "copies" not in data:
+        if "card_ids" not in data or "copies" not in data:
             await callback.answer("Jarayon eskirgan.", show_alert=True)
             return
         mode = callback_data.extra
@@ -368,7 +433,7 @@ async def cb_admin_evt(callback: CallbackQuery, callback_data: AdminCb, state: F
         await state.update_data(hours=int(callback_data.extra))
         await state.set_state(None)
         data = await state.get_data()
-        if "card_id" not in data or "copies" not in data:
+        if "card_ids" not in data or "copies" not in data:
             await callback.answer("Jarayon eskirgan.", show_alert=True)
             return
         tgt = str(data.get("announce_target", "all"))
@@ -379,7 +444,7 @@ async def cb_admin_evt(callback: CallbackQuery, callback_data: AdminCb, state: F
         tgt = callback_data.extra if callback_data.extra in _TARGET_LABELS else "all"
         await state.update_data(announce_target=tgt)
         data = await state.get_data()
-        if "card_id" not in data or "copies" not in data:
+        if "card_ids" not in data or "copies" not in data:
             await callback.answer("Jarayon eskirgan.", show_alert=True)
             return
         await edit_or_answer(callback, _evt_summary(data), reply_markup=admin_evt_confirm_kb(admin_id, target=tgt))
@@ -387,7 +452,7 @@ async def cb_admin_evt(callback: CallbackQuery, callback_data: AdminCb, state: F
 
     if action == "go":
         data = await state.get_data()
-        if not all(k in data for k in ("card_id", "copies")):
+        if not all(k in data for k in ("card_ids", "copies")):
             await callback.answer("Jarayon eskirgan.", show_alert=True)
             return
         hours = int(data.get("hours", EVENT_DURATION_HOURS))
@@ -395,18 +460,20 @@ async def cb_admin_evt(callback: CallbackQuery, callback_data: AdminCb, state: F
         if target not in _TARGET_LABELS:
             target = "all"
         async with get_session() as session:
-            res = await EventService.create_event(
+            res = await EventService.create_events(
                 session=session,
                 admin_telegram_id=admin_id,
-                card_id=int(data["card_id"]),
+                card_ids=data["card_ids"],
                 total_copies=int(data["copies"]),
                 price_coins=data.get("price_coins"),
                 price_stars=data.get("price_stars"),
                 hours=hours,
                 allow_special=_is_sup2(callback.from_user),
+                target_scope=target,
             )
             if res.success:
-                await AdminService.log_action(session, admin_id, "create_limited_event", "event", str(res.event.id))
+                for event in res.events:
+                    await AdminService.log_action(session, admin_id, "create_limited_event", "event", str(event.id))
                 await session.commit()
             else:
                 await session.rollback()
@@ -414,24 +481,21 @@ async def cb_admin_evt(callback: CallbackQuery, callback_data: AdminCb, state: F
             await callback.answer(res.message, show_alert=True)
             return
         await state.clear()
-        from services.hub_service import HubService
-
-        hub_task = asyncio.create_task(HubService.mark_new("event", res.event.id, target == "official"))  # kanal/rasmiy guruh e'loni
-        _BG_TASKS.add(hub_task)
-        hub_task.add_done_callback(_BG_TASKS.discard)
-        if target == "official":
-            note = "🔒 Event faqat rasmiy guruh va kanalda e’lon qilindi va faqat shu yerda amal qiladi."
-        elif target != "none":
-            task = asyncio.create_task(announce_event(callback.bot, res.event.id, notify_admin_id=admin_id, target=target))
-            _BG_TASKS.add(task)
-            task.add_done_callback(_BG_TASKS.discard)
-            note = f"📢 E’lon ({_TARGET_LABELS[target]}) yuborilmoqda..."
-        else:
-            note = "🔇 Event e’lonsiz ishga tushirildi."
+        event_ids = [event.id for event in res.events]
+        task = asyncio.create_task(
+            dispatch_event_announcements(callback.bot, event_ids, target=target, notify_admin_id=admin_id)
+        )
+        _BG_TASKS.add(task)
+        task.add_done_callback(_BG_TASKS.discard)
+        note = (
+            "🔇 Eventlar e’lonsiz ishga tushirildi."
+            if target == "none"
+            else f"📢 E’lon ({_TARGET_LABELS[target]}) yuborilmoqda..."
+        )
         await callback.answer("✅ Event boshlandi!", show_alert=True)
         await edit_or_answer(
             callback,
-            f"✅ <b>Event #{res.event.id} boshlandi!</b>\n{note}",
+            f"✅ <b>{len(event_ids)} ta event boshlandi!</b>\n{note}",
             reply_markup=admin_evt_menu_kb(admin_id, []),
         )
         return
@@ -448,8 +512,6 @@ async def cb_admin_evt(callback: CallbackQuery, callback_data: AdminCb, state: F
             return
         ev, card = pair
         if action == "stop":
-            from app.event_announcer import finalize_ended_events
-
             task = asyncio.create_task(finalize_ended_events(callback.bot))
             _BG_TASKS.add(task)
             task.add_done_callback(_BG_TASKS.discard)
@@ -514,7 +576,7 @@ async def fsm_evt_duration(message: Message, state: FSMContext) -> None:
     await state.update_data(hours=int(raw))
     await state.set_state(None)
     data = await state.get_data()
-    if "card_id" not in data or "copies" not in data:
+    if "card_ids" not in data or "copies" not in data:
         await message.answer("⚠️ Jarayon eskirgan.", reply_markup=admin_home_kb(message.from_user.id))
         return
     tgt = str(data.get("announce_target", "all"))

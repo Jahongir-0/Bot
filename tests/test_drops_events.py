@@ -203,6 +203,55 @@ async def _event(session, copies=2, coins=500, stars=None):
 
 
 @pytest.mark.asyncio
+async def test_batch_event_reserves_multiple_cards_and_keeps_announcement_target(db_session):
+    cards, total = await EventService.list_candidates(db_session, page=1, page_size=50)
+    assert total >= 2
+    selected = [cards[0].id, cards[1].id]
+
+    res = await EventService.create_events(
+        db_session,
+        admin_telegram_id=999998,
+        card_ids=selected,
+        total_copies=7,
+        price_coins=750,
+        price_stars=25,
+        hours=12,
+        target_scope="channel",
+    )
+
+    assert res.success
+    assert len(res.events) == 2
+    assert {event.card_id for event in res.events} == set(selected)
+    assert all(event.target_scope == "channel" for event in res.events)
+    assert all(event.total_copies == 7 for event in res.events)
+    await db_session.commit()
+
+    candidates, _ = await EventService.list_candidates(db_session, page=1, page_size=50)
+    assert not set(selected) & {card.id for card in candidates}
+
+
+@pytest.mark.asyncio
+async def test_event_rank_filter_returns_event_category_cards(db_session):
+    cards, _ = await EventService.list_candidates(db_session, page=1, page_size=50)
+    card = cards[0]
+    from models.event_category import EventCategory
+
+    category = EventCategory(name="Test Event", emoji="🎯", value=1000, is_active=True)
+    db_session.add(category)
+    await db_session.flush()
+    card.is_event_card = True
+    card.is_available = False
+    card.event_category_id = category.id
+    await db_session.flush()
+
+    filtered, total = await EventService.list_candidates(
+        db_session, page=1, page_size=50, mode="rank-event"
+    )
+    assert total >= 1
+    assert card.id in {item.id for item in filtered}
+
+
+@pytest.mark.asyncio
 async def test_event_card_is_reserved_and_sold_with_coins_without_reward(db_session):
     ev, card = await _event(db_session, copies=2, coins=500)
     assert card.is_event_card and card.limited_copies == 2

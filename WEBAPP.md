@@ -33,6 +33,12 @@ Karta sozlamalari → **💪 Kuch sozlamalari**: maksimal kuch, event kartalar k
 Har bir kartaning kuchi: Kartalar → tahrirlash → **💪 Kuch (shu karta)**.
 Bosh admin doim kira oladi, boshqa adminlarga «💪 Kuchni o‘zgartirish» ruxsatini Adminlar bo‘limida berasiz.
 
+### Limitli eventlar
+- Kartalar ro‘yxatida bir yoki bir nechta kartani tanlab, **Event qilish** tugmasi orqali bir xil nusxa, narx va muddat bilan bir vaqtda event yaratish mumkin.
+- Rank filtrida **Event kartalari** alohida tanlanadi.
+- Event e’loni manzili: guruhlar, userlar, ikkalasi, faqat asosiy kanal, rasmiy guruh/kanal yoki e’lonsiz.
+- Web app va botdagi admin event oqimi bir xil validatsiya va e’lon dispatchidan foydalanadi.
+
 ## ⚡ Tezkor karta qo‘shish (admin)
 Bot: Admin panel → Kartalar → ➕ Karta qo‘shish → **⚡ Tezkor qo‘shish** (Mini App ochiladi). Web: Bosh → 🛠 Admin → Karta qo‘shish.
 1. **Bir marta** tur, asar nomi va rank tanlanadi (keyingi safar eslab qolinadi).

@@ -93,6 +93,7 @@ def admin_evt_menu_kb(owner_id: int, events: List[Tuple[LimitedEvent, Card]]) ->
 def admin_evt_candidates_kb(
     owner_id: int, cards: List[Card], page: int, total: int, page_size: int = 6,
     mode: str = "", cats: Optional[list] = None, show_special: bool = False,
+    selected_ids: Optional[set] = None, ranks: Optional[list] = None,
 ) -> InlineKeyboardMarkup:
     """Event uchun karta tanlash. Rejimlar: oddiy kartalar / event turlari kartalari / maxsus (bosh admin)."""
     builder = InlineKeyboardBuilder()
@@ -113,13 +114,41 @@ def admin_evt_candidates_kb(
         builder.row(*cat_row[i : i + 2])
     if show_special:
         builder.row(InlineKeyboardButton(text=f"{mark(mode == 'sp')}🌌 Maxsus / Eternal (bosh admin)", callback_data=pick_cb("sp")))
+    rank_buttons = []
+    rank_buttons.append(
+        InlineKeyboardButton(
+            text=f"{mark(mode == 'rank-event')}🎯 Event",
+            callback_data=pick_cb("rank-event"),
+        )
+    )
+    for rank in (ranks or []):
+        if str(rank["name"]).lower() == "event":
+            continue
+        rank_mode = f"rank-{rank['name']}"
+        rank_buttons.append(
+            InlineKeyboardButton(
+                text=f"{mark(mode == rank_mode)}{rank.get('emoji', '')} {rank['name']}"[:30],
+                callback_data=pick_cb(rank_mode),
+            )
+        )
+    for i in range(0, len(rank_buttons), 3):
+        builder.row(*rank_buttons[i : i + 3])
+    selected = selected_ids or set()
     for c in cards:
         meta = get_rarity_meta(c.rarity)
         emoji = "🎯" if getattr(c, "event_category_id", None) else meta.emoji
+        checked = c.id in selected
         builder.row(
             InlineKeyboardButton(
-                text=f"{emoji} {c.character_name[:20]} · {c.anime_name[:16]} · {c.card_code}"[:60],
+                text=f"{'☑️' if checked else '▫️'} {emoji} {c.character_name[:18]} · {c.rarity}"[:60],
                 callback_data=AdminCb(owner_id=owner_id, section="evt", action="card", target_id=c.id).pack(),
+            )
+        )
+    if selected:
+        builder.row(
+            InlineKeyboardButton(
+                text=f"✅ Tanlangan {len(selected)} ta kartani sozlash",
+                callback_data=AdminCb(owner_id=owner_id, section="evt", action="prepare").pack(),
             )
         )
     pages = max(1, math.ceil(total / page_size))
@@ -200,6 +229,7 @@ def admin_evt_confirm_kb(owner_id: int, target: str = "all") -> InlineKeyboardMa
         ("groups", "🏰 Guruhlarga"),
         ("users", "👤 Userlarga"),
         ("all", "🌍 Ikkalasiga"),
+        ("channel", "📢 Faqat kanal"),
         ("none", "🔇 E’lonsiz"),
         ("official", "🔒 Faqat rasmiy"),
     ]

@@ -839,7 +839,9 @@ async def admin_cards_list(request: web.Request) -> web.Response:
                 conds.append(or_(Card.is_event_card.is_(True), Card.event_category_id.is_not(None)))
             elif status == "prize":
                 conds.append(or_(Card.card_state == "PRIZE", func.lower(Card.rarity) == "eternal"))
-        if rarity:
+        if rarity == "__event__":
+            conds.append(or_(Card.is_event_card.is_(True), Card.event_category_id.is_not(None)))
+        elif rarity:
             conds.append(func.lower(Card.rarity) == rarity.lower())
         if media:
             conds.append(func.lower(Card.media_type) == media.lower())
@@ -1210,16 +1212,71 @@ async def admin_card_event(request: web.Request) -> web.Response:
         hours = int(body.get("hours") or 24)
         coins = int(body["coins"]) if body.get("coins") not in (None, "", 0, "0") else None
         stars = int(body["stars"]) if body.get("stars") not in (None, "", 0, "0") else None
+        target = str(body.get("target") or "all").lower()
     except Exception:
         return web.json_response({"ok": False, "message": "Event parametrlari noto‘g‘ri."}, status=400)
     async with get_session() as session:
-        tg, is_super, _perms = await _require_admin(request, session, "cards.event")
-        res = await EventService.create_event(session, int(tg["id"]), cid, copies, coins, stars, hours=hours, allow_special=is_super)
+        tg, is_super, _ = await _require_admin(request, session, "cards.event")
+        res = await EventService.create_events(
+            session, int(tg["id"]), [cid], copies, coins, stars,
+            hours=hours, allow_special=is_super, target_scope=target,
+        )
         if not res.success:
             await session.rollback()
             return web.json_response({"ok": False, "message": res.message}, status=400)
+        for event in res.events:
+            await AdminService.log_action(
+                session, int(tg["id"]), "create_limited_event", "event", str(event.id),
+                {"target": target, "card_ids": [cid]},
+            )
         await session.commit()
-        return web.json_response({"ok": True, "message": "Event yaratildi ✅", "event_id": res.event.id})
+    event_ids = [event.id for event in res.events]
+    from app.event_announcer import dispatch_event_announcements
+
+    spawn(dispatch_event_announcements(request.app[BOT_KEY], event_ids, target, int(tg["id"])))
+    return web.json_response({
+        "ok": True,
+        "message": "Event yaratildi va e’lon yuborilmoqda ✅",
+        "event_id": event_ids[0],
+        "event_ids": event_ids,
+    })
+
+
+async def admin_events_batch(request: web.Request) -> web.Response:
+    try:
+        body = await request.json()
+        card_ids = [int(card_id) for card_id in (body.get("card_ids") or [])]
+        copies = int(body.get("copies") or 10)
+        hours = int(body.get("hours") or 24)
+        coins = int(body["coins"]) if body.get("coins") not in (None, "", 0, "0") else None
+        stars = int(body["stars"]) if body.get("stars") not in (None, "", 0, "0") else None
+        target = str(body.get("target") or "all").lower()
+    except (TypeError, ValueError):
+        return web.json_response({"ok": False, "message": "Event parametrlari noto‘g‘ri."}, status=400)
+    async with get_session() as session:
+        tg, is_super, _ = await _require_admin(request, session, "cards.event")
+        res = await EventService.create_events(
+            session, int(tg["id"]), card_ids, copies, coins, stars,
+            hours=hours, allow_special=is_super, target_scope=target,
+        )
+        if not res.success:
+            await session.rollback()
+            return web.json_response({"ok": False, "message": res.message}, status=400)
+        for event in res.events:
+            await AdminService.log_action(
+                session, int(tg["id"]), "create_limited_event", "event", str(event.id),
+                {"target": target, "card_ids": [int(card_id) for card_id in card_ids]},
+            )
+        await session.commit()
+    event_ids = [event.id for event in res.events]
+    from app.event_announcer import dispatch_event_announcements
+
+    spawn(dispatch_event_announcements(request.app[BOT_KEY], event_ids, target, int(tg["id"])))
+    return web.json_response({
+        "ok": True,
+        "message": f"{len(event_ids)} ta event yaratildi va e’lon yuborilmoqda ✅",
+        "event_ids": event_ids,
+    })
 
 
 async def admin_card_auction(request: web.Request) -> web.Response:
@@ -1706,6 +1763,7 @@ async def admin_market(request: web.Request) -> web.Response:
                         "img": f"/img/{c.id}?s={sign(c.id, token)}", "coins": e.price_coins, "stars": e.price_stars,
                         "sold": int(e.sold_count or 0), "total": int(e.total_copies or 0),
                         "ends": ensure_utc(e.ends_at).isoformat(),
+                        "target": e.target_scope or "all",
                     }
                     for e, c in evts
                 ],
@@ -1972,6 +2030,7 @@ def register_admin_routes(app: web.Application, bot, token: str) -> None:
         web.post("/api/admin/cards", admin_card_create),
         web.post("/api/admin/cards/batch", admin_cards_batch),
         web.post("/api/admin/cards/bulk", admin_cards_bulk),
+        web.post("/api/admin/events/batch", admin_events_batch),
         web.get(r"/api/admin/cards/{card_id:\d+}", admin_card_detail),
         web.put(r"/api/admin/cards/{card_id:\d+}", admin_card_update),
         web.post(r"/api/admin/cards/{card_id:\d+}/duplicate", admin_card_duplicate),

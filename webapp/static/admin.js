@@ -1455,6 +1455,54 @@
   });
 
   /* ==================== 3. CARDS MANAGER ==================== */
+  function openBatchEventDialog(cardIds, cards, onDone) {
+    const ids = Array.from(new Set((cardIds || []).map(Number).filter(Boolean)));
+    if (!ids.length) return notify("Kamida bitta karta tanlang.");
+    const defaultValue = Number(cards?.[0]?.base_value || cards?.[0]?.price || 1000);
+    const cpIn = h("input", { class: "adm-input adm-num", type: "number", min: "1", max: "100000", value: "10" });
+    const hrIn = h("input", { class: "adm-input adm-num", type: "number", min: "1", max: "720", value: "24" });
+    const cIn = h("input", { class: "adm-input adm-num", type: "number", min: "0", value: String(defaultValue) });
+    const sIn = h("input", { class: "adm-input adm-num", type: "number", min: "0", value: "0" });
+    const targetIn = h("select", { class: "adm-select" },
+      h("option", { value: "all" }, "🌍 Guruh va userlarga"),
+      h("option", { value: "groups" }, "🏰 Faqat guruhlarga"),
+      h("option", { value: "users" }, "👤 Faqat userlarga"),
+      h("option", { value: "channel" }, "📢 Faqat asosiy kanalga"),
+      h("option", { value: "none" }, "🔇 E’lonsiz"),
+      h("option", { value: "official" }, "🔒 Rasmiy guruh va kanalga")
+    );
+    const preview = h("div", { class: "adm-event-summary" },
+      h("b", {}, `${ids.length} ta karta tanlandi`),
+      h("small", {}, (cards || []).slice(0, 5).map(c => c.name || c.character_name).join(" · ")
+        + ((cards || []).length > 5 ? ` · +${cards.length - 5}` : ""))
+    );
+    openDlg(ids.length > 1 ? "🎯 Bir vaqtda ko‘p kartani event qilish" : "🎯 Event yaratish", [
+      preview,
+      field("Har bir karta uchun nusxalar soni", cpIn),
+      field("Davomiyligi (soat)", hrIn),
+      field("Narx (coin, 0 — o‘chirilgan)", cIn),
+      field("Narx (Stars, ixtiyoriy)", sIn),
+      field("E’lon manzili", targetIn),
+    ], [
+      h("button", { class: "adm-btn ghost sm", onclick: closeDlg }, "Bekor"),
+      h("button", { class: "adm-btn ok sm", onclick: async () => {
+        const copies = Number(cpIn.value), hours = Number(hrIn.value);
+        const coins = Number(cIn.value || 0), stars = Number(sIn.value || 0);
+        if (copies < 1 || copies > 100000) return notify("Nusxa soni 1 dan 100 000 gacha bo‘lsin.");
+        if (hours < 1 || hours > 720) return notify("Davomiylik 1 dan 720 soatgacha bo‘lsin.");
+        if (!coins && !stars) return notify("Coin yoki Stars narxidan kamida bittasini kiriting.");
+        closeDlg();
+        try {
+          const r = await admApi("/api/admin/events/batch", "POST", {
+            card_ids: ids, copies, hours, coins: coins || null, stars: stars || null, target: targetIn.value,
+          });
+          notify(r.message);
+          if (onDone) onDone();
+        } catch (e) { notify(e.message); }
+      } }, ids.length > 1 ? `${ids.length} ta eventni boshlash` : "Eventni boshlash"),
+    ]);
+  }
+
   async function renderCards(main) {
     const cm = A.cm;
     const head = h("div", { class: "adm-section-head" },
@@ -1475,6 +1523,7 @@
     );
     const rkSel = h("select", { class: "adm-select", onchange: e => { cm.rank = e.target.value; cm.page = 1; loadCards(main); } },
       h("option", { value: "" }, "Barcha rank"),
+      h("option", { value: "__event__", selected: cm.rank === "__event__" }, "🎯 Event kartalari"),
       ...A.ranks.map(r => h("option", { value: r.name, selected: cm.rank === r.name }, r.name))
     );
     const mdSel = h("select", { class: "adm-select", onchange: e => { cm.media = e.target.value; cm.page = 1; loadCards(main); } },
@@ -1540,6 +1589,9 @@
       nodes.push(h("div", { class: "cm-bulk-bar" },
         h("b", {}, `${ids.length} tanlangan`),
         rkBulk,
+        h("button", { class: "adm-btn gold sm", onclick: () => openBatchEventDialog(
+          ids, cm.cards.filter(c => cm.selected.has(c.id)), () => { cm.selected.clear(); loadCards(main); }
+        ) }, "🎯 Event qilish"),
         h("button", { class: "adm-btn ok sm", onclick: async () => { await admApi("/api/admin/cards/bulk", "POST", { ids, action: "enable" }); loadCards(main); } }, "Yoqish"),
         h("button", { class: "adm-btn ghost sm", onclick: async () => { await admApi("/api/admin/cards/bulk", "POST", { ids, action: "disable" }); loadCards(main); } }, "O‘chirish (drop)"),
         h("button", { class: "adm-btn danger sm", onclick: async () => { await admApi("/api/admin/cards/bulk", "POST", { ids, action: cm.status === "deleted" ? "restore" : "delete_archive" }); loadCards(main); } }, cm.status === "deleted" ? "Tiklash" : "Arxivlash")
@@ -1769,28 +1821,7 @@
           } catch (e) { notify(e.message); }
         } }, "📢 Guruhga drop"),
         h("button", { class: "adm-btn ghost sm", onclick: () => {
-          const cpIn = h("input", { class: "adm-input adm-num", type: "number", value: "10" });
-          const hrIn = h("input", { class: "adm-input adm-num", type: "number", value: "24" });
-          const cIn = h("input", { class: "adm-input adm-num", type: "number", value: String(c.base_value || 1000) });
-          const sIn = h("input", { class: "adm-input adm-num", type: "number", value: "0" });
-          openDlg("🎯 Event yaratish", [
-            field("Nusxalar soni", cpIn), h("div", { style: "height:6px" }),
-            field("Davomiyligi (soat)", hrIn), h("div", { style: "height:6px" }),
-            field("Narx (coin)", cIn), h("div", { style: "height:6px" }),
-            field("Narx (Stars, ixtiyoriy)", sIn),
-          ], [
-            h("button", { class: "adm-btn ghost sm", onclick: closeDlg }, "Bekor"),
-            h("button", { class: "adm-btn ok sm", onclick: async () => {
-              closeDlg();
-              try {
-                const r = await admApi(`/api/admin/cards/${cardId}/event`, "POST", {
-                  copies: Number(cpIn.value || 10), hours: Number(hrIn.value || 24),
-                  coins: Number(cIn.value || 0) || null, stars: Number(sIn.value || 0) || null,
-                });
-                notify(r.message);
-              } catch (e) { notify(e.message); }
-            } }, "Yaratish"),
-          ]);
+          openBatchEventDialog([cardId], [c], () => { loadCards(main); closeDlg(); });
         } }, "🎯 Eventga"),
         h("button", { class: "adm-btn ghost sm", onclick: async () => {
           try { const r = await admApi(`/api/admin/cards/${cardId}/duplicate`, "POST", {}); notify(r.message || "Nusxalandi ✅"); loadCards(main); closeDlg(); }
@@ -2013,7 +2044,7 @@
           it.img ? imgEl(it.img, "adm-row-thumb", it.name || it.card || "Carta") : null,
           h("div", { class: "adm-row-main" },
             h("b", {}, `${it.name || it.card || "#" + it.id}`),
-            h("small", { class: "adm-num" }, `${fmtNum(it.price || it.coins || 0)} 🪙${it.seller ? ` · ${it.seller}` : ""}${it.bids !== undefined ? ` · ${it.bids} stavka` : ""}${it.sold !== undefined ? ` · ${it.sold}/${it.total}` : ""}`)
+          h("small", { class: "adm-num" }, `${fmtNum(it.price || it.coins || 0)} 🪙${it.stars ? ` · ${fmtNum(it.stars)} ⭐` : ""}${it.seller ? ` · ${it.seller}` : ""}${it.bids !== undefined ? ` · ${it.bids} stavka` : ""}${it.sold !== undefined ? ` · ${it.sold}/${it.total}` : ""}${it.target ? ` · ${it.target}` : ""}`)
           ),
           h("div", { class: "adm-row-actions" },
             A.mktTab === "auctions" ? h("button", { class: "adm-btn ok sm", onclick: async () => {

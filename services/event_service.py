@@ -23,6 +23,7 @@ logger = logging.getLogger(__name__)
 
 MAX_EVENT_COPIES = 100_000
 OWN_MSG = "Bu kartadan sizda allaqachon bor — bir xil kartadan faqat bitta nusxa olish mumkin."
+EVENT_TARGET_SCOPES = {"groups", "users", "all", "channel", "none", "official"}
 
 
 @dataclass
@@ -32,6 +33,14 @@ class EventResult:
     code: str = ""  # ok | owned | sold_out | ended | no_price | funds | invalid | duplicate | refund
     event: Optional[LimitedEvent] = None
     card: Optional[Card] = None
+
+
+@dataclass
+class BatchEventResult:
+    success: bool
+    message: str
+    events: List[LimitedEvent]
+    cards: List[Card]
 
 
 def _sign(order_uid: str, telegram_user_id: int, stars: int) -> str:
@@ -89,6 +98,11 @@ class EventService:
             return [event_cards]
         if mode == "sp" and allow_special:
             return [special]
+        if mode.startswith("rank-"):
+            rarity = mode.split("-", 1)[1].strip().lower()
+            if rarity == "event":
+                return [event_cards]
+            return [normal, func.lower(Card.rarity) == rarity]
         return [normal]
 
     @staticmethod
@@ -127,7 +141,11 @@ class EventService:
         price_stars: Optional[int],
         hours: int = EVENT_DURATION_HOURS,
         allow_special: bool = False,
+        target_scope: str = "all",
     ) -> EventResult:
+        target_scope = str(target_scope or "all").lower()
+        if target_scope not in EVENT_TARGET_SCOPES:
+            return EventResult(False, "E’lon manzili noto‘g‘ri.", "invalid")
         if not (1 <= int(total_copies) <= MAX_EVENT_COPIES):
             return EventResult(False, f"Nusxa soni 1 dan {MAX_EVENT_COPIES:,} gacha bo‘lishi kerak.", "invalid")
         if not (1 <= int(hours) <= 720):
@@ -169,6 +187,7 @@ class EventService:
             status="active",
             created_by_tg_id=admin_telegram_id,
             card_level=max(1, int(getattr(card, "preset_level", 1) or 1)),
+            target_scope=target_scope,
         )
         session.add(event)
         await session.flush()
@@ -181,6 +200,62 @@ class EventService:
             f"🎯 {card.character_name} limitli Eventga qo‘yildi! /event orqali ko‘ring.",
         )
         return EventResult(True, "Event yaratildi.", "ok", event=event, card=card)
+
+    @staticmethod
+    async def create_events(
+        session: AsyncSession,
+        admin_telegram_id: int,
+        card_ids: List[int],
+        total_copies: int,
+        price_coins: Optional[int],
+        price_stars: Optional[int],
+        hours: int = EVENT_DURATION_HOURS,
+        allow_special: bool = False,
+        target_scope: str = "all",
+    ) -> BatchEventResult:
+        normalized_ids = list(dict.fromkeys(int(card_id) for card_id in card_ids))
+        if not normalized_ids:
+            return BatchEventResult(False, "Kamida bitta karta tanlang.", [], [])
+        if len(normalized_ids) > 50:
+            return BatchEventResult(False, "Bir vaqtda eng ko‘pi bilan 50 ta karta event qilinadi.", [], [])
+        for card_id in normalized_ids:
+            if await EventService.get_candidate(session, card_id, allow_special) is None:
+                return BatchEventResult(
+                    False,
+                    f"#{card_id}: bu karta endi event uchun yaroqsiz.",
+                    [],
+                    [],
+                )
+
+        events: List[LimitedEvent] = []
+        cards: List[Card] = []
+        for card_id in normalized_ids:
+            result = await EventService.create_event(
+                session,
+                admin_telegram_id,
+                card_id,
+                total_copies,
+                price_coins,
+                price_stars,
+                hours=hours,
+                allow_special=allow_special,
+                target_scope=target_scope,
+            )
+            if not result.success or result.event is None or result.card is None:
+                return BatchEventResult(
+                    False,
+                    f"#{card_id}: {result.message}",
+                    events,
+                    cards,
+                )
+            events.append(result.event)
+            cards.append(result.card)
+        return BatchEventResult(
+            True,
+            f"{len(events)} ta karta uchun event yaratildi.",
+            events,
+            cards,
+        )
 
     @staticmethod
     async def stop_event(session: AsyncSession, event_id: int) -> bool:

@@ -33,7 +33,13 @@ async def announce_event(bot: Bot, event_id: int, notify_admin_id: int = 0, targ
             return 0
         event, card = pair
         groups = (
-            list((await session.execute(select(Group).where(Group.is_active.is_(True)))).scalars().all())
+            list(
+                (
+                    await session.execute(
+                        select(Group).where(Group.is_active.is_(True), Group.is_banned.is_(False))
+                    )
+                ).scalars().all()
+            )
             if target in ("all", "groups")
             else []
         )
@@ -111,6 +117,49 @@ async def announce_event(bot: Bot, event_id: int, notify_admin_id: int = 0, targ
         except Exception:
             pass
     return len(sent)
+
+
+async def dispatch_event_announcements(
+    bot: Bot,
+    event_ids: List[int],
+    target: str = "all",
+    notify_admin_id: int = 0,
+) -> int:
+    """Bir yoki bir nechta eventni tanlangan auditoriyaga e'lon qiladi."""
+    target = (target or "all").lower()
+    sent = 0
+    if target in ("groups", "users", "all"):
+        for event_id in event_ids:
+            sent += await announce_event(bot, event_id, target=target)
+    elif target in ("channel", "official"):
+        from services.hub_service import HubService
+
+        if target == "official":
+            for event_id in event_ids:
+                await HubService.mark_new("event", event_id, official=True)
+        else:
+            for event_id in event_ids:
+                await HubService.announce_event(event_id)
+
+    if notify_admin_id:
+        labels = {
+            "groups": "faqat guruhlarga",
+            "users": "faqat foydalanuvchilarga",
+            "all": "guruh va foydalanuvchilarga",
+            "channel": "faqat asosiy kanalga",
+            "official": "rasmiy kanal va guruhga",
+            "none": "e’lonsiz",
+        }
+        try:
+            await bot.send_message(
+                notify_admin_id,
+                f"📢 <b>{len(event_ids)} ta event boshlandi.</b>\n"
+                f"Manzil: <b>{labels.get(target, target)}</b>"
+                + (f"\nYuborildi: <b>{sent}</b> ta chat" if target in ("groups", "users", "all") else ""),
+            )
+        except Exception:
+            pass
+    return sent
 
 
 async def refresh_event_message(message, card, event) -> None:

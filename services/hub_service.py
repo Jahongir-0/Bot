@@ -291,19 +291,24 @@ class HubService:
         await asyncio.sleep(3)  # tranzaksiya yakunlansin
         async with get_session() as session:
             cfg = await HubService.get_config(session)
-            if not cfg["announce_events"] and not (cfg["groups"] and cfg.get("scoped", {}).get(f"event:{event_id}")):
-                return
             ev = await session.get(LimitedEvent, event_id)
             card = await session.get(Card, ev.card_id) if ev else None
         if ev is None or card is None:
             return
+        target = str(ev.target_scope or "all").lower()
+        scoped = bool(cfg.get("scoped", {}).get(f"event:{event_id}"))
+        if target not in ("channel", "official"):
+            return
+        if target == "official" and not scoped and not cfg.get("groups"):
+            return
+        if target == "channel" and scoped:
+            scoped = False
         meta = get_rarity_meta(card.rarity)
         price = []
         if ev.price_coins:
             price.append(f"💰 <b>{fmt_coins(ev.price_coins)}</b> 🪙")
         if ev.price_stars:
             price.append(f"⭐ <b>{fmt_coins(ev.price_stars)}</b> Stars")
-        scoped = bool(cfg.get("scoped", {}).get(f"event:{event_id}"))
         ends = _aware(ev.ends_at).astimezone(TASHKENT).strftime("%d.%m %H:%M")
         text = (
             f"{meta.emoji}━━━━━━━━━━━━━━{meta.emoji}\n"
@@ -315,7 +320,7 @@ class HubService:
             f"📦 Nusxalar: <b>{ev.total_copies}</b> ta (cheklangan!)\n"
             f"⏳ Tugaydi: <b>{ends}</b> (Toshkent)"
             "</blockquote>\n"
-            + ("\n🔒 <b>Faqat rasmiy guruh a’zolari uchun!</b>\n" if scoped else "\n")
+            + ("\n🔒 <b>Rasmiy hamjamiyat e’loni.</b>\n" if scoped else "\n")
             + "⚡ Ulgurib qoling — nusxalar tez tugaydi!\n"
             f"{meta.emoji}━━━━━━━━━━━━━━{meta.emoji}"
         )
@@ -332,7 +337,7 @@ class HubService:
         from utils.tg_helpers import card_image_ref
 
         photo = card_image_ref(card)
-        await HubService.post_to_channels(text, photo, markup, extra_chats=official if (scoped or cfg["announce_events"]) else None)
+        await HubService.post_to_channels(text, photo, markup, extra_chats=official if scoped else None)
 
     @staticmethod
     async def announce_auction(auction_id: int) -> None:
