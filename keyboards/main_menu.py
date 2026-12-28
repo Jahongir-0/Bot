@@ -24,22 +24,22 @@ def _nav(owner_id: int, text: str, target: str) -> InlineKeyboardButton:
 
 
 def main_menu_kb(owner_id: int, is_admin: bool = False) -> InlineKeyboardMarkup:
-    """BOSH MENU (v4): eng ko'p ishlatiladigan bo'limlar yuqorida.
-    Kartalarim | Profil
-    Bonus      | Daromad
-    O'yinlar   | Jang
-    Savdo      | Qidiruv
-    Reyting | VIP | Stars
+    """BOSH MENU (v4). Har bir bo'lim FAQAT shu yerda yoki o'zining markazida bitta marta turadi:
+
+    Kartalarim | Profilim        — kolleksiya va shaxsiy ma'lumotlar
+    Bonus      | Daromad         — har kuni coin olish
+    O'yinlar   | Savdo           — o'yinlar markazi (jang, vazifa, viktorina...) / savdo markazi
+    Reyting    | Qidiruv
+    VIP        | Stars           — xarid
     Xabarlar   | Aloqa
     Qo'llanma  | Til
     """
     b = InlineKeyboardBuilder()
     b.row(_nav(owner_id, "🎴 Kartalarim", "cards"), _nav(owner_id, "👤 Profilim", "profile"))
     b.row(_nav(owner_id, "🎁 Bonus", "daily"), _nav(owner_id, "💰 Daromad", "income"))
-    b.row(_nav(owner_id, "🎮 O‘yinlar", "grp_play"), _nav(owner_id, "⚔️ Jang", "battle"))
-    b.row(_nav(owner_id, "🛒 Savdo", "savdo"), _nav(owner_id, "🔍 Qidiruv", "search"))
+    b.row(_nav(owner_id, "🎮 O‘yinlar", "grp_play"), _nav(owner_id, "🛒 Savdo", "savdo"))
+    b.row(_nav(owner_id, "🏆 Reyting", "ranking"), _nav(owner_id, "🔍 Qidiruv", "search"))
     b.row(
-        _nav(owner_id, "🏆 Reyting", "ranking"),
         InlineKeyboardButton(text="💎 VIP", callback_data=VipCb(owner_id=owner_id, act="v").pack()),
         _nav(owner_id, "⭐ Stars", "stars"),
     )
@@ -67,6 +67,7 @@ def savdo_hub_kb(owner_id: int) -> InlineKeyboardMarkup:
     Market    | Bot Do'koni
     Auksion   | Event
     Almashish | Sovg'a berish
+    Takliflar
     Bosh Menu
     """
     b = InlineKeyboardBuilder()
@@ -82,6 +83,7 @@ def savdo_hub_kb(owner_id: int) -> InlineKeyboardMarkup:
         InlineKeyboardButton(text="🤝 Almashish", callback_data=TradeCb(owner_id=owner_id, act="v").pack()),
         _nav(owner_id, "🎁 Sovg‘a berish", "give"),
     )
+    b.row(InlineKeyboardButton(text="📩 Takliflar", callback_data=OfferCb(owner_id=owner_id, action="incoming", page=1).pack()))
     b.row(_nav(owner_id, "🏠 Bosh Menu", "home"))
     return b.as_markup()
 
@@ -93,7 +95,7 @@ def games_hub_kb(owner_id: int, has_games: bool = True, has_pack: bool = True) -
     if has_games:
         buttons.append(InlineKeyboardButton(text="🎲 Mini o‘yinlar", callback_data=GameCb(owner_id=owner_id, act="v").pack()))
     buttons.append(InlineKeyboardButton(text="🧠 Viktorina", callback_data=QuizCb(owner_id=owner_id, act="v").pack()))
-    buttons.append(_nav(owner_id, "🎯 Eventlar", "event"))
+    buttons.append(_nav(owner_id, "⚔️ Jang", "battle"))
     buttons.append(_nav(owner_id, "📋 Vazifalar", "quests"))
     if has_pack:
         buttons.append(_nav(owner_id, "🎁 Paketlar", "packs"))
@@ -104,34 +106,29 @@ def games_hub_kb(owner_id: int, has_games: bool = True, has_pack: bool = True) -
 
 
 def profile_kb(owner_id: int) -> InlineKeyboardMarkup:
-    """PROFILIM (Bot 2.5):
-    Kartalarim | Istaklar
-    Yutuqlar   | Vazifalar
+    """PROFILIM: faqat shaxsiy bo'limlar (kartalar, savdo, vazifalar o'z markazlarida turadi).
+    Istaklar   | Yutuqlar
     Do'stlar   | Sozlamalar
-    Takliflar  | Bosh Menu
+    Bosh Menu
     """
     b = InlineKeyboardBuilder()
     b.row(
-        _nav(owner_id, "🎴 Kartalarim", "cards"),
         InlineKeyboardButton(text="💖 Istaklar", callback_data=WishCb(owner_id=owner_id, act="v").pack()),
-    )
-    b.row(
         InlineKeyboardButton(text="🏅 Yutuqlar", callback_data=AchCb(owner_id=owner_id, act="v").pack()),
-        _nav(owner_id, "📋 Vazifalar", "quests"),
     )
     b.row(
         _nav(owner_id, "👥 Do‘stlar", "referral"),
         _nav(owner_id, "⚙️ Sozlamalar", "settings"),
     )
-    b.row(
-        InlineKeyboardButton(text="📩 Takliflar", callback_data=OfferCb(owner_id=owner_id, action="incoming", page=1).pack()),
-        _nav(owner_id, "🏠 Bosh Menu", "home"),
-    )
+    b.row(_nav(owner_id, "🏠 Bosh Menu", "home"))
     return b.as_markup()
 
 
 def back_home_kb(owner_id: int, back_target: str = "home") -> InlineKeyboardMarkup:
     builder = InlineKeyboardBuilder()
+    if back_target == "home":  # "orqaga" ham bosh menyu bo'lsa, ikki xil tugma kerak emas
+        builder.row(InlineKeyboardButton(text="🏠 BOSH MENU", callback_data=NavCb(owner_id=owner_id, target="home").pack()))
+        return builder.as_markup()
     builder.row(
         InlineKeyboardButton(text="⬅️ ORQAGA", callback_data=NavCb(owner_id=owner_id, target=back_target).pack()),
         InlineKeyboardButton(text="🏠 BOSH MENU", callback_data=NavCb(owner_id=owner_id, target="home").pack()),

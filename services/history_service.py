@@ -503,9 +503,11 @@ class AdminFeedService:
             cfg["last_tx_id"] = max(new_last, last_id)
             cfg["last_sent"] = now.isoformat()
             await AdminFeedService.save_cfg(session, cfg)
-            admin_ids = await GroupPolicyService.admin_chat_ids(session)
+            from services.admin_staff_service import AdminNotifier
+
+            admin_ids = await AdminNotifier.recipients("live_feed")
             await session.commit()
-        if not shown:
+        if not shown or not admin_ids:
             return
         lines = [f"🔔 <b>JONLI HARAKATLAR</b> — oxirgi {int(cfg.get('interval_min', 15))} daqiqa ({len(shown)} ta)\n━━━━━━━━━━━━━━━"]
         for t, u in shown[-25:]:

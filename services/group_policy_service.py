@@ -191,7 +191,11 @@ class GroupPolicyService:
         suspicion: Optional[dict] = None,
     ) -> None:
         link = await GroupPolicyService.resolve_link(bot, session, group.telegram_chat_id, chat_username, try_create=True)
-        admin_ids = await GroupPolicyService.admin_chat_ids(session)
+        from services.admin_staff_service import AdminNotifier
+
+        # Oddiy "guruh qo'shildi" xabari standart holatda O'CHIQ; shubhali (nakrutka) guruh esa "fraud" toifasida keladi
+        is_suspicious = bool(suspicion and suspicion.get("suspicious"))
+        admin_ids = await AdminNotifier.recipients("fraud" if is_suspicious else "group_events")
         if not admin_ids:
             return
 

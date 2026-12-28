@@ -45,3 +45,23 @@ class Setting(Base, TimestampMixin):
 
     key: Mapped[str] = mapped_column(String(64), primary_key=True)
     value: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
+
+
+class AdminProfile(Base, TimestampMixin):
+    """Admin jamoasi profili: kasb, XP/daraja, statistika, xabar sozlamalari va to'xtatish holati."""
+
+    __tablename__ = "admin_profiles"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    telegram_id: Mapped[int] = mapped_column(BigInteger, unique=True, nullable=False, index=True)
+    profession: Mapped[Optional[str]] = mapped_column(String(32), nullable=True)
+    xp: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    level: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    stats: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
+    notify: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
+    alerts: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)   # qoida -> oxirgi ogohlantirish vaqti
+    risk_events: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    is_suspended: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    suspended_reason: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    suspended_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    last_action_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)

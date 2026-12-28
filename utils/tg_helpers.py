@@ -123,15 +123,13 @@ async def send_error_alert_to_super_admins(
         logger.warning("Tarmoq xatosi [%s]: %s", module_name, exc)
         cnt = register_network_error()
         if cnt:
-            for admin_id in settings.admin_ids:
-                try:
-                    await bot.send_message(
-                        chat_id=admin_id,
-                        text=f"📡 <b>Telegram bilan aloqa uzilishlari</b>\nSo‘nggi 15 daqiqada {cnt} ta tarmoq xatosi. "
-                        "Bot avtomatik qayta urinadi. Tez-tez takrorlansa hosting tarmog‘ini tekshiring.",
-                    )
-                except Exception:
-                    pass
+            from services.admin_staff_service import AdminNotifier
+
+            await AdminNotifier.send(
+                bot, "network",
+                f"📡 <b>Telegram bilan aloqa uzilishlari</b>\nSo‘nggi 15 daqiqada {cnt} ta tarmoq xatosi. "
+                "Bot avtomatik qayta urinadi. Tez-tez takrorlansa hosting tarmog‘ini tekshiring.",
+            )
         return
     tb = redact_secrets("".join(traceback.format_exception_only(type(exc), exc))).strip()
     short_tb = tb[:320]
@@ -146,11 +144,9 @@ async def send_error_alert_to_super_admins(
         lines.append(f"⚡ <b>Harakat:</b> <code>{redact_secrets(action)[:110]}</code>")
     lines.append(f"⚠️ <b>Tafsilot:</b> <code>{short_tb}</code>")
     msg_text = "\n".join(lines)
-    for admin_id in settings.admin_ids:
-        try:
-            await bot.send_message(chat_id=admin_id, text=msg_text)
-        except Exception:
-            pass
+    from services.admin_staff_service import AdminNotifier
+
+    await AdminNotifier.send(bot, "errors", msg_text)
 
 
 # Telegram guruhda ~20 xabar/daqiqa limit qo'yadi (flood control). Chat bo'yicha "dam olish" vaqtini eslab qolamiz.

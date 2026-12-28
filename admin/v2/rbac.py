@@ -25,6 +25,29 @@ router.message.filter(IsAdminFilter())
 router.callback_query.filter(IsAdminFilter())
 
 
+def _role_pick_kb(owner_id: int, target_tg_id: int):
+    """Yangi admin uchun KASB tanlash tugmalari (har kasbga mos ruxsatlar avtomatik o'rnatiladi)."""
+    from services.admin_staff_logic import PROFESSIONS
+
+    b = InlineKeyboardBuilder()
+    for p in PROFESSIONS.values():
+        b.row(InlineKeyboardButton(
+            text=f"{p.emoji} {p.name}",
+            callback_data=AdmV2Cb(owner_id=owner_id, sec="admins", act="set_role", tid=target_tg_id, ext=p.key).pack(),
+        ))
+    b.row(InlineKeyboardButton(text="❌ Bekor", callback_data=AdmV2Cb(owner_id=owner_id, sec="admins", act="v").pack()))
+    return b.as_markup()
+
+
+def _role_pick_text(target_tg_id: int) -> str:
+    from services.admin_staff_logic import PROFESSIONS
+
+    lines = [f"🆔 Tanlangan foydalanuvchi: <code>{target_tg_id}</code>\n", "🏷 <b>Kasbini tanlang</b> (ruxsatlar shunga qarab o‘rnatiladi):\n"]
+    lines += [f"{p.emoji} <b>{p.name}</b> — {p.desc}" for p in PROFESSIONS.values()]
+    lines.append("\n<i>Yoki kasb nomini o‘zingiz matn bilan yozing.</i>")
+    return "\n".join(lines)
+
+
 # ===========================================================================
 # 3. ADMIN RBAC MANAGEMENT (Zero-pipe, User Picker + Checkboxes)
 # ===========================================================================
@@ -105,31 +128,25 @@ async def cb_v2_admins(callback: CallbackQuery, callback_data: AdmV2Cb, state: F
         target_tg_id = callback_data.tid
         await state.set_state(AdminV2States.waiting_admin_role_name)
         await state.update_data(owner_tg_id=owner_id, rbac_target_id=target_tg_id)
-        b = InlineKeyboardBuilder()
-        for rname in ("Moderator", "Editor", "Card Manager", "Co-Admin"):
-            b.row(
-                InlineKeyboardButton(
-                    text=f"🏷 {rname}",
-                    callback_data=AdmV2Cb(owner_id=owner_id, sec="admins", act="set_role", tid=target_tg_id, ext=rname).pack(),
-                )
-            )
-        b.row(InlineKeyboardButton(text="❌ Bekor", callback_data=AdmV2Cb(owner_id=owner_id, sec="admins", act="v").pack()))
-        await edit_or_answer(
-            callback,
-            f"🆔 Tanlangan foydalanuvchi: <code>{target_tg_id}</code>\n\nLavozim nomini tanlang yoki o‘zingiz matn bilan yozing:",
-            reply_markup=b.as_markup(),
-        )
+        await edit_or_answer(callback, _role_pick_text(target_tg_id), reply_markup=_role_pick_kb(owner_id, target_tg_id))
         return
 
     if act == "set_role":
         target_tg_id = callback_data.tid
-        role_name = callback_data.ext or "Moderator"
+        from services.admin_staff_logic import PROFESSIONS, profession_perms
+
+        prof_key = callback_data.ext if callback_data.ext in PROFESSIONS else ""
+        role_name = (f"{PROFESSIONS[prof_key].emoji} {PROFESSIONS[prof_key].name}" if prof_key else (callback_data.ext or "Moderator"))
         async with get_session() as session:
             existing = await CommunityService.get_admin_role(session, target_tg_id)
-        perms = list(existing.permissions or []) if existing else ["cards", "support"]
+        if prof_key:
+            perms = profession_perms(prof_key)          # kasbga mos tayyor ruxsatlar
+        else:
+            perms = list(existing.permissions or []) if existing else ["support"]
         is_sup = bool(existing.is_super_admin) if existing else False
         await state.set_state(None)
-        await state.update_data(owner_tg_id=owner_id, rbac_target_id=target_tg_id, rbac_role_name=role_name, rbac_perms=perms, rbac_is_super=is_sup)
+        await state.update_data(owner_tg_id=owner_id, rbac_target_id=target_tg_id, rbac_role_name=role_name,
+                                rbac_perms=perms, rbac_is_super=is_sup, rbac_prof=prof_key)
         await edit_or_answer(
             callback,
             f"🔐 <b>RUXSATLARNI BELGILASH</b>\n👤 ID: <code>{target_tg_id}</code> · 🏷 <b>{esc(role_name)}</b>\n\nKerakli bo‘limlarni yoqing/o‘chiring:",
@@ -157,6 +174,29 @@ async def cb_v2_admins(callback: CallbackQuery, callback_data: AdmV2Cb, state: F
             callback,
             f"🔐 <b>RUXSATLARNI TAHRIRLASH</b>\n👤 ID: <code>{target_tg_id}</code> · 🏷 <b>{esc(existing.role_name)}</b>",
             reply_markup=admin_rbac_perms_kb(owner_id, target_tg_id, set(perms), bool(existing.is_super_admin)),
+        )
+        return
+
+    if act in ("pre", "preset"):
+        from services.admin_staff_logic import PROFESSIONS, profession_perms
+
+        data = await state.get_data()
+        target_tg_id = int(data.get("rbac_target_id") or callback_data.tid)
+        if act == "pre":
+            b = InlineKeyboardBuilder()
+            for pr in PROFESSIONS.values():
+                b.row(InlineKeyboardButton(text=f"{pr.emoji} {pr.name}", callback_data=AdmV2Cb(owner_id=owner_id, sec="admins", act="preset", tid=target_tg_id, ext=pr.key).pack()))
+            b.row(InlineKeyboardButton(text="⬅️ Orqaga", callback_data=AdmV2Cb(owner_id=owner_id, sec="admins", act="pback", tid=target_tg_id).pack()))
+            await edit_or_answer(callback, "🎯 <b>KASB BO‘YICHA TEZKOR TANLASH</b>\nTanlangan kasbning ruxsatlari hozirgilarini almashtiradi (keyin o‘zgartirishingiz mumkin):", reply_markup=b.as_markup())
+            return
+        pr = PROFESSIONS.get(callback_data.ext)
+        if pr is not None:
+            await state.update_data(rbac_perms=profession_perms(pr.key), rbac_prof=pr.key, rbac_role_name=f"{pr.emoji} {pr.name}")
+        data = await state.get_data()
+        await edit_or_answer(
+            callback,
+            f"🔐 <b>RUXSATLARNI BELGILASH</b>\n👤 ID: <code>{target_tg_id}</code> · 🏷 <b>{esc(str(data.get('rbac_role_name') or ''))}</b>",
+            reply_markup=admin_rbac_perms_kb(owner_id, target_tg_id, set(data.get("rbac_perms") or []), bool(data.get("rbac_is_super", False))),
         )
         return
 
@@ -203,8 +243,16 @@ async def cb_v2_admins(callback: CallbackQuery, callback_data: AdmV2Cb, state: F
         await state.clear()
         async with get_session() as session:
             await CommunityService.upsert_admin_role(session, target_tg_id, role_name, perms, owner_id, is_super=is_sup)
-            await CommunityService.log_audit(session, owner_id, "upsert_admin", "admin", str(target_tg_id), new_value={"role": role_name, "perms": perms})
+            from services.admin_staff_service import AdminNotifier, AdminStaffService
+
+            prof_key = str(data.get("rbac_prof") or "") or AdminStaffService.guess_profession(role_name)
+            await AdminStaffService.set_profession(session, target_tg_id, prof_key or None)
+            await CommunityService.log_audit(session, owner_id, "upsert_admin", "admin", str(target_tg_id), new_value={"role": role_name, "profession": prof_key, "perms": perms})
             await session.commit()
+        from services.admin_staff_service import AdminNotifier as _N
+
+        _N.invalidate()
+        CommunityService.clear_admin_cache()
         await callback.answer("✅ Admin saqlandi!", show_alert=True)
         await _show_rbac_menu(callback, owner_id, is_sup_caller)
         return
@@ -228,10 +276,7 @@ async def fsm_v2_admin_search(message: Message, state: FSMContext) -> None:
         tg_id = int(q)
         await state.set_state(AdminV2States.waiting_admin_role_name)
         await state.update_data(owner_tg_id=message.from_user.id, rbac_target_id=tg_id)
-        b = InlineKeyboardBuilder()
-        for rname in ("Moderator", "Editor", "Card Manager", "Co-Admin"):
-            b.row(InlineKeyboardButton(text=f"🏷 {rname}", callback_data=AdmV2Cb(owner_id=message.from_user.id, sec="admins", act="set_role", tid=tg_id, ext=rname).pack()))
-        await message.answer(f"🆔 ID: <code>{tg_id}</code>\n\nLavozim nomini tanlang yoki yozing:", reply_markup=b.as_markup())
+        await message.answer(_role_pick_text(tg_id), reply_markup=_role_pick_kb(message.from_user.id, tg_id))
         return
     async with get_session() as session:
         matches = await AdminService.search_users_for_admin(session, q, limit=20)
@@ -259,10 +304,10 @@ async def fsm_v2_admin_role_name(message: Message, state: FSMContext) -> None:
     target_tg_id = int(data["rbac_target_id"])
     async with get_session() as session:
         existing = await CommunityService.get_admin_role(session, target_tg_id)
-    perms = list(existing.permissions or []) if existing else ["cards", "support"]
+    perms = list(existing.permissions or []) if existing else ["support"]
     is_sup = bool(existing.is_super_admin) if existing else False
     await state.set_state(None)
-    await state.update_data(rbac_role_name=role_name, rbac_perms=perms, rbac_is_super=is_sup)
+    await state.update_data(rbac_role_name=role_name, rbac_perms=perms, rbac_is_super=is_sup, rbac_prof="")
     await message.answer(
         f"🔐 <b>RUXSATLARNI BELGILASH</b>\n👤 ID: <code>{target_tg_id}</code> · 🏷 <b>{esc(role_name)}</b>",
         reply_markup=admin_rbac_perms_kb(message.from_user.id, target_tg_id, set(perms), is_sup),

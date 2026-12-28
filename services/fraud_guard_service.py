@@ -174,7 +174,9 @@ class FraudGuardService:
                 )
             ).scalars().all()
             flags = await FraudGuardService.get_flags(session)
-            admin_ids = await GroupPolicyService.admin_chat_ids(session)
+            from services.admin_staff_service import AdminNotifier
+
+            admin_ids = await AdminNotifier.recipients("fraud")
             for g in groups:
                 fl = flags.get(str(g.id), {})
                 if fl.get("drop_alerted"):

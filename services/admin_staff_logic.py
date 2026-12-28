@@ -1,0 +1,373 @@
+"""Adminlar jamoasi: kasblar, XP/daraja, harakat tavsiflari, xavf qoidalari va xabar toifalari.
+
+Bu modul SOF Python (aiogram va bazaga bog'liq emas) — shuning uchun alohida testlanadi.
+Ma'lumotni bazaga yozish va xabar yuborish `admin_staff_service.py` da.
+"""
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass
+from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
+
+# ───────────────────────── KASBLAR ─────────────────────────
+
+
+@dataclass(frozen=True)
+class Profession:
+    key: str
+    emoji: str
+    name: str            # kasb nomi
+    desc: str            # nima bilan shug'ullanadi
+    perms: Tuple[str, ...]   # tavsiya etilgan ruxsatlar (bo'lim yoki funksiya kalitlari)
+    titles: Tuple[str, str, str, str, str]  # daraja unvonlari (1, 3, 6, 10, 15-darajadan)
+
+
+PROFESSIONS: Dict[str, Profession] = {p.key: p for p in (
+    Profession(
+        "card_master", "🎴", "Karta Ustasi", "Yangi kartalar qo‘shadi, tahrirlaydi va darajalarini sozlaydi.",
+        ("cards.view", "cards.add", "cards.edit", "cards.level", "cards.event", "cards.botstore", "stats"),
+        ("Karta Shogirdi", "Karta Kolleksioneri", "Karta Ustasi", "Karta Sehrgari", "Karta Allomasi"),
+    ),
+    Profession(
+        "group_guardian", "🏰", "Guruh Qo‘riqchisi", "Guruhlarni nazorat qiladi, nakrutka va soxta guruhlarni aniqlaydi.",
+        ("groups.drop_settings", "groups.message", "groups.block", "groups.schedule",
+         "security.audit", "security.fraud", "report", "stats"),
+        ("Guruh Posboni", "Guruh Qo‘riqchisi", "Qal’a Posboni", "Guruh Sardori", "Guruhlar Hukmdori"),
+    ),
+    Profession(
+        "user_warden", "🛡", "Adolat Posboni", "Foydalanuvchilarni kuzatadi, qoidabuzarlarni bloklaydi.",
+        ("users.view", "users.ban", "users.message", "history.user", "history.balance",
+         "security.ban", "support.reply", "support.close"),
+        ("Tartib Shogirdi", "Tartib Posboni", "Adolat Qo‘riqchisi", "Adolat Hakami", "Qonun Himoyachisi"),
+    ),
+    Profession(
+        "drop_architect", "🎯", "Drop Me’mori", "Kartalar guruhlarga qachon va qanday tushishini boshqaradi.",
+        ("cards.view", "cards.drop", "groups.drop_settings", "groups.drop_now", "groups.schedule",
+         "events.create", "events.stop", "events.bonus"),
+        ("Drop Shogirdi", "Drop Kuzatuvchisi", "Drop Me’mori", "Drop Sehrgari", "Drop Allomasi"),
+    ),
+    Profession(
+        "quiz_master", "🧠", "Viktorina Hakami", "Kanal va bot viktorinalari, o‘yinlar va mavsumni yuritadi.",
+        ("quiz.create", "quiz.toggle", "quiz.clone", "games.toggle", "games.edit", "season.prizes", "message.send"),
+        ("Savol Shogirdi", "Savol Ustasi", "Viktorina Hakami", "Bilimdon Sehrgar", "Bilim Allomasi"),
+    ),
+    Profession(
+        "support_envoy", "💬", "Yordam Elchisi", "Foydalanuvchi murojaatlariga javob beradi.",
+        ("support.reply", "support.close", "users.view", "history.user"),
+        ("Yordam Shogirdi", "Yordam Elchisi", "Mehribon Maslahatchi", "Ishonch Ustasi", "Xizmat Allomasi"),
+    ),
+    Profession(
+        "economist", "💰", "Xazinachi", "Iqtisod: tariflar, mukofotlar, VIP narxlari va hisobotlar.",
+        ("stars.add", "stars.edit", "settings.daily", "settings.coin_gift", "settings.rewards", "settings.vip",
+         "history.user", "history.balance", "history.shop", "report"),
+        ("Hisob Shogirdi", "Xazinachi", "Iqtisod Ustasi", "Oltin Hisobchi", "Xazina Hukmdori"),
+    ),
+    Profession(
+        "co_admin", "👑", "Qo‘mondon", "Deyarli hamma bo‘limda ishlaydi (adminlar va zaxira bundan mustasno).",
+        ("cards", "events", "users", "groups", "channels", "ranks", "stars", "quiz", "games", "stats", "settings",
+         "message", "report", "history", "auction", "season", "reklama", "support", "logs",
+         "security.ban", "security.resolve", "security.audit", "security.fraud"),
+        ("Yordamchi Admin", "Katta Admin", "Bosh Maslahatchi", "Qo‘mondon", "Oliy Qo‘mondon"),
+    ),
+)}
+
+LEVEL_TIERS = (1, 3, 6, 10, 15)
+
+
+def profession_perms(key: str) -> List[str]:
+    p = PROFESSIONS.get(key)
+    return list(p.perms) if p else []
+
+
+def profession_label(key: Optional[str]) -> str:
+    p = PROFESSIONS.get(key or "")
+    return f"{p.emoji} {p.name}" if p else "🏷 Kasb belgilanmagan"
+
+
+# ───────────────────────── XP VA DARAJA ─────────────────────────
+
+def level_from_xp(xp: int) -> int:
+    """Daraja: 50 XP → 2, 200 → 3, 450 → 4, 800 → 5, 1250 → 6, 4050 → 10."""
+    return 1 + math.isqrt(max(0, int(xp)) // 50)
+
+
+def xp_for_level(level: int) -> int:
+    return 50 * (max(1, int(level)) - 1) ** 2
+
+
+def progress(xp: int) -> Tuple[int, int, int]:
+    """(daraja, joriy darajada to'plangan XP, keyingi darajagacha kerak bo'lgan XP)."""
+    lv = level_from_xp(xp)
+    base = xp_for_level(lv)
+    return lv, int(xp) - base, xp_for_level(lv + 1) - base
+
+
+def xp_bar(into: int, need: int, width: int = 10) -> str:
+    ratio = 0.0 if need <= 0 else max(0.0, min(1.0, into / need))
+    filled = int(round(ratio * width))
+    return "▰" * filled + "▱" * (width - filled)
+
+
+def title_for(profession: Optional[str], level: int) -> str:
+    """Kasb va darajaga mos chiroyli unvon, masalan «🎴 Karta Ustasi»."""
+    p = PROFESSIONS.get(profession or "")
+    if p is None:
+        return "🛡 Admin"
+    idx = max(i for i, t in enumerate(LEVEL_TIERS) if level >= t)
+    return f"{p.emoji} {p.titles[idx]}"
+
+
+# ───────────────────────── HARAKATLAR: yorliq, XP, statistika ─────────────────────────
+# action_type -> (yorliq, asosiy XP, statistika kaliti)
+ACTIONS: Dict[str, Tuple[str, int, str]] = {
+    "create_card": ("🎴 Karta qo‘shdi", 10, "cards_added"),
+    "card_quick_add": ("⚡ Tezkor karta qo‘shdi", 10, "cards_added"),
+    "batch_add_cards": ("📦 Ommaviy karta qo‘shdi", 5, "cards_added"),
+    "zip_import": ("🗜 ZIP orqali karta qo‘shdi", 5, "cards_added"),
+    "json_import_cards": ("📄 JSON orqali karta qo‘shdi", 5, "cards_added"),
+    "edit_card": ("✏️ Kartani tahrirladi", 3, "cards_edited"),
+    "set_card_preset_level": ("⭐ Karta darajasini o‘zgartirdi", 3, "cards_edited"),
+    "set_card_element": ("🧬 Karta turini o‘zgartirdi", 3, "cards_edited"),
+    "restore_card": ("♻️ Kartani tikladi", 4, "cards_edited"),
+    "soft_delete_card": ("🗑 Kartani o‘chirdi", 1, "cards_deleted"),
+    "give_card": ("🎁 Foydalanuvchiga karta berdi", 3, "cards_given"),
+    "give_card_level": ("⭐ Karta darajasini ko‘tardi", 3, "cards_given"),
+    "remove_card": ("➖ Foydalanuvchidan karta oldi", 1, "cards_taken"),
+    "remove_all_cards": ("💥 Foydalanuvchining HAMMA kartasini oldi", 1, "cards_taken"),
+    "manual_card_drop": ("📤 Guruhga karta tashladi", 4, "drops"),
+    "set_priority_card": ("🎯 Navbatdagi kartani belgiladi", 3, "drops"),
+    "create_limited_event": ("🎯 Limitli event yaratdi", 15, "events"),
+    "create_event": ("🎁 Event yaratdi", 12, "events"),
+    "stop_limited_event": ("⏹ Eventni to‘xtatdi", 2, "events"),
+    "bonus_event_stop": ("⏹ Bonus eventni to‘xtatdi", 2, "events"),
+    "ban_user": ("🚫 Foydalanuvchini blokladi", 4, "bans"),
+    "unban_user": ("🔓 Blokdan chiqardi", 3, "bans"),
+    "adjust_coins": ("🪙 Coin balansini o‘zgartirdi", 2, "coins"),
+    "vip_grant": ("💎 VIP berdi", 3, "users"),
+    "vip_revoke": ("💎 VIP olib tashladi", 2, "users"),
+    "ban_group": ("🚫 Guruhni blokladi", 6, "groups"),
+    "unban_group": ("🔓 Guruhni blokdan chiqardi", 4, "groups"),
+    "remove_group": ("❌ Guruhni o‘chirdi", 6, "groups"),
+    "edit_group_reward_cfg": ("⚙️ Guruh mukofotini sozladi", 3, "groups"),
+    "support_reply": ("💬 Murojaatga javob berdi", 5, "support"),
+    "suggestion": ("💡 Karta taklifini ko‘rib chiqdi", 4, "support"),
+    "bot_store_add": ("🏛 Bot do‘koniga karta qo‘shdi", 4, "cards_added"),
+    "bot_store_remove": ("🏛 Bot do‘konidan karta oldi", 2, "cards_edited"),
+    "bot_store_discount": ("🏛 Bot do‘koni chegirmasini o‘zgartirdi", 2, "settings"),
+    "stars_package_delete": ("⭐ Stars tarifini o‘chirdi", 2, "settings"),
+    "upsert_admin": ("👑 Admin ruxsatlarini o‘zgartirdi", 5, "staff"),
+    "remove_admin": ("👑 Adminni olib tashladi", 5, "staff"),
+    "toggle_maintenance": ("🛠 Texnik rejimni o‘zgartirdi", 2, "settings"),
+    "set_maintenance": ("🛠 Texnik rejimni o‘zgartirdi", 2, "settings"),
+    "backup_restore": ("♻️ Bazani zaxiradan tikladi", 2, "settings"),
+    "settings": ("⚙️ Sozlamani o‘zgartirdi", 2, "settings"),
+    "set_ranking_mode": ("🏆 Reyting ko‘rinishini o‘zgartirdi", 1, "settings"),
+    "toggle_daily_card": ("🎁 Kunlik kartani yoqdi/o‘chirdi", 1, "settings"),
+    "toggle_coin_gift": ("💸 Coin yuborishni yoqdi/o‘chirdi", 1, "settings"),
+    "edit_coin_gift": ("💸 Coin yuborish sozlamasini o‘zgartirdi", 1, "settings"),
+    "set_pack_daily_limit": ("🎁 Paket limitini o‘zgartirdi", 1, "settings"),
+    "commission_toggle": ("💸 Komissiyani yoqdi/o‘chirdi", 1, "settings"),
+    "commission_percent": ("💸 Komissiya foizini o‘zgartirdi", 1, "settings"),
+    "quiz_create": ("🧠 Viktorina yaratdi", 12, "quiz"),
+    "channel_quiz_start": ("📢 Kanal viktorinasini boshladi", 15, "quiz"),
+    "security_alert": ("🚨 Xavfsizlik ogohlantirishi", 0, "alerts"),
+    "admin_suspended": ("⏸ Admin to‘xtatildi", 0, "alerts"),
+    "admin_resumed": ("▶️ Admin tiklandi", 0, "alerts"),
+}
+BULK_ACTIONS = {"batch_add_cards", "zip_import", "json_import_cards"}
+DEFAULT_XP = 1
+
+STAT_LABELS: Dict[str, str] = {
+    "cards_added": "🎴 Qo‘shgan kartalari", "cards_edited": "✏️ Tahrirlagan", "cards_deleted": "🗑 O‘chirgan kartalari",
+    "cards_given": "🎁 Bergan kartalari", "cards_taken": "➖ Olgan kartalari", "drops": "📤 Drop harakatlari",
+    "events": "🎯 Eventlar", "bans": "🚫 Ban/unban", "coins": "🪙 Coin harakatlari", "users": "👤 Foydalanuvchi ishlari",
+    "groups": "🏘 Guruh ishlari", "support": "💬 Murojaat/takliflar", "settings": "⚙️ Sozlamalar", "quiz": "🧠 Viktorinalar",
+    "staff": "👑 Admin boshqaruvi", "alerts": "🚨 Ogohlantirishlar",
+}
+
+HISTORY_FILTERS: Dict[str, Tuple[str, Optional[Sequence[str]]]] = {
+    "all": ("Hammasi", None),
+    "cards": ("🎴 Kartalar", tuple(k for k, v in ACTIONS.items() if v[2].startswith("cards"))),
+    "users": ("👤 Userlar", ("ban_user", "unban_user", "adjust_coins", "vip_grant", "vip_revoke", "give_card",
+                              "remove_card", "remove_all_cards", "support_reply")),
+    "groups": ("🏘 Guruhlar", ("ban_group", "unban_group", "remove_group", "edit_group_reward_cfg", "manual_card_drop")),
+    "danger": ("🚨 Xavfli", ("soft_delete_card", "remove_card", "remove_all_cards", "adjust_coins", "ban_user",
+                             "remove_group", "ban_group", "backup_restore", "security_alert", "admin_suspended")),
+}
+
+
+def action_label(action_type: str) -> str:
+    info = ACTIONS.get(action_type)
+    return info[0] if info else f"▫️ {action_type}"
+
+
+def _count_from(action_type: str, target_id: Optional[str], details: Dict[str, Any]) -> int:
+    """Ommaviy amallarda nechta karta qo'shilgani (3 xil yozuv shakli bor)."""
+    for key in ("added", "created", "count"):
+        v = details.get(key)
+        if isinstance(v, int) and v > 0:
+            return v
+    if action_type in BULK_ACTIONS and target_id and str(target_id).isdigit():
+        return int(target_id)
+    return 1
+
+
+def action_xp(action_type: str, target_id: Optional[str] = None, details: Optional[Dict[str, Any]] = None) -> Tuple[int, str, int]:
+    """(berilgan XP, statistika kaliti, soni). Ommaviy qo'shishda har bir karta uchun XP, lekin 100 tadan oshmaydi."""
+    details = details or {}
+    label, base, stat = ACTIONS.get(action_type, ("", DEFAULT_XP, "other"))
+    n = _count_from(action_type, target_id, details)
+    if action_type in BULK_ACTIONS:
+        return base + 3 * min(n, 100), stat, n
+    return base, stat, 1
+
+
+def describe_action(action_type: str, target_type: str = "", target_id: Optional[str] = None,
+                    details: Optional[Dict[str, Any]] = None) -> str:
+    """Tarixda ko'rinadigan tushunarli bir qator: «Karta qo‘shdi: Gojo (Epic)»."""
+    d = details or {}
+    label = action_label(action_type)
+    extra = ""
+    if action_type in ("create_card", "card_quick_add"):
+        name = d.get("character") or d.get("name")
+        rank = d.get("rarity") or d.get("rank")
+        extra = f": {name}" + (f" ({rank})" if rank else "") if name else ""
+    elif action_type in BULK_ACTIONS:
+        extra = f": {_count_from(action_type, target_id, d)} ta"
+    elif action_type == "adjust_coins":
+        delta = d.get("delta")
+        if isinstance(delta, int):
+            extra = f": {'+' if delta > 0 else '−'}{abs(delta):,} 🪙" + (f" → balans {d['balance_after']:,}" if isinstance(d.get("balance_after"), int) else "")
+    elif action_type == "soft_delete_card":
+        extra = f": karta #{target_id}" + (f", {d['affected_copies']} nusxa ta’sirlandi" if d.get("affected_copies") else "")
+    elif action_type in ("ban_user", "ban_group"):
+        extra = f": {d['reason']}" if d.get("reason") else ""
+        if d.get("hours"):
+            extra += f" ({d['hours']} soat)"
+    elif action_type == "remove_all_cards":
+        extra = f": {d.get('removed', '?')} ta karta"
+    elif action_type in ("give_card", "give_card_level", "remove_card"):
+        extra = f": karta #{d.get('card_id', '?')} → user #{target_id}"
+    elif action_type == "security_alert":
+        extra = f": {d.get('rule', '')}"
+    elif target_id and target_type:
+        extra = f" → {target_type} #{target_id}"
+    return label + extra
+
+
+# ───────────────────────── XAVFSIZLIK QOIDALARI ─────────────────────────
+
+@dataclass(frozen=True)
+class DangerRule:
+    key: str
+    label: str
+    actions: frozenset
+    window_sec: int
+    warn_at: int       # shu qiymatdan boshlab egaga ogohlantirish
+    suspend_at: int    # shu qiymatdan boshlab admin avtomatik to'xtatiladi
+    metric: str = "count"   # count | coins_neg | coins_pos
+    unit: str = "ta"
+
+
+RULES: Tuple[DangerRule, ...] = (
+    DangerRule("card_delete", "Ko‘p karta o‘chirilmoqda", frozenset({"soft_delete_card"}), 600, 3, 8),
+    DangerRule("card_take", "Foydalanuvchilardan ko‘p karta olinmoqda", frozenset({"remove_card", "remove_all_cards"}), 600, 3, 8),
+    DangerRule("coin_take", "Katta miqdorda coin ayirilmoqda", frozenset({"adjust_coins"}), 600, 200_000, 2_000_000, "coins_neg", "🪙"),
+    DangerRule("coin_give", "Katta miqdorda coin berilmoqda", frozenset({"adjust_coins"}), 3600, 1_000_000, 10_000_000, "coins_pos", "🪙"),
+    DangerRule("ban_wave", "Ko‘p foydalanuvchi bloklanmoqda", frozenset({"ban_user"}), 600, 5, 12),
+    DangerRule("group_wave", "Guruhlar ketma-ket o‘chirilmoqda/bloklanmoqda", frozenset({"remove_group", "ban_group"}), 900, 3, 8),
+    DangerRule("give_wave", "Ko‘p karta berilmoqda", frozenset({"give_card", "give_card_level"}), 600, 15, 40),
+)
+RULES_BY_KEY = {r.key: r for r in RULES}
+ALL_RULE_ACTIONS = frozenset().union(*(r.actions for r in RULES))
+MAX_WINDOW = max(r.window_sec for r in RULES)
+
+# Bitta amalning o'zi xavfli — har doim egaga xabar (admin egasi bo'lmasa)
+INSTANT_ALERTS: Dict[str, str] = {
+    "remove_all_cards": "Foydalanuvchining HAMMA kartalari olindi",
+    "backup_restore": "Baza zaxiradan tiklandi",
+    "remove_admin": "Admin olib tashlandi",
+    "remove_group": "Guruh botdan olib tashlandi",
+}
+
+
+def rule_value(rule: DangerRule, rows: Iterable[Tuple[str, Dict[str, Any], float]]) -> int:
+    """rows: (action_type, details, necha soniya oldin). Qoida oynasidagi qiymatni hisoblaydi."""
+    total = 0
+    for action_type, details, age in rows:
+        if action_type not in rule.actions or age > rule.window_sec:
+            continue
+        if rule.metric == "count":
+            total += 1
+        else:
+            delta = (details or {}).get("delta")
+            if isinstance(delta, int):
+                if rule.metric == "coins_neg" and delta < 0:
+                    total += -delta
+                elif rule.metric == "coins_pos" and delta > 0:
+                    total += delta
+    return total
+
+
+def severity(rule: DangerRule, value: int) -> int:
+    """0 — xavfsiz, 1 — ogohlantirish, 2 — avtomatik to'xtatish."""
+    if value >= rule.suspend_at:
+        return 2
+    if value >= rule.warn_at:
+        return 1
+    return 0
+
+
+def evaluate_rows(rows: Sequence[Tuple[str, Dict[str, Any], float]]) -> List[Tuple[DangerRule, int, int]]:
+    """Barcha qoidalar bo'yicha [(qoida, qiymat, xavf darajasi)] — faqat xavfli (>0) larni qaytaradi."""
+    out = []
+    for rule in RULES:
+        value = rule_value(rule, rows)
+        sev = severity(rule, value)
+        if sev:
+            out.append((rule, value, sev))
+    return out
+
+
+# ───────────────────────── XABAR TOIFALARI ─────────────────────────
+
+@dataclass(frozen=True)
+class NotifyCategory:
+    key: str
+    label: str
+    desc: str
+    default_super: bool      # bosh adminlar uchun standart holat
+    default_admin: bool      # oddiy adminlar uchun standart holat
+    locked_super: bool = False   # bosh adminda o'chirib bo'lmaydi (xavfsizlik)
+
+
+NOTIFY_CATEGORIES: Dict[str, NotifyCategory] = {c.key: c for c in (
+    NotifyCategory("security", "🚨 Xavfsizlik ogohlantirishlari", "Admin xavfli ish qilsa darhol xabar.", True, False, True),
+    NotifyCategory("errors", "🔴 Bot xatoliklari", "Botda kutilmagan xato chiqsa.", True, False),
+    NotifyCategory("fraud", "🕵️ Nakrutka / antifrod", "Shubhali guruh yoki mukofot.", True, False),
+    NotifyCategory("support", "💬 Foydalanuvchi murojaatlari", "Yangi murojaat va javoblar.", True, True),
+    NotifyCategory("suggestions", "💡 Karta takliflari", "Foydalanuvchilar yuborgan karta takliflari.", True, True),
+    NotifyCategory("drop_schedule", "📅 Kunlik drop jadvali", "Har kuni tungi drop vaqtlari ro‘yxati.", False, False),
+    NotifyCategory("group_events", "🏘 Guruh qo‘shildi / chiqdi", "Bot yangi guruhga qo‘shilganda.", False, False),
+    NotifyCategory("season", "🏆 Mavsum eslatmalari", "Mavsum tugashiga oz qolganda.", False, False),
+    NotifyCategory("live_feed", "🔔 Jonli harakatlar lentasi", "Coin harakatlari digesti.", False, False),
+    NotifyCategory("network", "📡 Tarmoq uzilishlari", "Telegram bilan aloqa uzilishlari.", False, False),
+)}
+
+
+def notify_default(category: str, is_super: bool) -> bool:
+    c = NOTIFY_CATEGORIES.get(category)
+    if c is None:
+        return False
+    return c.default_super if is_super else c.default_admin
+
+
+def notify_enabled(category: str, prefs: Optional[Dict[str, Any]], is_super: bool) -> bool:
+    c = NOTIFY_CATEGORIES.get(category)
+    if c is None:
+        return False
+    if c.locked_super and is_super:
+        return True
+    if prefs and category in prefs:
+        return bool(prefs[category])
+    return notify_default(category, is_super)

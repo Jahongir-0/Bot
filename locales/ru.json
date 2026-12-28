@@ -1871,5 +1871,21 @@
  "↩️ Orqaga (oldingi ro‘yxat)": "↩️ Назад (к списку)",
  "⭐ RANKNI TANLANG:": "⭐ ВЫБЕРИТЕ РАНГ:",
  "🎡 AYLANTIRISH ({} 🪙)": "🎡 КРУТИТЬ ({} 🪙)",
- "🎡 BEPUL AYLANTIRISH": "🎡 КРУТИТЬ БЕСПЛАТНО"
+ "🎡 BEPUL AYLANTIRISH": "🎡 КРУТИТЬ БЕСПЛАТНО",
+ "📩 <b>Takliflar</b> — kartalaringizga kelgan takliflar": "📩 <b>Предложения</b> — предложения по вашим картам",
+ "⚔️ <b>Jang</b> — kartalaringiz bilan duel": "⚔️ <b>Битва</b> — дуэль вашими картами",
+ "⬅️ O‘YINLAR": "⬅️ ИГРЫ",
+ "⚡ <b>{}</b> sizdan sal oldinroq to‘g‘ri yozdi — karta unga berildi.": "⚡ <b>{}</b> написал верно чуть раньше вас — карта досталась ему.",
+ "🍀 Keyingi kartada omad!": "🍀 Удачи со следующей картой!",
+ "✅ <b>To‘g‘ri!</b> +{} 🪙 berildi{}": "✅ <b>Верно!</b> +{} 🪙 начислено{}",
+ "🔥 {} ketma-ket g‘alaba! Bonus: <b>+{}%</b>": "🔥 {} победы подряд! Бонус: <b>+{}%</b>",
+ "🎁 Admin balansingizni o‘zgartirdi: <b>{}{}</b> 🪙": "🎁 Админ изменил ваш баланс: <b>{}{}</b> 🪙",
+ "💰 Balans: <b>{}</b> 🪙": "💰 Баланс: <b>{}</b> 🪙",
+ "🚫 Siz {} gacha bloklandingiz.": "🚫 Вы заблокированы до {}.",
+ "🚫 Siz umrbod bloklandingiz.": "🚫 Вы заблокированы навсегда.",
+ "Sabab: {}": "Причина: {}",
+ "✅ Blokingiz olib tashlandi. Botdan foydalanishingiz mumkin.": "✅ Блокировка снята. Вы снова можете пользоваться ботом.",
+ "💎 Admin sizga <b>{}</b> berdi ({} kun).": "💎 Админ выдал вам <b>{}</b> ({} дн.).",
+ "⏳ Muddat: {}": "⏳ Срок: {}",
+ "🎁 Admin sizga karta berdi: <b>{}</b> ({})": "🎁 Админ подарил вам карту: <b>{}</b> ({})"
 }

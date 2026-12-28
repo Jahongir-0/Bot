@@ -123,7 +123,9 @@ async def _announce_schedules(bot: Bot, summary, announce_in_group: bool) -> Non
         await asyncio.gather(*[_group_msg(i) for i in summary])
 
     # Adminlarga to'liq jadval (vaqtlar faqat adminga ko'rsatiladi, guruhlarga emas)
-    admin_ids = sorted(get_settings().admin_ids)
+    from services.admin_staff_service import AdminNotifier
+
+    admin_ids = await AdminNotifier.recipients("drop_schedule")  # standart: hamma uchun O'CHIQ
     if not admin_ids:
         return
     lines = ["📅 <b>BUGUNGI DROP JADVALI</b>\n"]
@@ -502,11 +504,9 @@ async def run_scheduler_loop(bot: Bot, stop_event: asyncio.Event) -> None:
                         warn = await PrizeService.season_warning_text(_ws)
                         if warn is not None:
                             season_id, warn_text = warn
-                            for _admin_id in get_settings().admin_ids:
-                                try:
-                                    await bot.send_message(_admin_id, warn_text)
-                                except Exception:
-                                    pass
+                            from services.admin_staff_service import AdminNotifier
+
+                            await AdminNotifier.send(bot, "season", warn_text)
                             await _SetSvc.set_value(_ws, WARNED_KEY, season_id)
                             await _ws.commit()
                 except Exception as exc:
