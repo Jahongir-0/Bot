@@ -19,7 +19,7 @@ from services.collection_service import CollectionService
 from services.transfer_service import TransferService
 from services.user_service import InsufficientCoinsError, UserService
 from utils.callback_data import GiveCb, NavCb, TransferCb
-from utils.constants import get_rarity_meta
+from utils.constants import MAX_CARD_PRICE, MIN_CARD_PRICE, get_rarity_meta
 from utils.formatting import esc, fmt_coins
 from utils.tg_helpers import NotCommandFilter, edit_or_answer, is_private_chat
 
@@ -34,6 +34,7 @@ class GiveStates(StatesGroup):
     waiting_recipient = State()
     waiting_name = State()
     choosing = State()
+    waiting_price = State()
 
 
 GIVE_USAGE = (
@@ -232,9 +233,10 @@ async def cb_give_start(callback: CallbackQuery, state: FSMContext, db_user: Use
     )
 
 
-@router.callback_query(GiveCb.filter(F.action == "gift"))
+@router.callback_query(GiveCb.filter(F.action.in_({"gift", "sell"})))
 async def cb_give_from_card(callback: CallbackQuery, callback_data: GiveCb, state: FSMContext, db_user: User) -> None:
-    """Karta oynasidagi «Sovg'a qilish»: karta tanlangan, faqat qabul qiluvchi so'raladi."""
+    """Karta oynasidagi «Sovg'a qilish» / «Userga sotish»: karta tanlangan, qabul qiluvchi so'raladi."""
+    selling = callback_data.action == "sell"
     async with get_session() as session:
         uc = await session.get(UserCard, callback_data.user_card_id)
         card = await session.get(Card, uc.card_id) if uc and uc.user_id == db_user.id and not uc.is_locked else None
@@ -243,12 +245,14 @@ async def cb_give_from_card(callback: CallbackQuery, callback_data: GiveCb, stat
         return
     await state.clear()
     await state.set_state(GiveStates.waiting_recipient)
-    await state.update_data(from_tg=db_user.telegram_id, price=0, uc_id=callback_data.user_card_id)
+    await state.update_data(from_tg=db_user.telegram_id, price=0, uc_id=callback_data.user_card_id, selling=selling)
     kb = InlineKeyboardBuilder()
     kb.row(InlineKeyboardButton(text="❌ Bekor qilish", callback_data=GiveCb(owner_id=callback.from_user.id, action="cancel").pack()))
     await callback.answer()
     await callback.message.answer(
-        f"🎁 <b>{esc(card.character_name)}</b> kartasini kimga sovg‘a qilasiz?\n\n"
+        (f"💸 <b>{esc(card.character_name)}</b> kartasini kimga sotasiz?\n\n" if selling
+         else f"🎁 <b>{esc(card.character_name)}</b> kartasini kimga sovg‘a qilasiz?\n\n")
+        +
         "Qabul qiluvchining <b>@username</b> yoki <b>ID</b> raqamini yozing.",
         reply_markup=kb.as_markup(),
     )
@@ -272,6 +276,14 @@ async def fsm_give_recipient(message: Message, state: FSMContext, db_user: User)
     if recipient.id == db_user.id:
         await message.answer("❌ O‘zingizga karta bera olmaysiz. Boshqa foydalanuvchini yozing.")
         return
+    if data.get("uc_id") and data.get("selling"):
+        await state.update_data(to_user_id=recipient.id)
+        await state.set_state(GiveStates.waiting_price)
+        await message.answer(
+            f"🪙 <b>{esc(recipient.display_name)}</b> uchun narxni yozing "
+            f"({MIN_CARD_PRICE:,} — {MAX_CARD_PRICE:,}).\nBekor qilish: /cancel"
+        )
+        return
     if data.get("uc_id"):
         res, text, markup = await _create_transfer_and_text(db_user, recipient.id, int(data["uc_id"]), 0)
         await state.clear()
@@ -284,6 +296,32 @@ async def fsm_give_recipient(message: Message, state: FSMContext, db_user: User)
         "Karta <b>ismini</b> yozing (masalan: <code>Gojo</code>). Bekor qilish: /cancel",
         reply_markup=ForceReply(selective=True, input_field_placeholder="Karta ismi..."),
     )
+
+
+@router.message(GiveStates.waiting_price, NotCommandFilter())
+async def fsm_give_price(message: Message, state: FSMContext, db_user: User) -> None:
+    data = await state.get_data()
+    if data.get("from_tg") != message.from_user.id:
+        return
+    raw = (message.text or "").replace(" ", "").replace(",", "")
+    if not raw.isdigit() or not MIN_CARD_PRICE <= int(raw) <= MAX_CARD_PRICE:
+        await message.answer(f"⚠️ {MIN_CARD_PRICE:,} dan {MAX_CARD_PRICE:,} gacha son yozing yoki /cancel.")
+        return
+    res, text, markup = await _create_transfer_and_text(
+        db_user, int(data["to_user_id"]), int(data["uc_id"]), int(raw)
+    )
+    await state.clear()
+    if not res.success:
+        await message.answer(text)
+        return
+    try:
+        # Sotuvni xaridor tasdiqlaydi
+        await message.bot.send_message(res.to_user.telegram_id, text, reply_markup=markup)
+    except Exception:
+        logger.info("Sotuv taklifi xaridorga yetmadi: %s", res.to_user.telegram_id, exc_info=True)
+        await message.answer("❌ Xaridorga xabar yetib bormadi. U botni ishga tushirgan bo‘lishi kerak.")
+        return
+    await message.answer("📨 Sotuv taklifi xaridorga yuborildi. Javobini kuting (15 daqiqa).")
 
 
 @router.message(GiveStates.waiting_name, NotCommandFilter())

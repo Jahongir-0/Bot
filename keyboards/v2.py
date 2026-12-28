@@ -1272,9 +1272,9 @@ def bot_store_sell_confirm_kb(owner_id: int, user_card_id: int, price: int, page
 
 def seq_bet_kb(owner_id: int) -> InlineKeyboardMarkup:
     b = InlineKeyboardBuilder()
-    bets = [50, 100, 250, 500, 1000]
-    b.row(*[InlineKeyboardButton(text=f"{amt:,} 🪙", callback_data=GameCb(owner_id=owner_id, act="seq_go", val=amt).pack()) for amt in bets[:3]])
-    b.row(*[InlineKeyboardButton(text=f"{amt:,} 🪙", callback_data=GameCb(owner_id=owner_id, act="seq_go", val=amt).pack()) for amt in bets[3:]])
+    for amt in (50, 100, 250, 500):
+        b.add(InlineKeyboardButton(text=f"🧠 {amt} 🪙", callback_data=GameCb(owner_id=owner_id, act="seq_go", val=amt).pack()))
+    b.adjust(2)
     b.row(InlineKeyboardButton(text="⬅️ O‘yinlar", callback_data=GameCb(owner_id=owner_id, act="v").pack()))
     return b.as_markup()
 

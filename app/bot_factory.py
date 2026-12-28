@@ -88,6 +88,9 @@ def create_bot(settings: Settings) -> Bot:
             bot.session.middleware(GroupCleanupRequestMiddleware())
     except Exception as exc:  # pragma: no cover
         logger.warning("Group cleanup request middleware ulanmadi: %s", exc)
+    from middlewares.page_picker_mw import PagePickerRequestMiddleware
+
+    bot.session.middleware(PagePickerRequestMiddleware())
     try:  # premium emoji: xato bo'lsa bot oddiy emoji bilan ishlayveradi
         from middlewares.premium_emoji import PremiumEmojiRequestMiddleware
 

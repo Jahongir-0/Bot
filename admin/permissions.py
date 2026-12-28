@@ -73,8 +73,8 @@ _FINE_SPEC: Dict[str, List[Tuple[str, str, List[Tuple[str, str, List[str]]]]]] =
         ("settings.drop_rules", "📡 Drop qoidalari", [("adm", "settings", ["drop_rules", "dr_tog_ann", "dr_ed"])]),
         ("settings.vip", "💎 VIP narxlari", [("adm", "settings", ["vip_menu", "vip_ed"])]),
         ("settings.welcome", "👋 Kirish matni", [("adm", "settings", ["welcome_edit"])]),
-        ("settings.maintenance", "🛠 Texnik rejim", [("adm", "settings", ["maint_tog"])]),
-        ("settings.ranking", "🏆 Reyting ko‘rinishi", [("adm", "settings", ["set_rank"])]),
+        ("settings.maintenance", "🛠 Texnik rejim", [("av2", "sys", ["maint"])]),
+        ("settings.ranking", "🏆 Reyting ko‘rinishi", [("av2", "sys", ["rank"])]),
     ],
     "stars": [
         ("stars.add", "➕ Yangi tarif qo‘shish", [("adm", "stars", ["add"])]),

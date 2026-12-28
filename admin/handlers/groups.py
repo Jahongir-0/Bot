@@ -1,6 +1,7 @@
 """Ustuvor karta, kunlik drop jadvali va guruhlarni boshqarish."""
 
 import logging
+from datetime import datetime
 from zoneinfo import ZoneInfo
 
 from aiogram import F, Router
@@ -72,7 +73,7 @@ async def cb_admin_priority(callback: CallbackQuery, callback_data: AdminCb) -> 
         kb = InlineKeyboardMarkup(
             inline_keyboard=[
                 [InlineKeyboardButton(text="❌ Bekor qilish", callback_data=AdminCb(owner_id=callback.from_user.id, section="priority", action="clear").pack())],
-                [InlineKeyboardButton(text="⬅️ Sozlamalar", callback_data=AdminCb(owner_id=callback.from_user.id, section="settings").pack())],
+                [InlineKeyboardButton(text="⬅️ Orqaga", callback_data=AdminCb(owner_id=callback.from_user.id, section="settings").pack())],
             ]
         )
     else:
@@ -84,7 +85,7 @@ async def cb_admin_priority(callback: CallbackQuery, callback_data: AdminCb) -> 
         kb = InlineKeyboardMarkup(
             inline_keyboard=[
                 [InlineKeyboardButton(text="📅 Drop jadvali", callback_data=AdminCb(owner_id=callback.from_user.id, section="schedule", action="overview").pack())],
-                [InlineKeyboardButton(text="⬅️ Sozlamalar", callback_data=AdminCb(owner_id=callback.from_user.id, section="settings").pack())],
+                [InlineKeyboardButton(text="⬅️ Orqaga", callback_data=AdminCb(owner_id=callback.from_user.id, section="settings").pack())],
             ]
         )
     await edit_or_answer(callback, text, reply_markup=kb)
@@ -97,11 +98,12 @@ async def cb_admin_priority(callback: CallbackQuery, callback_data: AdminCb) -> 
 async def cb_schedule_overview(callback: CallbackQuery) -> None:
     tz = ZoneInfo(get_settings().timezone)
     async with get_session() as session:
-        groups = list((await session.execute(select(Group).order_by(Group.id.desc()))).scalars().all())
-        for g in groups:
-            if g.is_active and g.drop_enabled:
-                await DropService.ensure_daily_schedule_for_group(session, g)
+        # Faqat bugungi jadvali hali yo'q guruhlar hisoblanadi (ekran guruhlar soniga qarab qotmaydi)
+        for g in await DropService.get_groups_missing_schedule(session, datetime.now(tz).date()):
+            await DropService.ensure_daily_schedule_for_group(session, g)
         await session.commit()
+        groups = list((await session.execute(select(Group).order_by(Group.id.desc()).limit(20))).scalars().all())
+        total = int(await session.scalar(select(func.count(Group.id))) or 0)
         upcoming = await AdminService.get_upcoming_schedules_all_groups(session, limit=15)
 
     lines = ["📅 <b>BUGUNGI DROP JADVALI</b>\n"]
@@ -116,7 +118,7 @@ async def cb_schedule_overview(callback: CallbackQuery) -> None:
     await edit_or_answer(
         callback,
         "\n".join(lines),
-        reply_markup=admin_groups_list_kb(callback.from_user.id, groups[:20], section="schedule", page=1, total=len(groups)),
+        reply_markup=admin_groups_list_kb(callback.from_user.id, groups, section="schedule", page=1, total=total),
     )
 
 

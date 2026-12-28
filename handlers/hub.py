@@ -6,6 +6,7 @@ from aiogram.types import CallbackQuery, Message
 from database.session import get_session
 from keyboards.main_menu import games_hub_kb, savdo_hub_kb
 from services.gameplay_service import GameplayService
+from utils.page_picker import picker_grid
 from utils.callback_data import NavCb
 from utils.game_catalog import ADMIN_GAMES
 from utils.tg_helpers import edit_or_answer
@@ -73,3 +74,18 @@ async def cb_games_hub(callback: CallbackQuery) -> None:
 async def cb_noop(callback: CallbackQuery) -> None:
     """Sahifa raqami kabi ma'lumot tugmalari: «yuklanmoqda» belgisi osilib qolmasin."""
     await callback.answer()
+
+
+@router.callback_query(F.data.startswith("pg:"))
+async def cb_page_picker(callback: CallbackQuery) -> None:
+    """«3/12» bosildi: xabar matni o'zgarmaydi, faqat tugmalar o'rniga sahifa raqamlari chiqadi."""
+    try:
+        _prefix, owner, page, pages, field = callback.data.split(":")
+        grid = picker_grid(callback.message.reply_markup, int(owner), int(page), int(pages), int(field))
+    except (ValueError, AttributeError):
+        grid = None
+    if grid is None:
+        await callback.answer("Ro‘yxatni qaytadan oching.", show_alert=True)
+        return
+    await callback.answer("Sahifani tanlang")
+    await callback.message.edit_reply_markup(reply_markup=grid)

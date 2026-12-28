@@ -9,7 +9,7 @@ from models.group import Group
 from models.schedule import DropSchedule
 from models.user import User
 from utils.callback_data import AdmV2Cb, AdminCb, NavCb
-from utils.constants import RankingMode, get_rarity_meta
+from utils.constants import get_rarity_meta
 
 
 def admin_home_kb(owner_id: int) -> InlineKeyboardMarkup:
@@ -548,99 +548,6 @@ def admin_group_settings_kb(owner_id: int, group: Group, link: Optional[str] = N
             text="⬅️ Guruhlar",
             callback_data=AdminCb(owner_id=owner_id, section="groups", action="list", page=1).pack(),
         ),
-        InlineKeyboardButton(text="🏠 Bosh menu", callback_data=NavCb(owner_id=owner_id, target="home").pack()),
-    )
-    return builder.as_markup()
-
-
-def admin_settings_kb(
-    owner_id: int,
-    ranking_mode: str,
-    maintenance_on: bool = False,
-    pack_daily_limit: int = 1,
-) -> InlineKeyboardMarkup:
-    builder = InlineKeyboardBuilder()
-    builder.row(
-        InlineKeyboardButton(
-            text=f"🎁 Paket limiti ({pack_daily_limit}/kun)",
-            callback_data=AdminCb(owner_id=owner_id, section="settings", action="pack_limit").pack(),
-        ),
-        InlineKeyboardButton(
-            text="🎁 Kunlik bonus",
-            callback_data=AdminCb(owner_id=owner_id, section="settings", action="daily_menu").pack(),
-        ),
-    )
-    builder.row(
-        InlineKeyboardButton(
-            text="💸 Coin yuborish",
-            callback_data=AdminCb(owner_id=owner_id, section="settings", action="cg_menu").pack(),
-        ),
-        InlineKeyboardButton(
-            text="🏛 Bot Do‘koni",
-            callback_data=AdmV2Cb(owner_id=owner_id, sec="econ", act="bs").pack(),
-        ),
-    )
-    builder.row(
-        InlineKeyboardButton(
-            text="💸 Komissiyalar",
-            callback_data=AdmV2Cb(owner_id=owner_id, sec="econ", act="comm").pack(),
-        ),
-        InlineKeyboardButton(
-            text="🔮 Birlashtirish",
-            callback_data=AdmV2Cb(owner_id=owner_id, sec="crules", act="v", ext="merge").pack(),
-        ),
-    )
-    builder.row(
-        InlineKeyboardButton(
-            text="🤝 Referal & Guruh",
-            callback_data=AdminCb(owner_id=owner_id, section="settings", action="rewards_menu").pack(),
-        ),
-        InlineKeyboardButton(
-            text="📡 Drop qoidalari",
-            callback_data=AdminCb(owner_id=owner_id, section="settings", action="drop_rules").pack(),
-        ),
-    )
-    builder.row(
-        InlineKeyboardButton(
-            text="⭐ Ranklar",
-            callback_data=AdmV2Cb(owner_id=owner_id, sec="ranks", act="v").pack(),
-        ),
-        InlineKeyboardButton(
-            text="🎯 Navbatdagi karta",
-            callback_data=AdminCb(owner_id=owner_id, section="priority", action="view").pack(),
-        ),
-    )
-    builder.row(
-        InlineKeyboardButton(
-            text="💎 VIP Narxlari",
-            callback_data=AdminCb(owner_id=owner_id, section="settings", action="vip_menu").pack(),
-        ),
-        InlineKeyboardButton(
-            text="👋 Kirish matni",
-            callback_data=AdminCb(owner_id=owner_id, section="settings", action="welcome_edit").pack(),
-        ),
-    )
-    builder.row(
-        InlineKeyboardButton(
-            text=("🔴 Texnik rejim: YOQILGAN" if maintenance_on else "🟢 Texnik rejim: O‘CHIQ"),
-            callback_data=AdminCb(owner_id=owner_id, section="settings", action="maint_tog").pack(),
-        ),
-    )
-    mode_labels = {
-        RankingMode.WEIGHTED.value: "⚖️ Rank vazni bo‘yicha",
-        RankingMode.UNIQUE_FIRST.value: "✨ Noyoblar birinchi",
-        RankingMode.TOTAL_CARDS.value: "🎴 Jami kartalar",
-    }
-    for mode in (RankingMode.WEIGHTED.value, RankingMode.UNIQUE_FIRST.value, RankingMode.TOTAL_CARDS.value):
-        mark = "✅ " if mode == ranking_mode else ""
-        builder.row(
-            InlineKeyboardButton(
-                text=f"{mark}🏆 Reyting: {mode_labels.get(mode, mode)}",
-                callback_data=AdminCb(owner_id=owner_id, section="settings", action="set_rank", extra=mode).pack(),
-            )
-        )
-    builder.row(
-        InlineKeyboardButton(text="⬅️ Orqaga", callback_data=AdmV2Cb(owner_id=owner_id, sec="hub", act="v", ext="system").pack()),
         InlineKeyboardButton(text="🏠 Bosh menu", callback_data=NavCb(owner_id=owner_id, target="home").pack()),
     )
     return builder.as_markup()

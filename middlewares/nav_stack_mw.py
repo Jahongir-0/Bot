@@ -49,6 +49,8 @@ class NavStackMiddleware(BaseMiddleware):
                 chat_id = event.message.chat.id
                 user_id = event.from_user.id
                 raw = event.data
+                if raw.startswith("pg:") or raw == "noop":  # sahifa tanlash yangi ekran emas
+                    return await handler(event, data)
                 if nav_stack.is_back_text(_pressed_button_text(event)):
                     target = nav_stack.resolve_back(chat_id, user_id)
                     if target:
