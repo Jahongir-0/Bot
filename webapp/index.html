@@ -1624,6 +1624,8 @@ const GROUP = {auc: "shop", evt: "shop", store: "shop", find: "shop"};  // pastk
 
 function openTab(name) {
   tab = name; seq++;
+  clearTimeout(timer);
+  $("more").disabled = false;
   if (!$("modal").hidden) closeModal();
   const market = ["shop", "auc", "evt", "store", "find"].includes(name);
   document.querySelector("nav .on")?.classList.remove("on");
@@ -1717,8 +1719,9 @@ async function load(reset) {
     $("more").hidden = !data.more;
   } catch (e) {
     if (id === seq) failed(e.message);
+  } finally {
+    if (id === seq) $("more").disabled = false;
   }
-  $("more").disabled = false;
 }
 
 async function loadHome() {
@@ -1759,7 +1762,8 @@ $("search").oninput = () => {
   clearTimeout(timer);
   if (tab === "mine") {
     ++seq;
-    timer = setTimeout(() => load(true), 350);
+    $("more").disabled = true;
+    timer = setTimeout(() => { if (tab === "mine") load(true); }, 350);
   } else timer = setTimeout(() => (tab === "find" ? loadFind() : loadShop(true)), 350);
 };
 for (const [key, icon, label] of RANKINGS) {
