@@ -1,6 +1,7 @@
 import json
 from contextlib import asynccontextmanager
 from types import SimpleNamespace
+from unittest.mock import AsyncMock
 
 import pytest
 from aiohttp import web
@@ -93,7 +94,10 @@ async def test_card_power_edit_permission_and_display(db_session, monkeypatch):
     await db_session.commit()
     card_id = card.id
     monkeypatch.setattr(admin_api, "get_session", _session_factory(db_session))
-    monkeypatch.setattr(admin_api, "_persist_images_later", lambda *_args: None)
+    async def skip_image_persistence(*_args):
+        return 0
+
+    monkeypatch.setattr(admin_api, "_persist_images_now", skip_image_persistence)
     from services import card_i18n_service
     monkeypatch.setattr(card_i18n_service, "refresh_card_names", _async_value(None))
     monkeypatch.setattr(admin_api, "_require_admin", _async_value(({"id": 70001}, False, {"cards.edit"})))
@@ -130,6 +134,43 @@ async def test_card_power_edit_permission_and_display(db_session, monkeypatch):
     response = await admin_api.admin_card_update(Request(card_id=card_id, body={"power_override": 0}))
     assert json.loads(response.text)["card"]["power_override"] is None
     assert str(card_id) not in await CardLevelService.get_power_overrides(db_session)
+
+
+@pytest.mark.asyncio
+async def test_web_card_create_waits_for_durable_image_persistence(db_session, monkeypatch):
+    async def require_admin(*_args, **_kwargs):
+        return {"id": 70001}, True, None
+
+    async def create_card(session, *_args, **_kwargs):
+        card = Card(
+            card_code="WEB-IMAGE",
+            character_name="Web Hero",
+            anime_name="Series",
+            image="local:hero.jpg",
+            rarity="Basic",
+            base_value=100,
+        )
+        session.add(card)
+        await session.flush()
+        return card
+
+    monkeypatch.setattr(admin_api, "get_session", _session_factory(db_session))
+    monkeypatch.setattr(admin_api, "_require_admin", require_admin)
+    monkeypatch.setattr(admin_api.GameplayService, "get_rank_definitions", _async_value([]))
+    monkeypatch.setattr(admin_api, "sync_runtime_ranks", lambda _ranks: None)
+    monkeypatch.setattr(admin_api, "_create_one_card", create_card)
+    monkeypatch.setattr(admin_api.AdminService, "log_action", _async_value(None))
+    monkeypatch.setattr(admin_api.CardLevelService, "get_config", _async_value({}))
+    monkeypatch.setattr(admin_api, "_pack_card_admin", lambda *_args: {"id": 1})
+    persist = AsyncMock()
+    monkeypatch.setattr(admin_api, "_persist_images_now", persist)
+
+    response = await admin_api.admin_card_create(
+        Request(body={"name": "Web Hero", "anime": "Series", "image": "local:hero.jpg"})
+    )
+
+    assert json.loads(response.text)["ok"] is True
+    persist.assert_awaited_once()
 
 
 @pytest.mark.asyncio

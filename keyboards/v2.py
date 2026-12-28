@@ -196,7 +196,7 @@ def admin_v2_view_cards_kb(
     nav = []
     if page > 1:
         nav.append(InlineKeyboardButton(text="⬅️", callback_data=AdmV2Cb(owner_id=owner_id, sec="cards", act="view_tabs", ext=tab, p=page - 1).pack()))
-    nav.append(InlineKeyboardButton(text=f"{page}/{total_pages}", callback_data=AdmV2Cb(owner_id=owner_id, sec="cards", act="view_tabs", ext=tab, p=page).pack()))
+    nav.append(InlineKeyboardButton(text=f"{page}/{total_pages}", callback_data=AdmV2Cb(owner_id=owner_id, sec="cards", act="jump", ext=f"v.{tab}", p=page).pack()))
     if page < total_pages:
         nav.append(InlineKeyboardButton(text="➡️", callback_data=AdmV2Cb(owner_id=owner_id, sec="cards", act="view_tabs", ext=tab, p=page + 1).pack()))
     b.row(*nav)
@@ -229,7 +229,7 @@ def admin_v2_media_titles_kb(
     nav = []
     if page > 1:
         nav.append(InlineKeyboardButton(text="⬅️", callback_data=AdmV2Cb(owner_id=owner_id, sec="cards", act="titles", ext=mgroup, p=page - 1).pack()))
-    nav.append(InlineKeyboardButton(text=f"{page}/{total_pages}", callback_data=AdmV2Cb(owner_id=owner_id, sec="cards", act="titles", ext=mgroup, p=page).pack()))
+    nav.append(InlineKeyboardButton(text=f"{page}/{total_pages}", callback_data=AdmV2Cb(owner_id=owner_id, sec="cards", act="jump", ext=f"t.{mgroup}", p=page).pack()))
     if page < total_pages:
         nav.append(InlineKeyboardButton(text="➡️", callback_data=AdmV2Cb(owner_id=owner_id, sec="cards", act="titles", ext=mgroup, p=page + 1).pack()))
     b.row(*nav)
@@ -263,7 +263,7 @@ def admin_v2_title_cards_kb(
     nav = []
     if page > 1:
         nav.append(InlineKeyboardButton(text="⬅️", callback_data=AdmV2Cb(owner_id=owner_id, sec="cards", act="mtitle", tid=rep_card_id, ext=mgroup, p=page - 1).pack()))
-    nav.append(InlineKeyboardButton(text=f"{page}/{total_pages}", callback_data=AdmV2Cb(owner_id=owner_id, sec="cards", act="mtitle", tid=rep_card_id, ext=mgroup, p=page).pack()))
+    nav.append(InlineKeyboardButton(text=f"{page}/{total_pages}", callback_data=AdmV2Cb(owner_id=owner_id, sec="cards", act="jump", tid=rep_card_id, ext=f"m.{mgroup}", p=page).pack()))
     if page < total_pages:
         nav.append(InlineKeyboardButton(text="➡️", callback_data=AdmV2Cb(owner_id=owner_id, sec="cards", act="mtitle", tid=rep_card_id, ext=mgroup, p=page + 1).pack()))
     b.row(*nav)
@@ -1102,7 +1102,8 @@ def _cards_pager(
     nav = []
     if page > 1:
         nav.append(InlineKeyboardButton(text="⬅️", callback_data=AdmV2Cb(owner_id=owner_id, sec="cards", act=act, tid=tid, ext=ext, p=page - 1).pack()))
-    nav.append(InlineKeyboardButton(text=f"{page}/{pages}", callback_data=AdmV2Cb(owner_id=owner_id, sec="cards", act=act, tid=tid, ext=ext, p=page).pack()))
+    jump_act = {"srch_res": "s"}.get(act, act)
+    nav.append(InlineKeyboardButton(text=f"{page}/{pages}", callback_data=AdmV2Cb(owner_id=owner_id, sec="cards", act="jump", tid=tid, ext=f"{jump_act}.{ext}", p=page).pack()))
     if page < pages:
         nav.append(InlineKeyboardButton(text="➡️", callback_data=AdmV2Cb(owner_id=owner_id, sec="cards", act=act, tid=tid, ext=ext, p=page + 1).pack()))
     b.row(*nav)

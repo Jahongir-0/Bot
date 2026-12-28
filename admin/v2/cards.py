@@ -129,7 +129,7 @@ async def _render_cards_tab(callback: CallbackQuery, tab: str, page: int) -> Non
 
         set_event_types([(c.id, c.name, c.emoji) for c in await EventTypeService.list_all(session)])
         cards, total = await AdminService.get_v2_cards_by_tab(session, tab=query_tab, page=page, page_size=PAGE_SIZE)
-        if not cards and total > 0 and page > 1:
+        if not cards and page > 1:
             page = max(1, -(-total // PAGE_SIZE))  # oxirgi sahifa
             cards, total = await AdminService.get_v2_cards_by_tab(session, tab=query_tab, page=page, page_size=PAGE_SIZE)
         counts = await AdminService.card_tab_counts(session)
@@ -201,7 +201,7 @@ async def _render_media_titles(callback: CallbackQuery, mgroup: str, page: int) 
     page = max(1, page)
     async with get_session() as session:
         titles, total = await AdminService.get_v2_media_titles(session, media_group=mgroup, page=page, page_size=PAGE_SIZE)
-        if not titles and total > 0 and page > 1:
+        if not titles and page > 1:
             page = max(1, -(-total // PAGE_SIZE))
             titles, total = await AdminService.get_v2_media_titles(session, media_group=mgroup, page=page, page_size=PAGE_SIZE)
     admin_nav.remember(owner, "titles", ext=mgroup, p=page)
@@ -233,7 +233,7 @@ async def _render_mtitle(target, owner: int, tid: int, mgroup: str, page: int) -
         title, cards, total = await AdminService.get_v2_cards_by_media_title(
             session, media_group=mgroup, rep_card_id=tid, page=page, page_size=PAGE_SIZE
         )
-        if not cards and total > 0 and page > 1:
+        if not cards and page > 1:
             page = max(1, -(-total // PAGE_SIZE))
             title, cards, total = await AdminService.get_v2_cards_by_media_title(
                 session, media_group=mgroup, rep_card_id=tid, page=page, page_size=PAGE_SIZE
@@ -269,6 +269,7 @@ async def cb_v2_page_jump(callback: CallbackQuery, callback_data: AdmV2Cb, state
     if await _deny_if_no_perm(callback, admin_perms, "cards"):
         return
     list_act, _, list_ext = (callback_data.ext or "").partition(".")
+    list_act = {"v": "view_tabs", "t": "titles", "m": "mtitle", "s": "srch_res"}.get(list_act, list_act)
     await state.set_state(AdminV2States.waiting_page_jump)
     await state.update_data(
         owner_tg_id=callback.from_user.id, jump_act=list_act, jump_ext=list_ext, jump_tid=callback_data.tid,
@@ -283,12 +284,16 @@ async def cb_v2_page_jump(callback: CallbackQuery, callback_data: AdmV2Cb, state
 
 
 @router.message(AdminV2States.waiting_page_jump, NotCommandFilter())
-async def fsm_v2_page_jump(message: Message, state: FSMContext) -> None:
+async def fsm_v2_page_jump(message: Message, state: FSMContext, admin_perms: set | None = None) -> None:
     data = await state.get_data()
     if data.get("owner_tg_id") != message.from_user.id:
         return
+    if not has_admin_perm(message.from_user, admin_perms, "cards"):
+        await state.clear()
+        await message.answer("⛔ Bu bo‘limga ruxsatingiz yo‘q.")
+        return
     raw = (message.text or "").strip()
-    if not raw.isdigit() or int(raw) < 1:
+    if not raw.isascii() or not raw.isdigit() or len(raw) > 9 or int(raw) < 1:
         await message.answer("⚠️ Sahifa raqamini yozing (masalan: <code>19</code>).")
         return
     page = int(raw)

@@ -8,7 +8,7 @@ from aiogram.fsm.context import FSMContext
 from aiogram.types import CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup, Message
 from sqlalchemy import func, select
 
-from admin.filters import IsAdminFilter, resolve_admin_perms
+from admin.filters import IsAdminFilter, has_admin_perm, resolve_admin_perms
 from admin.handlers.common import AdminStates, _AdminRbacCallbackMiddleware
 from config.settings import get_settings
 from database.session import get_session
@@ -123,10 +123,16 @@ async def cb_schedule_overview(callback: CallbackQuery) -> None:
 @router.callback_query(AdminCb.filter((F.section == "schedule") & (F.action == "groups")))
 @router.callback_query(AdminCb.filter((F.section == "groups") & (F.action == "list")))
 async def cb_admin_groups_list(callback: CallbackQuery, callback_data: AdminCb) -> None:
-    page = max(1, callback_data.page)
-    filter_mode = callback_data.extra or ("active" if callback_data.section == "groups" else "all")
+    await _show_admin_groups_list(
+        callback, callback_data.section, callback_data.extra or ("active" if callback_data.section == "groups" else "all"),
+        callback_data.page,
+    )
+
+
+async def _show_admin_groups_list(target, section: str, filter_mode: str, page: int) -> None:
+    page = max(1, page)
     cond = []
-    if callback_data.section == "groups":
+    if section == "groups":
         if filter_mode == "active":
             cond.append(Group.is_active.is_(True))
             cond.append(Group.bot_status == "active")
@@ -136,6 +142,7 @@ async def cb_admin_groups_list(callback: CallbackQuery, callback_data: AdminCb) 
             pass
     async with get_session() as session:
         total = int((await session.execute(select(func.count(Group.id)).where(*cond))).scalar_one() or 0)
+        page = min(page, max(1, (total + PAGE_SIZE - 1) // PAGE_SIZE))
         offset = (page - 1) * PAGE_SIZE
         groups = list(
             (
@@ -163,31 +170,61 @@ async def cb_admin_groups_list(callback: CallbackQuery, callback_data: AdminCb) 
     }
     title = (
         "📅 <b>DROP JADVALI — GURUH TANLANG</b>"
-        if callback_data.section == "schedule"
+        if section == "schedule"
         else f"👥 <b>{f_labels.get(filter_mode, 'GURUHLAR')} ({total} ta)</b>"
     )
-    if not groups and callback_data.section != "groups":
+    if not groups and section != "groups":
         await edit_or_answer(
-            callback,
+            target,
             f"{title}\n\n📭 Hozircha ro‘yxatga olingan guruhlar yo‘q.",
-            reply_markup=admin_home_kb(callback.from_user.id),
+            reply_markup=admin_home_kb(target.from_user.id),
         )
         return
     if not groups:
         title += "\n\n📭 Bu bo‘limda guruhlar yo‘q."
     await edit_or_answer(
-        callback,
+        target,
         title,
         reply_markup=admin_groups_list_kb(
-            callback.from_user.id,
+            target.from_user.id,
             groups,
-            section=callback_data.section,
+            section=section,
             page=page,
             total=total,
             page_size=PAGE_SIZE,
             filter_mode=filter_mode,
         ),
     )
+
+
+@router.callback_query(AdminCb.filter((F.section.in_({"groups", "schedule"})) & (F.action == "jump")))
+async def cb_admin_groups_page_jump(callback: CallbackQuery, callback_data: AdminCb, state: FSMContext) -> None:
+    await state.set_state(AdminStates.group_page_jump)
+    await state.update_data(
+        owner_tg_id=callback.from_user.id, page_section=callback_data.section,
+        page_filter=callback_data.extra or ("active" if callback_data.section == "groups" else "all"),
+    )
+    await callback.answer()
+    await callback.message.answer(
+        f"🔢 Sahifa raqamini yozing. Hozir: {callback_data.page}-sahifa.\n<i>Bekor: /cancel</i>"
+    )
+
+
+@router.message(AdminStates.group_page_jump, NotCommandFilter())
+async def fsm_admin_groups_page_jump(message: Message, state: FSMContext, admin_perms: set | None = None) -> None:
+    data = await state.get_data()
+    if data.get("owner_tg_id") != message.from_user.id:
+        return
+    if not has_admin_perm(message.from_user, admin_perms, "groups"):
+        await state.clear()
+        await message.answer("⛔ Bu bo‘limga ruxsatingiz yo‘q.")
+        return
+    raw = (message.text or "").strip()
+    if not raw.isascii() or not raw.isdigit() or len(raw) > 9 or int(raw) < 1:
+        await message.answer("⚠️ Musbat sahifa raqamini yozing.")
+        return
+    await state.clear()
+    await _show_admin_groups_list(message, data.get("page_section") or "groups", data.get("page_filter") or "active", int(raw))
 
 
 async def _render_schedule_detail(callback: CallbackQuery, group_id: int) -> None:

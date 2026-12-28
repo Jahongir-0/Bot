@@ -942,10 +942,10 @@ async def admin_card_detail(request: web.Request) -> web.Response:
         return web.json_response(data)
 
 
-def _persist_images_later(request: web.Request, admin_tg_id: int) -> None:
+async def _persist_images_now(request: web.Request, admin_tg_id: int) -> None:
     bot = request.app.get(BOT_KEY)
     if bot is not None:
-        spawn(persist_local_images(bot, admin_tg_id))
+        await persist_local_images(bot, admin_tg_id)
 
 
 async def admin_card_create(request: web.Request) -> web.Response:
@@ -965,7 +965,7 @@ async def admin_card_create(request: web.Request) -> web.Response:
             await refresh_card_names(session)
             await AdminService.log_action(session, int(tg["id"]), "webapp_add_card", "card", str(card.id), {"code": card.card_code})
             await session.commit()
-            _persist_images_later(request, int(tg["id"]))
+            await _persist_images_now(request, int(tg["id"]))
         except ValueError as exc:
             await session.rollback()
             return web.json_response({"ok": False, "message": str(exc)}, status=400)
@@ -1010,7 +1010,7 @@ async def admin_cards_batch(request: web.Request) -> web.Response:
                 session, admin_id, "webapp_batch_add", "cards", str(len(created)), {"created": len(created), "errors": len(errors)}
             )
             await session.commit()
-            _persist_images_later(request, admin_id)
+            await _persist_images_now(request, admin_id)
         else:
             await session.rollback()
         return web.json_response({
@@ -1134,7 +1134,7 @@ async def admin_card_update(request: web.Request) -> web.Response:
             if "power_override" in body:
                 await CardLevelService.set_card_power(session, cid, raw_power or None)
             await session.commit()
-            _persist_images_later(request, int(tg["id"]))
+            await _persist_images_now(request, int(tg["id"]))
             if old_image_ref and old_image_ref != str(card.image or ""):
                 await _cleanup_unused_local_upload(session, old_image_ref)
         except (ValueError, TypeError) as exc:
