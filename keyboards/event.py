@@ -50,7 +50,7 @@ def admin_evt_menu_kb(owner_id: int, events: List[Tuple[LimitedEvent, Card]]) ->
     builder = InlineKeyboardBuilder()
     builder.row(
         InlineKeyboardButton(
-            text="🚀 EVENT BOSHLASH",
+            text="🚀 YANGI EVENT — 1 yoki ko‘p karta",
             callback_data=AdminCb(owner_id=owner_id, section="evt", action="pick", page=1).pack(),
         )
     )
@@ -115,12 +115,6 @@ def admin_evt_candidates_kb(
     if show_special:
         builder.row(InlineKeyboardButton(text=f"{mark(mode == 'sp')}🌌 Maxsus / Eternal (bosh admin)", callback_data=pick_cb("sp")))
     rank_buttons = []
-    rank_buttons.append(
-        InlineKeyboardButton(
-            text=f"{mark(mode == 'rank-event')}🎯 Event",
-            callback_data=pick_cb("rank-event"),
-        )
-    )
     for rank in (ranks or []):
         if str(rank["name"]).lower() == "event":
             continue
@@ -226,9 +220,9 @@ def admin_evt_duration_kb(owner_id: int) -> InlineKeyboardMarkup:
 def admin_evt_confirm_kb(owner_id: int, target: str = "all") -> InlineKeyboardMarkup:
     builder = InlineKeyboardBuilder()
     opts = [
-        ("groups", "🏰 Guruhlarga"),
-        ("users", "👤 Userlarga"),
-        ("all", "🌍 Ikkalasiga"),
+        ("groups", "📢 Kanal+guruhlar"),
+        ("users", "📢 Kanal+userlar"),
+        ("all", "📢 Kanal+ikki tomon"),
         ("channel", "📢 Faqat kanal"),
         ("none", "🔇 E’lonsiz"),
         ("official", "🔒 Faqat rasmiy"),

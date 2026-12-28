@@ -1464,12 +1464,12 @@
     const cIn = h("input", { class: "adm-input adm-num", type: "number", min: "0", value: String(defaultValue) });
     const sIn = h("input", { class: "adm-input adm-num", type: "number", min: "0", value: "0" });
     const targetIn = h("select", { class: "adm-select" },
-      h("option", { value: "all" }, "🌍 Guruh va userlarga"),
-      h("option", { value: "groups" }, "🏰 Faqat guruhlarga"),
-      h("option", { value: "users" }, "👤 Faqat userlarga"),
+      h("option", { value: "all" }, "📢 Kanal + guruh + userlar"),
+      h("option", { value: "groups" }, "📢 Kanal + guruhlar"),
+      h("option", { value: "users" }, "📢 Kanal + userlar"),
       h("option", { value: "channel" }, "📢 Faqat asosiy kanalga"),
       h("option", { value: "none" }, "🔇 E’lonsiz"),
-      h("option", { value: "official" }, "🔒 Rasmiy guruh va kanalga")
+      h("option", { value: "official" }, "🔒 Asosiy kanal + rasmiy guruh")
     );
     const preview = h("div", { class: "adm-event-summary" },
       h("b", {}, `${ids.length} ta karta tanlandi`),
@@ -1518,13 +1518,22 @@
     qIn.oninput = () => { cm.q = qIn.value; clearTimeout(qt); qt = setTimeout(() => { cm.page = 1; loadCards(main); }, 280); };
 
     const stSel = h("select", { class: "adm-select", onchange: e => { cm.status = e.target.value; cm.page = 1; loadCards(main); } },
-      ...[ ["all", "Barchasi"], ["active", "Drop ochiq"], ["dropped", "Tushgan"], ["undropped", "Tushmagan"], ["inactive", "Nofaol"], ["event", "Event"], ["deleted", "Arxiv"] ]
+      ...[ ["all", "Barchasi"], ["active", "Drop ochiq"], ["dropped", "Tushgan"], ["undropped", "Tushmagan"], ["inactive", "Nofaol"], ["deleted", "Arxiv"] ]
         .map(([v, l]) => h("option", { value: v, selected: cm.status === v }, l))
     );
-    const rkSel = h("select", { class: "adm-select", onchange: e => { cm.rank = e.target.value; cm.page = 1; loadCards(main); } },
+    const rkSel = h("select", { class: "adm-select", onchange: e => {
+      cm.rank = e.target.value;
+      if (cm.rank === "__event__" || cm.rank.startsWith("__eventcat_")) cm.status = "all";
+      cm.page = 1;
+      renderCards(main);
+    } },
       h("option", { value: "" }, "Barcha rank"),
       h("option", { value: "__event__", selected: cm.rank === "__event__" }, "🎯 Event kartalari"),
-      ...A.ranks.map(r => h("option", { value: r.name, selected: cm.rank === r.name }, r.name))
+      ...A.eventCats.map(cat => {
+        const value = `__eventcat_${cat.id}__`;
+        return h("option", { value, selected: cm.rank === value }, `${cat.emoji || "🎯"} Event: ${cat.name}`);
+      }),
+      ...A.ranks.map(r => h("option", { value: r.name, selected: cm.rank === r.name }, `${r.emoji || ""} ${r.name}`.trim()))
     );
     const mdSel = h("select", { class: "adm-select", onchange: e => { cm.media = e.target.value; cm.page = 1; loadCards(main); } },
       h("option", { value: "" }, "Barcha tur"),

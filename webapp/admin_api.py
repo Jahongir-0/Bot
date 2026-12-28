@@ -835,12 +835,15 @@ async def admin_cards_list(request: web.Request) -> web.Response:
                 conds.append(Card.is_available.is_(True))
             elif status == "inactive":
                 conds.append(Card.is_available.is_(False))
-            elif status == "event":
-                conds.append(or_(Card.is_event_card.is_(True), Card.event_category_id.is_not(None)))
             elif status == "prize":
                 conds.append(or_(Card.card_state == "PRIZE", func.lower(Card.rarity) == "eternal"))
         if rarity == "__event__":
             conds.append(or_(Card.is_event_card.is_(True), Card.event_category_id.is_not(None)))
+        elif rarity.startswith("__eventcat_") and rarity.endswith("__"):
+            raw_id = rarity.removeprefix("__eventcat_").removesuffix("__")
+            if not raw_id.isdigit():
+                return web.json_response({"ok": False, "message": "Event turi noto‘g‘ri."}, status=400)
+            conds.extend((Card.event_category_id == int(raw_id), Card.is_event_card.is_(True)))
         elif rarity:
             conds.append(func.lower(Card.rarity) == rarity.lower())
         if media:

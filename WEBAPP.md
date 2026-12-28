@@ -36,7 +36,8 @@ Bosh admin doim kira oladi, boshqa adminlarga «💪 Kuchni o‘zgartirish» rux
 ### Limitli eventlar
 - Kartalar ro‘yxatida bir yoki bir nechta kartani tanlab, **Event qilish** tugmasi orqali bir xil nusxa, narx va muddat bilan bir vaqtda event yaratish mumkin.
 - Rank filtrida **Event kartalari** alohida tanlanadi.
-- Event e’loni manzili: guruhlar, userlar, ikkalasi, faqat asosiy kanal, rasmiy guruh/kanal yoki e’lonsiz.
+- Event e’loni manzili: asosiy kanal + guruhlar, asosiy kanal + userlar, uchtasi, faqat asosiy kanal, asosiy kanal + rasmiy guruh yoki e’lonsiz.
+- Rank filtrida **Event kartalari** bitta marta ko‘rinadi; uning ostida mavjud event turlari (masalan, Yangi yil) alohida nomi bilan tanlanadi.
 - Web app va botdagi admin event oqimi bir xil validatsiya va e’lon dispatchidan foydalanadi.
 
 ## ⚡ Tezkor karta qo‘shish (admin)

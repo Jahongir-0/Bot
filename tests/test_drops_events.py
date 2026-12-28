@@ -4,6 +4,7 @@ from zoneinfo import ZoneInfo
 import pytest
 from sqlalchemy import select, update
 
+from app import event_announcer
 from config.settings import get_settings
 from models.card import Card
 from models.limited_event import LimitedEvent
@@ -249,6 +250,46 @@ async def test_event_rank_filter_returns_event_category_cards(db_session):
     )
     assert total >= 1
     assert card.id in {item.id for item in filtered}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("target", ["groups", "users", "all"])
+async def test_event_dispatch_always_announces_channel_and_selected_audience(monkeypatch, target):
+    audience_calls = []
+    channel_calls = []
+
+    async def fake_audience(_bot, event_id, notify_admin_id=0, target="all"):
+        audience_calls.append((event_id, target))
+        return 1
+
+    async def fake_channel(event_id):
+        channel_calls.append(event_id)
+
+    monkeypatch.setattr(event_announcer, "announce_event", fake_audience)
+    from services.hub_service import HubService
+    monkeypatch.setattr(HubService, "announce_event", fake_channel)
+
+    sent = await event_announcer.dispatch_event_announcements(object(), [11, 12], target=target)
+
+    assert sent == 2
+    assert audience_calls == [(11, target), (12, target)]
+    assert channel_calls == [11, 12]
+
+
+@pytest.mark.asyncio
+async def test_silent_event_dispatch_does_not_announce_anywhere(monkeypatch):
+    called = False
+
+    async def fail_if_called(*_args, **_kwargs):
+        nonlocal called
+        called = True
+
+    monkeypatch.setattr(event_announcer, "announce_event", fail_if_called)
+    from services.hub_service import HubService
+    monkeypatch.setattr(HubService, "announce_event", fail_if_called)
+
+    assert await event_announcer.dispatch_event_announcements(object(), [13], target="none") == 0
+    assert not called
 
 
 @pytest.mark.asyncio

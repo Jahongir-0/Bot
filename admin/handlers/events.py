@@ -187,24 +187,37 @@ async def _render_evt_menu(callback: CallbackQuery) -> None:
         await EventService.close_expired(session)
         await session.commit()
         events = await EventService.get_recent_events(session, limit=8)
-    lines = ["🎁 <b>EVENTLAR — LIMITLI KARTALAR</b>\n"]
+    active_count = sum(1 for pair in events if pair[0].status == "active")
+    lines = [
+        "🎁 <b>EVENT MARKAZI</b>",
+        f"Faol: <b>{active_count}</b> · Oxirgi ko‘rsatiladi: <b>{len(events)}</b>\n",
+    ]
     if not events:
         lines.append("Hozircha eventlar yo‘q. ➕ tugmasi bilan yangi event boshlang.")
     for ev, card in events:
         lines.append(
             f"{_EVT_STATUS.get(ev.status, ev.status)} <b>#{ev.id} {esc(card.character_name)}</b> "
-            f"— {ev.sold_count}/{ev.total_copies} · tugash: {_local_dt(ev.ends_at):%d.%m %H:%M}"
+            f"— {ev.sold_count}/{ev.total_copies} · {_TARGET_SHORT.get(ev.target_scope, 'e’lon')} · "
+            f"{_local_dt(ev.ends_at):%d.%m %H:%M}"
         )
     await edit_or_answer(callback, "\n".join(lines), reply_markup=admin_evt_menu_kb(callback.from_user.id, events))
 
 
 _TARGET_LABELS = {
-    "groups": "🏰 Faqat guruhlarga",
-    "users": "👤 Faqat userlarga",
-    "all": "🌍 Guruh va userlarga",
+    "groups": "📢 Kanal + guruhlar",
+    "users": "📢 Kanal + userlar",
+    "all": "📢 Kanal + guruhlar + userlar",
     "channel": "📢 Faqat asosiy kanalga",
     "none": "🔇 E’lonsiz (jim yaratish)",
-    "official": "🔒 Faqat rasmiy guruh va kanal",
+    "official": "🔒 Asosiy kanal + rasmiy guruh",
+}
+_TARGET_SHORT = {
+    "groups": "kanal+guruhlar",
+    "users": "kanal+userlar",
+    "all": "kanal+guruhlar+userlar",
+    "channel": "kanal",
+    "none": "e’lonsiz",
+    "official": "kanal+rasmiy guruh",
 }
 
 
@@ -318,12 +331,16 @@ async def cb_admin_evt(callback: CallbackQuery, callback_data: AdminCb, state: F
             ranks = await GameplayService.get_rank_definitions(session)
         await state.update_data(candidate_mode=mode, candidate_page=callback_data.page)
         data = await state.get_data()
+        selected_ids = set(data.get("selected_card_ids") or [])
         titles = {"": "🎴 Oddiy kartalar", "ev": "🎯 Event kartalari", "sp": "🌌 Maxsus / Eternal kartalar"}
         if mode.startswith("rank-"):
             titles[mode] = f"🏅 {mode.split('-', 1)[1]} rank"
         title = titles.get(mode) or next((f"{c.emoji} {c.name}" for c in cats if f"cat{c.id}" == mode), "Event kartalari")
         text = (
-            f"🚀 <b>EVENT BOSHLASH</b> · {esc(title)}\nMos kartalar: <b>{total}</b> ta\nEventga qo‘yiladigan kartani tanlang:"
+            f"🚀 <b>EVENT BOSHLASH</b> · {esc(title)}\n"
+            f"Joriy bo‘lim: <b>{total}</b> ta mos karta\n"
+            f"Tanlangan: <b>{len(selected_ids)}</b> ta\n"
+            "Kartalarni bir nechta bosib tanlang, keyin pastdagi ✅ tugmani bosing."
             if total > 0
             else f"🚀 <b>EVENT BOSHLASH</b> · {esc(title)}\n\n📭 Bu bo‘limda mos karta yo‘q."
         )
@@ -363,7 +380,9 @@ async def cb_admin_evt(callback: CallbackQuery, callback_data: AdminCb, state: F
         await callback.answer(f"{len(selected)} ta karta tanlandi")
         await edit_or_answer(
             callback,
-            f"🚀 <b>KARTALARNI TANLANG</b>\nTanlangan: <b>{len(selected)}</b> ta",
+            f"🚀 <b>KARTALARNI TANLANG</b>\n"
+            f"Tanlangan: <b>{len(selected)}</b> ta\n"
+            "Yana karta bosish mumkin, tugmani qayta bossa tanlov olib tashlanadi.",
             reply_markup=admin_evt_candidates_kb(
                 admin_id, cards, page, total, 10, mode=mode, cats=cats,
                 show_special=_is_sup(callback.from_user), selected_ids=selected, ranks=ranks,
@@ -526,7 +545,8 @@ async def cb_admin_evt(callback: CallbackQuery, callback_data: AdminCb, state: F
             f"🎴 {esc(card.character_name)} ({esc(get_rarity_meta(card.rarity).name)}) · {esc(card.anime_name)}\n"
             f"📦 Sotilgan: <b>{ev.sold_count}/{ev.total_copies}</b>\n"
             f"💳 Narx: {'  /  '.join(prices)}\n"
-            f"⏳ Tugash: {_local_dt(ev.ends_at):%d.%m %H:%M}",
+            f"⏳ Tugash: {_local_dt(ev.ends_at):%d.%m %H:%M}\n"
+            f"📢 E’lon: {_TARGET_LABELS.get(ev.target_scope, ev.target_scope)}",
             reply_markup=admin_evt_detail_kb(admin_id, ev),
         )
 

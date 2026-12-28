@@ -125,37 +125,56 @@ async def dispatch_event_announcements(
     target: str = "all",
     notify_admin_id: int = 0,
 ) -> int:
-    """Bir yoki bir nechta eventni tanlangan auditoriyaga e'lon qiladi."""
+    """Asosiy kanal va tanlangan auditoriyaga eventlarni e'lon qiladi."""
     target = (target or "all").lower()
     sent = 0
-    if target in ("groups", "users", "all"):
-        for event_id in event_ids:
-            sent += await announce_event(bot, event_id, target=target)
-    elif target in ("channel", "official"):
-        from services.hub_service import HubService
+    if target == "none":
+        if notify_admin_id:
+            try:
+                await bot.send_message(
+                    notify_admin_id,
+                    f"🔇 <b>{len(event_ids)} ta event e’lonsiz boshlandi.</b>",
+                )
+            except Exception:
+                pass
+        return 0
 
-        if target == "official":
-            for event_id in event_ids:
-                await HubService.mark_new("event", event_id, official=True)
-        else:
-            for event_id in event_ids:
-                await HubService.announce_event(event_id)
+    from services.hub_service import HubService
+
+    async def _dispatch_one(event_id: int) -> int:
+        audience_task = (
+            announce_event(bot, event_id, target=target)
+            if target in ("groups", "users", "all")
+            else None
+        )
+        channel_task = (
+            HubService.mark_new("event", event_id, official=True)
+            if target == "official"
+            else HubService.announce_event(event_id)
+        )
+        audience_sent, _ = await asyncio.gather(
+            audience_task if audience_task is not None else asyncio.sleep(0, result=0),
+            channel_task,
+        )
+        return int(audience_sent or 0)
+
+    for event_id in event_ids:
+        sent += await _dispatch_one(event_id)
 
     if notify_admin_id:
         labels = {
-            "groups": "faqat guruhlarga",
-            "users": "faqat foydalanuvchilarga",
-            "all": "guruh va foydalanuvchilarga",
+            "groups": "asosiy kanal + guruhlar",
+            "users": "asosiy kanal + foydalanuvchilar",
+            "all": "asosiy kanal + guruhlar + foydalanuvchilar",
             "channel": "faqat asosiy kanalga",
             "official": "rasmiy kanal va guruhga",
-            "none": "e’lonsiz",
         }
         try:
             await bot.send_message(
                 notify_admin_id,
                 f"📢 <b>{len(event_ids)} ta event boshlandi.</b>\n"
                 f"Manzil: <b>{labels.get(target, target)}</b>"
-                + (f"\nYuborildi: <b>{sent}</b> ta chat" if target in ("groups", "users", "all") else ""),
+                + (f"\nShaxsiy/guruh chatlarga yuborildi: <b>{sent}</b>" if target in ("groups", "users", "all") else ""),
             )
         except Exception:
             pass

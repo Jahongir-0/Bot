@@ -297,11 +297,11 @@ class HubService:
             return
         target = str(ev.target_scope or "all").lower()
         scoped = bool(cfg.get("scoped", {}).get(f"event:{event_id}"))
-        if target not in ("channel", "official"):
+        if target not in ("channel", "groups", "users", "all", "official"):
             return
         if target == "official" and not scoped and not cfg.get("groups"):
             return
-        if target == "channel" and scoped:
+        if target != "official":
             scoped = False
         meta = get_rarity_meta(card.rarity)
         price = []
