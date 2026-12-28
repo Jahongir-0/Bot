@@ -96,7 +96,7 @@ def _details(card: Card, level: int, cfg: dict) -> dict:
     frame, perk = CardLevelService.level_frame_and_perk(level, top_level)
     return {
         "level": level, "max": top_level, "title": tr(CardLevelService.title_text(level)),
-        "frame": tr(frame), "perk": tr(perk), "power": CardLevelService.power(card.rarity, level, cfg),
+        "frame": tr(frame), "perk": tr(perk), "power": CardLevelService.power(card, level, cfg),
         "value": CardLevelService.rank_value_for_card(card, cfg.get("_rcfg") or {}),
         "code": card.card_code,
     }
@@ -1425,16 +1425,27 @@ async def me(request: web.Request) -> web.Response:
         offset = max(0, int(request.query.get("offset", 0)))
     except ValueError:
         offset = 0
+    query = request.query.get("q", "").strip()[:64]
+    rarity = request.query.get("rank", "").strip()[:64]
     tg = verify_init_data(request.headers.get("X-Init-Data", ""), request.app[TOKEN]) or {}
     async with get_session() as session:
         user = await _current_user(request, session)
         is_adm = await _is_webapp_admin(session, tg)
+        card_filters = [UserCard.user_id == user.id, UserCard.card_state == "OWNED"]
+        if query:
+            card_filters.append(or_(
+                Card.character_name.icontains(query, autoescape=True),
+                Card.anime_name.icontains(query, autoescape=True),
+                Card.card_code.icontains(query, autoescape=True),
+            ))
+        if rarity:
+            card_filters.append(func.lower(Card.rarity) == rarity.lower())
         rows = (
             await session.execute(
                 # bitta odamda har kartadan bitta nusxa bo'ladi (uq_user_cards_user_card)
                 select(Card, UserCard.id, UserCard.level, UserCard.is_locked, UserCard.is_favorite, UserCard.is_showcased)
                 .join(UserCard, UserCard.card_id == Card.id)
-                .where(UserCard.user_id == user.id, UserCard.card_state == "OWNED")
+                .where(*card_filters)
                 .order_by(Card.base_value.desc(), Card.id)
                 .offset(offset)
                 .limit(PAGE + 1)

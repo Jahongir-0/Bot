@@ -28,7 +28,7 @@ from utils.callback_data import (
     WishCb,
 )
 from keyboards.panel import ROOT_CATEGORIES
-from utils.constants import ADMIN_PERMISSION_SECTIONS, MEDIA_TYPES, PROFILE_BACKGROUNDS, PROFILE_FRAMES, get_pack_configs, get_rarity_meta
+from utils.constants import ADMIN_PERMISSION_SECTIONS, MEDIA_TYPES, PROFILE_BACKGROUNDS, PROFILE_FRAMES, get_pack_configs, get_rarity_meta, get_runtime_ranks
 
 
 def admin_v2_home_kb(owner_id: int, allowed_sections: Set[str]) -> InlineKeyboardMarkup:
@@ -142,7 +142,47 @@ def admin_v2_view_cards_kb(
     extras: Dict[int, str] | None = None,
 ) -> InlineKeyboardMarkup:
     b = InlineKeyboardBuilder()
-    _view_tabs_rows(b, owner_id, tab)
+    base_tab = tab.split(".", 1)[1] if tab[:3] in ("pm.", "pr.", "pe.") else tab
+    statuses = [
+        ("all", "Barchasi"), ("sent_group", "📤 Tushgan"), ("not_sent", "📥 Tushmagan"),
+        ("owned", "👤 Egasi bor"), ("unowned", "🆓 Egasiz"), ("in_auction", "🔨 Auksion"),
+        ("event", "🎯 Event"), ("prize", "🏆 Sovrin"), ("deleted", "🗑 Arxiv"),
+    ]
+    for i in range(0, len(statuses), 3):
+        b.row(*[
+            InlineKeyboardButton(
+                text=("✅ " if base_tab == key else "") + label,
+                callback_data=AdmV2Cb(owner_id=owner_id, sec="cards", act="view_tabs", ext=key, p=1).pack(),
+            )
+            for key, label in statuses[i:i + 3]
+        ])
+    b.row(*[
+        InlineKeyboardButton(
+            text=label,
+            callback_data=AdmV2Cb(owner_id=owner_id, sec="cards", act="view_tabs", ext=f"{prefix}.{base_tab}", p=1).pack(),
+        )
+        for prefix, label in (("pm", "🎬 Tur"), ("pr", "⭐ Rank"), ("pe", "🎯 Event turi"))
+    ])
+    if tab.startswith("pm."):
+        for i in range(0, 5, 3):
+            options = [("anime", "Anime"), ("manga", "Manga"), ("movie", "Kino"), ("cartoon", "Multfilm"), ("other", "Boshqa")][i:i + 3]
+            b.row(*[InlineKeyboardButton(
+                text=label,
+                callback_data=AdmV2Cb(owner_id=owner_id, sec="cards", act="view_tabs", ext=key, p=1).pack(),
+            ) for key, label in options])
+    elif tab.startswith("pr."):
+        ranks = get_runtime_ranks()
+        for i in range(0, len(ranks), 3):
+            b.row(*[InlineKeyboardButton(
+                text=f"{r.get('emoji', '⭐')} {r['name']}",
+                callback_data=AdmV2Cb(owner_id=owner_id, sec="cards", act="view_tabs", ext=f"ri.{index}", p=1).pack(),
+            ) for index, r in enumerate(ranks[i:i + 3], start=i)])
+    elif tab.startswith("pe."):
+        for event_id, name, emoji in _EVENT_TYPES_CACHE:
+            b.row(InlineKeyboardButton(
+                text=f"{emoji} {name}",
+                callback_data=AdmV2Cb(owner_id=owner_id, sec="cards", act="view_tabs", ext=f"evcat.{event_id}", p=1).pack(),
+            ))
     for c in cards:
         meta = get_rarity_meta(c.rarity)
         st = "🗑" if c.is_deleted else ("🎯" if c.is_event_card else ("🟢" if c.is_available else "🔴"))
@@ -326,6 +366,11 @@ def admin_v2_card_detail_kb(
         ))
     if direct_actions:
         b.row(*direct_actions)
+    if perm_ok(perms, "cards.edit", is_super) and perm_ok(perms, "cards.power", is_super):
+        b.row(InlineKeyboardButton(
+            text="💪 Kuchni o‘zgartirish",
+            callback_data=AdmV2Cb(owner_id=owner_id, sec="cards", act="edit_f", tid=card.id, ext="power").pack(),
+        ))
     if perm_ok(perms, "cards.level", is_super):
         b.row(
             InlineKeyboardButton(

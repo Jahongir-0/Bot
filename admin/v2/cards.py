@@ -37,7 +37,7 @@ from services.event_service import EventService
 from services.gameplay_service import GameplayService
 from utils import admin_nav
 from utils.callback_data import AdmV2Cb, AdminCb
-from utils.constants import MEDIA_TYPES, PAGE_SIZE, get_rarity_meta
+from utils.constants import MEDIA_TYPES, PAGE_SIZE, get_rarity_meta, get_runtime_ranks
 from utils.formatting import esc, format_card_about, format_card_block
 from utils.image_check import validate_image_url
 from utils.tg_helpers import NotCommandFilter, edit_or_answer, is_super_admin, safe_delete, send_card_message
@@ -118,15 +118,20 @@ async def _render_cards_tab(callback: CallbackQuery, tab: str, page: int) -> Non
     page = max(1, page)
     # pm.<oldingi> / pr.<oldingi>: media yoki rank tanlash paneli; ro'yxat esa oldingi filtr bo'yicha qoladi
     base_tab = tab.split(".", 1)[1] if tab[:3] in ("pm.", "pr.", "pe.") else tab
+    query_tab = base_tab
+    if base_tab.startswith("ri."):
+        ranks = get_runtime_ranks()
+        index = base_tab[3:]
+        query_tab = f"rank.{ranks[int(index)]['name']}" if index.isdigit() and int(index) < len(ranks) else "all"
     async with get_session() as session:
         from keyboards.v2 import set_event_types
         from services.event_type_service import EventTypeService
 
         set_event_types([(c.id, c.name, c.emoji) for c in await EventTypeService.list_all(session)])
-        cards, total = await AdminService.get_v2_cards_by_tab(session, tab=base_tab, page=page, page_size=PAGE_SIZE)
+        cards, total = await AdminService.get_v2_cards_by_tab(session, tab=query_tab, page=page, page_size=PAGE_SIZE)
         if not cards and total > 0 and page > 1:
             page = max(1, -(-total // PAGE_SIZE))  # oxirgi sahifa
-            cards, total = await AdminService.get_v2_cards_by_tab(session, tab=base_tab, page=page, page_size=PAGE_SIZE)
+            cards, total = await AdminService.get_v2_cards_by_tab(session, tab=query_tab, page=page, page_size=PAGE_SIZE)
         counts = await AdminService.card_tab_counts(session)
         ids = [c.id for c in cards]
         owners = await AdminService.card_owner_counts(session, ids)
@@ -143,10 +148,10 @@ async def _render_cards_tab(callback: CallbackQuery, tab: str, page: int) -> Non
     admin_nav.remember(owner, "view_tabs", ext=base_tab, p=page)
     mode = admin_nav.get_mode(owner)
     if base_tab.startswith("evcat."):
-        ev_name = next((f"{e} {n}" for i, n, e in __import__("keyboards.v2", fromlist=["EVENT_TYPES_CACHE"]).EVENT_TYPES_CACHE if f"evcat.{i}" == base_tab), "EVENT")
+        ev_name = next((f"{e} {n}" for i, n, e in __import__("keyboards.v2", fromlist=["_EVENT_TYPES_CACHE"])._EVENT_TYPES_CACHE if f"evcat.{i}" == base_tab), "EVENT")
         title = f"EVENT KARTALARI · {ev_name}"
-    elif base_tab.startswith("rank."):
-        title = f"{base_tab.split('.', 1)[1].upper()} RANKDAGI KARTALAR"
+    elif query_tab.startswith("rank."):
+        title = f"{esc(query_tab.split('.', 1)[1].upper())} RANKDAGI KARTALAR"
     else:
         title = _TAB_TITLES.get(base_tab, base_tab.upper())
     txt = (
@@ -386,9 +391,13 @@ async def _build_v2_card_detail_text(session, card: Card) -> str:
     except Exception:
         analytics = {}
     max_lvl = 10
+    power_line = ""
     try:
         cfg = await CardLevelService.get_config(session)
         max_lvl = max(1, int(cfg.get("max_level", 10)))
+        power = CardLevelService.power(card, 1, cfg)
+        manual = str(card.id) in cfg.get("_power_over", {})
+        power_line = f"\n💪 <b>Kuch (1-daraja):</b> {power:,} ({'qo‘lda' if manual else 'avto'})"
     except Exception:
         pass
 
@@ -432,13 +441,13 @@ async def _build_v2_card_detail_text(session, card: Card) -> str:
             f"{format_card_block(card, show_status=True, owner_name=owner_preview)}\n"
             f"📤 <b>Tashlangan:</b> {drops_sent} marta{acq_line}\n"
             f"🗓 <b>Oxirgi olingan sana:</b> <code>{claimed_dt}</code>"
-            f"{preset_line}{an_block}\n"
+            f"{power_line}{preset_line}{an_block}\n"
             f"🆔 <b>Card DB ID:</b> <code>{card.id}</code>"
         )
         return text[:1000]
     except Exception:
         logger.exception("card_det: matn tuzilmadi (card %s)", card.id)
-        return f"🎴 <b>{esc(card.character_name)}</b>\n📺 {esc(card.anime_name)}{preset_line}\n🆔 Card DB ID: <code>{card.id}</code>"
+        return f"🎴 <b>{esc(card.character_name)}</b>\n📺 {esc(card.anime_name)}{power_line}{preset_line}\n🆔 Card DB ID: <code>{card.id}</code>"
 
 
 @router.callback_query(AdmV2Cb.filter((F.sec == "cards") & (F.act == "card_det")))

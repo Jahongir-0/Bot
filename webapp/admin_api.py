@@ -240,7 +240,10 @@ def _pack_card_admin(
         "owners_count": len(owners),
         "top_level": top_lv,
         "top_owners": top_owners,
-        "power": CardLevelService.power(card.rarity, top_lv or int(getattr(card, "preset_level", 1) or 1), lvl_cfg) if lvl_cfg else 0,
+        "power": CardLevelService.power(card, top_lv or int(getattr(card, "preset_level", 1) or 1), lvl_cfg) if lvl_cfg else 0,
+        "power_level": top_lv or int(getattr(card, "preset_level", 1) or 1),
+        "power_base": CardLevelService.power(card, 1, lvl_cfg) if lvl_cfg else 0,
+        "power_override": (lvl_cfg.get("_power_over") or {}).get(str(card.id)) if lvl_cfg else None,
         "created_at": ensure_utc(card.created_at).isoformat() if card.created_at else "",
     }
 
@@ -837,6 +840,15 @@ async def admin_cards_list(request: web.Request) -> web.Response:
                 conds.append(Card.is_available.is_(False))
             elif status == "prize":
                 conds.append(or_(Card.card_state == "PRIZE", func.lower(Card.rarity) == "eternal"))
+            elif status in ("owned", "unowned"):
+                has_owner = select(UserCard.id).where(
+                    UserCard.card_id == Card.id, UserCard.card_state == "OWNED"
+                ).exists()
+                conds.append(has_owner if status == "owned" else ~has_owner)
+            elif status == "auction":
+                conds.append(select(Auction.id).where(
+                    Auction.card_id == Card.id, Auction.status == "active"
+                ).exists())
         if rarity == "__event__":
             conds.append(or_(Card.is_event_card.is_(True), Card.event_category_id.is_not(None)))
         elif rarity.startswith("__eventcat_") and rarity.endswith("__"):
@@ -1012,7 +1024,7 @@ async def admin_cards_batch(request: web.Request) -> web.Response:
 async def admin_card_update(request: web.Request) -> web.Response:
     cid = int(request.match_info["card_id"])
     async with get_session() as session:
-        tg, _is_super, _perms = await _require_admin(request, session, "cards.edit")
+        tg, is_super, perms = await _require_admin(request, session, "cards.edit")
         card = await session.get(Card, cid)
         if card is None:
             raise web.HTTPNotFound(text="Karta topilmadi.")
@@ -1020,11 +1032,20 @@ async def admin_card_update(request: web.Request) -> web.Response:
             body = await request.json()
         except Exception:
             return web.json_response({"ok": False, "message": "Noto‘g‘ri ma’lumot."}, status=400)
+        if "power_override" in body and not perm_ok(perms, "cards.power", is_super):
+            raise web.HTTPForbidden(text="Kuchni o‘zgartirish uchun ruxsat yo‘q.")
         ranks = await GameplayService.get_rank_definitions(session)
         sync_runtime_ranks(ranks)
         tok = set_current_admin(int(tg["id"]))
         old_image_ref = str(card.image or "")
         try:
+            if "power_override" in body:
+                raw_power = body["power_override"]
+                if isinstance(raw_power, bool) or not (
+                    raw_power is None or isinstance(raw_power, int)
+                ):
+                    raise ValueError("Kuch butun son bo‘lishi kerak.")
+                await CardLevelService.set_card_power(session, cid, raw_power or None)
             if "name" in body and str(body["name"]).strip():
                 card.character_name = normalize_name(str(body["name"]))[:128]
             if "anime" in body and str(body["anime"]).strip():

@@ -1518,7 +1518,7 @@
     qIn.oninput = () => { cm.q = qIn.value; clearTimeout(qt); qt = setTimeout(() => { cm.page = 1; loadCards(main); }, 280); };
 
     const stSel = h("select", { class: "adm-select", onchange: e => { cm.status = e.target.value; cm.page = 1; loadCards(main); } },
-      ...[ ["all", "Barchasi"], ["active", "Drop ochiq"], ["dropped", "Tushgan"], ["undropped", "Tushmagan"], ["inactive", "Nofaol"], ["deleted", "Arxiv"] ]
+      ...[ ["all", "Barcha holatlar"], ["active", "🟢 Drop ochiq"], ["dropped", "📤 Tushgan"], ["undropped", "📥 Tushmagan"], ["owned", "👤 Egasi bor"], ["unowned", "🆓 Egasiz"], ["auction", "🔨 Auksionda"], ["prize", "🏆 Sovrin"], ["inactive", "🔒 Nofaol"], ["deleted", "🗑 Arxiv"] ]
         .map(([v, l]) => h("option", { value: v, selected: cm.status === v }, l))
     );
     const rkSel = h("select", { class: "adm-select", onchange: e => {
@@ -1540,10 +1540,14 @@
       ...MEDIA_TYPES.map(m => h("option", { value: m, selected: cm.media === m }, m))
     );
     const sortSel = h("select", { class: "adm-select", onchange: e => { cm.sort = e.target.value; cm.page = 1; loadCards(main); } },
-      ...[ ["newest", "Yangi"], ["oldest", "Eski"], ["value_desc", "Qimmat"], ["dropped_desc", "Ko‘p tushgan"], ["name_asc", "A–Z"] ]
+      ...[ ["newest", "Yangi"], ["oldest", "Eski"], ["value_desc", "Qimmat"], ["value_asc", "Arzon"], ["dropped_desc", "Ko‘p tushgan"], ["name_asc", "A–Z"], ["anime", "Anime A–Z"] ]
         .map(([v, l]) => h("option", { value: v, selected: cm.sort === v }, l))
     );
     const filters = h("div", { class: "cm-filters" }, qIn, stSel, rkSel, mdSel, sortSel,
+      h("button", { class: "adm-btn ghost sm", onclick: () => {
+        Object.assign(cm, {q: "", status: "all", rank: "", media: "", anime: "", sort: "newest", page: 1});
+        renderCards(main);
+      } }, "✖ Filtrlarni tozalash"),
       h("button", { class: "adm-btn ghost sm", onclick: () => {
         if (cm.selected.size === cm.cards.length && cm.cards.length) cm.selected.clear();
         else cm.cards.forEach(c => cm.selected.add(c.id));
@@ -1691,6 +1695,13 @@
         is_available: Boolean(c.is_available),
         image_ref: c.image_ref || "",
       };
+      const canEditPower = Boolean(A.meta?.is_super || (A.meta?.perms || []).some(p => ["*", "cards", "cards.power"].includes(p)));
+      const powerInput = h("input", {
+        class: "adm-input adm-num", type: "number", min: "0", max: "1000000000",
+        value: c.power_override ?? "", placeholder: `Avto: ${fmtNum(c.power_base)}`,
+        disabled: !canEditPower,
+        oninput: e => { form.power_override = e.target.value === "" ? null : Number(e.target.value); },
+      });
       const preview = imgEl(c.img, "adm-ed-img", cName);
       const replaceFile = h("input", { type: "file", accept: "image/*", hidden: true });
       const nameInput = h("input", { class: "adm-input", value: form.name, oninput: e => { form.name = e.target.value; } });
@@ -1734,6 +1745,7 @@
           field("Rank", h("select", { class: "adm-select", onchange: e => { form.rarity = e.target.value; } },
             ...A.ranks.map(r => h("option", { value: r.name, selected: form.rarity === r.name }, r.name))
           )),
+          field(`💪 Kuch (Lvl ${c.power_level}): ${fmtNum(c.power)} · 1-daraja: ${fmtNum(c.power_base)}`, powerInput),
           field("Narx", h("input", { class: "adm-input adm-num", type: "number", value: form.base_value, oninput: e => { form.base_value = Number(e.target.value || 0); } })),
           field("Drop limit", h("input", { class: "adm-input adm-num", type: "number", value: form.drop_limit, oninput: e => { form.drop_limit = Number(e.target.value || 0); } })),
           field("Vazn (weight)", h("input", { class: "adm-input adm-num", type: "number", value: form.drop_weight, oninput: e => { form.drop_weight = Number(e.target.value || 0); } })),
@@ -1876,6 +1888,10 @@
         if (nextCard) openCardEditor(nextCard.id, idxInPage + 1, main);
       } }, "Keyingi ›");
       const saveBtn = h("button", { class: "adm-btn ok", onclick: async () => {
+        if ("power_override" in form && form.power_override !== null &&
+            (!Number.isInteger(form.power_override) || form.power_override < 0 || form.power_override > 1000000000)) {
+          return notify("Kuch 0 dan 1 000 000 000 gacha butun son bo‘lishi kerak.");
+        }
         saveBtn.disabled = true;
         try {
           await admApi(`/api/admin/cards/${cardId}`, "PUT", form);
