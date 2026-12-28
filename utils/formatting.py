@@ -110,6 +110,7 @@ def format_card_block(
         f"📺 {esc(mtype)}: <b>{esc(card.anime_name)}</b>",
         (f"🎯 Event: {esc(_event_label(card))}" if getattr(card, "event_category_id", None) else f"⭐ Rank: {meta.emoji} <b>{esc(meta.name)}</b>"),
         f"💎 Qiymati: <b>{fmt_coins(card.base_value)}</b> 🪙",
+        f"🧬 Tur: <b>{_element_label(card)}</b>",
         f"🆔 Serial: <code>{serial_str}</code> · <code>{esc(card.card_code)}</code>",
         f"📦 Holati: {cstate}",
     ]
@@ -541,6 +542,7 @@ def format_card_with_owners(
         f"{esc(media_part)}",
         "",
         f"{meta.emoji} <b>{esc(rank_upper)}</b>　💎 {fmt_coins(shown_coins)} 🪙",
+        f"🧬 Tur　{_element_label(card)}",
         "",
         "━━━━━━━━━━━━━━━━━━━━",
     ]

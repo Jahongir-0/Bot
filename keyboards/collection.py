@@ -372,7 +372,11 @@ def card_detail_kb(
             InlineKeyboardButton(
                 text="🎁 SOVG‘A QILISH",
                 callback_data=GiveCb(owner_id=owner_id, action="gift", user_card_id=user_card_id).pack(),
-            )
+            ),
+            InlineKeyboardButton(
+                text="💸 USERGA SOTISH",
+                callback_data=GiveCb(owner_id=owner_id, action="sell", user_card_id=user_card_id).pack(),
+            ),
         )
         builder.row(
             InlineKeyboardButton(

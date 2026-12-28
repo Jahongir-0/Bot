@@ -10,17 +10,15 @@ from aiogram.utils.keyboard import InlineKeyboardBuilder
 from admin.filters import IsAdminFilter
 from admin.handlers.common import AdminStates, _AdminRbacCallbackMiddleware
 from database.session import get_session
-from keyboards.admin import admin_settings_kb
 from services.admin_service import AdminService
 from services.coin_gift_service import CoinGiftService
 from services.community_service import CommunityService
 from services.gameplay_service import GameplayService
-from services.ranking_service import RankingService
 from services.settings_service import SettingsService
 from services.welcome_bonus_service import WelcomeBonusService
 from utils import admin_nav
 from utils.callback_data import AdminCb
-from utils.constants import RankingMode, get_rarity_meta
+from utils.constants import get_rarity_meta
 from utils.formatting import esc
 from utils.tg_helpers import NotCommandFilter, edit_or_answer
 
@@ -29,13 +27,6 @@ router = Router(name="admin_bot_settings")
 router.message.filter(IsAdminFilter())
 router.callback_query.filter(IsAdminFilter())
 router.callback_query.middleware(_AdminRbacCallbackMiddleware())
-
-
-_RANKING_MODE_LABELS = {
-    RankingMode.WEIGHTED.value: "⚖️ Rank vazni bo‘yicha",
-    RankingMode.UNIQUE_FIRST.value: "✨ Noyob kartalar birinchi",
-    RankingMode.TOTAL_CARDS.value: "🎴 Jami kartalar soni",
-}
 
 
 _DAILY_FIELD_LABELS = {
@@ -69,54 +60,14 @@ def _settings_cancel_kb(owner_id: int, action: str = "view") -> InlineKeyboardMa
     return b.as_markup()
 
 
-async def _render_settings_home(target, owner_id: int) -> None:
-    # Admin boshqa bo'limdan (Drop, Karta, Coin, Foydalanuvchi...) kirgan bo'lsa, umumiy sozlamalar ro'yxati
-    # EMAS, o'sha bo'lim menyusiga qaytariladi. Umumiy ro'yxat faqat «Tizim» bo'limidan ochiladi.
+async def _render_settings_home(target, owner_id: int, default: str = "system") -> None:
+    """Sozlama saqlangach admin kirgan bo'lim menyusiga qaytariladi (alohida umumiy ro'yxat yo'q)."""
     from keyboards.panel import PANEL, panel_kb, panel_text
     from utils import admin_nav
 
     origin = admin_nav.get_origin(owner_id)
-    if origin and origin != "system" and origin in PANEL:
-        await edit_or_answer(target, panel_text(origin), reply_markup=panel_kb(owner_id, origin, None))
-        return
-    from utils.constants import get_rank_name_by_order
-
-    async with get_session() as session:
-        rank_mode = await SettingsService.get_ranking_mode(session)
-        ref_cfg = await SettingsService.get_referral_config(session)
-        grp_cfg = await SettingsService.get_group_reward_config(session)
-        welcome_coins = await WelcomeBonusService.get_amount(session)
-        dcfg = await SettingsService.get_daily_config(session)
-        gcfg = await GameplayService.get_game_config(session)
-        maint = await SettingsService.get_value(session, "maintenance", {"enabled": False})
-
-    maint_on = bool(isinstance(maint, dict) and maint.get("enabled"))
-    pack_lim = max(0, int(gcfg.get("pack_daily_limit", 1)))
-    r3_name = get_rank_name_by_order(3, "Epic")
-    r3_meta = get_rarity_meta(r3_name)
-    mode_lbl = _RANKING_MODE_LABELS.get(rank_mode, rank_mode)
-    if not grp_cfg["enabled"]:
-        group_reward_txt = "🔴 o‘chiq"
-    else:
-        amount_txt = f"a’zo × {grp_cfg['per_member_coins']:,} 🪙" if grp_cfg["per_member"] else f"{grp_cfg['flat_coins']:,} 🪙"
-        card_txt = f" + {r3_meta.emoji} 1 {esc(r3_name)}" if grp_cfg["give_epic_card"] else ""
-        group_reward_txt = f"{amount_txt}{card_txt} (kamida {grp_cfg['min_members']} a’zo)"
-    pack_txt = f"<b>{pack_lim}</b> marta/kun" if pack_lim > 0 else "🔴 O‘chirilgan (0)"
-    lines = [
-        "⚙️ <b>BOT SOZLAMALARI</b>\n━━━━━━━━━━━━━━━",
-        f"🎁 <b>Paket limiti (/pack):</b> {pack_txt}",
-        f"🎉 <b>Kunlik bonus:</b> {dcfg['base_coins']} 🪙 (+{dcfg['streak_step']}/kun, max +{dcfg['max_streak_bonus']}, umumiy chegara {dcfg['max_total_coins']:,})",
-        f"🤝 <b>Referal:</b> {ref_cfg['inviter_coins']:,} 🪙 / {ref_cfg['invitee_coins']:,} 🪙",
-        f"🆕 <b>Yangi foydalanuvchi bonusi:</b> {welcome_coins:,} 🪙",
-        f"🏰 <b>Guruhga qo‘shish:</b> {group_reward_txt}",
-        f"🏆 <b>Reyting tartibi:</b> {esc(mode_lbl)}",
-        f"🛠 <b>Texnik rejim:</b> {'🔴 Yoqilgan' if maint_on else '🟢 O‘chirilgan'}",
-    ]
-    await edit_or_answer(
-        target,
-        "\n".join(lines),
-        reply_markup=admin_settings_kb(owner_id, rank_mode, maint_on, pack_daily_limit=pack_lim),
-    )
+    key = origin if origin in PANEL else default
+    await edit_or_answer(target, panel_text(key), reply_markup=panel_kb(owner_id, key, None))
 
 
 async def _render_daily_menu(target, owner_id: int) -> None:
@@ -390,24 +341,6 @@ async def cb_admin_settings(callback: CallbackQuery, callback_data: AdminCb, sta
         return
 
     await state.clear()
-    async with get_session() as session:
-        if act == "set_rank":
-            if callback_data.extra in {m.value for m in RankingMode}:
-                await SettingsService.set_ranking_mode(session, callback_data.extra)
-                await AdminService.log_action(
-                    session, owner_id, "set_ranking_mode", "settings", "ranking_mode", {"mode": callback_data.extra}
-                )
-                await session.commit()
-                RankingService.invalidate_cache()
-                await callback.answer("🏆 Reyting tartibi yangilandi!")
-        elif act == "maint_tog":
-            maint = await SettingsService.get_value(session, "maintenance", {"enabled": False})
-            maint = dict(maint) if isinstance(maint, dict) else {"enabled": False}
-            maint["enabled"] = not bool(maint.get("enabled", False))
-            await SettingsService.set_value(session, "maintenance", maint)
-            await session.commit()
-            await callback.answer("🛠 Texnik rejim o‘zgartirildi!")
-
     await _render_settings_home(callback, owner_id)
 
 
