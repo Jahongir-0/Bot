@@ -317,7 +317,13 @@ class UserService:
         «Tekshir -> keyin ber» amallarida (bonus, limit, daraja) bot va WebApp'dan bir vaqtda
         kelgan ikki so'rov mukofotni ikki marta olmasligi uchun.
         """
-        return await session.get(User, user_id, with_for_update=True, populate_existing=True)
+        # FOR NO KEY UPDATE: shu userga bog'langan yozuvlar (tranzaksiya, jurnal) qo'shish to'silmaydi
+        return await session.get(
+            User,
+            user_id,
+            with_for_update={"key_share": True},
+            populate_existing=True,
+        )
 
     @staticmethod
     async def credit_coins(

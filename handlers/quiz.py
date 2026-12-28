@@ -240,7 +240,7 @@ async def cb_quiz_hist(callback: CallbackQuery, db_user: User) -> None:
 async def msg_reply_quiz_answer(message: Message, db_user: User) -> None:
     """Viktorina e'loniga reply qilib yozilgan javobni tekshiradi."""
     replied = message.reply_to_message
-    if replied is None or replied.from_user is None or not replied.from_user.is_bot:
+    if replied is None or replied.from_user is None or replied.from_user.id != message.bot.id:
         return
     rtxt = replied.text or ""
     if "YANGI VIKTORINA BOSHLANDI" not in rtxt:

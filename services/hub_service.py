@@ -684,7 +684,9 @@ class HubService:
             cfg = await HubService.get_config(session)
             if not cfg["tournament_enabled"] and not force:
                 return False
-            if not force and (cfg["last_tournament"] == wk or now_t.weekday() != 6 or now_t.hour < 22):
+            if cfg["last_tournament"] == wk:
+                return False  # bir haftaning sovrini faqat bir marta to'lanadi (qo'lda bosilsa ham)
+            if not force and (now_t.weekday() != 6 or now_t.hour < 22):
                 return False
             users = (await session.execute(select(User).where(User.stats.is_not(None), User.is_banned.is_(False)).limit(20000))).scalars().all()
             ranked = []

@@ -43,6 +43,15 @@ Tekshirilmagan qoldi: services/gameplay_service.py (rank/sezon/quiz qismi) — 4
 - Stars: VIP ikki marta berilishi va daraja uchun ortiqcha to‘lov qaytarilmasligi tuzatildi
 - Passiv daromad, vazifa, obuna bonusi, kunlik, paket limiti, daraja oshirish, coin yuborish: foydalanuvchi qatori qulflanadi
 
+## 5-bosqich
+- Turnirni qo‘lda qayta bosish sovrinni ikki marta to‘lardi; quiz javobi faqat shu botning e’loniga qabul qilinadi
+- Tekshirildi, o‘zgarish kerak bo‘lmadi: admin ruxsatlari faqat bosh admin qo‘lida; admin.js DOM builder ishlatadi (innerHTML yo‘q); WebApp so‘rov yo‘llari serverdagi 105 manzilga mos
+## 6-bosqich
+- O‘z o‘zgarishlari qayta ko‘rildi; qator qulfi FOR NO KEY UPDATE ga o‘tkazildi
+- Kutubxonasiz bajarilgan sof mantiq (ruxsat, debounce, XP nomi, o‘zbekcha aniqlash) o‘tdi; pytest hali ishga tushirilmagan
+## KEYINGI QADAM
+Copilot testlarni ishga tushirsin; xato matnlarini shu yerga tashlang. Shundan keyin dizayn va 5.0.
+
 ## Keyingi bosqichlar
 - [x] 2: drop, scheduler, event (quyida)
 - [x] 3: iqtisod (Stars to‘lovi va paketlar hali to‘liq ko‘rilmagan)

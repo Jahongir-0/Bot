@@ -308,7 +308,12 @@ async def cb_hub_force(callback: CallbackQuery, callback_data: AdmV2Cb, admin_pe
         await callback.answer("📅 Kunlik top kanalga yuborildi." if ok else "Kanal qo‘shilmagan yoki yuborilmadi.", show_alert=True)
     else:
         ok = await HubService.run_tournament(force=True)
-        await callback.answer("🏆 Turnir natijasi yuborildi (sovrinlar berildi)." if ok else "Yuborilmadi.", show_alert=True)
+        await callback.answer(
+            "🏆 Turnir natijasi yuborildi (sovrinlar berildi)."
+            if ok
+            else "Yuborilmadi: bu haftaning sovrinlari allaqachon berilgan yoki tizim tayyor emas.",
+            show_alert=True,
+        )
 
 
 # ====================================================================== manba statistikasi
