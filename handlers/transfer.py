@@ -319,6 +319,12 @@ async def fsm_give_price(message: Message, state: FSMContext, db_user: User) -> 
         await message.bot.send_message(res.to_user.telegram_id, text, reply_markup=markup)
     except Exception:
         logger.info("Sotuv taklifi xaridorga yetmadi: %s", res.to_user.telegram_id, exc_info=True)
+        async with get_session() as session:
+            cancelled = await TransferService.cancel_transfer(session, res.transfer.id, db_user.id)
+            if cancelled.success:
+                await session.commit()
+            else:
+                await session.rollback()
         await message.answer("❌ Xaridorga xabar yetib bormadi. U botni ishga tushirgan bo‘lishi kerak.")
         return
     await message.answer("📨 Sotuv taklifi xaridorga yuborildi. Javobini kuting (15 daqiqa).")
