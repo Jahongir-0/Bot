@@ -423,6 +423,63 @@ async def test_card_photo_rate_limit_is_not_converted_to_text():
 
 
 @pytest.mark.asyncio
+async def test_channel_photo_rate_limit_retries_without_text_fallback(monkeypatch):
+    from services.hub_service import HubService
+
+    method = SendPhoto(chat_id=1, photo="image")
+    attempts = 0
+    waits = []
+
+    async def fake_sleep(delay):
+        waits.append(delay)
+
+    class RateLimitedBot:
+        async def send_photo(self, *_args, **_kwargs):
+            nonlocal attempts
+            attempts += 1
+            if attempts == 1:
+                raise TelegramRetryAfter(method=method, message="limit", retry_after=2)
+            return SimpleNamespace(message_id=7)
+
+        async def send_message(self, *_args, **_kwargs):
+            pytest.fail("A rate-limited photo must not fall back to text")
+
+    monkeypatch.setattr("services.hub_service.asyncio.sleep", fake_sleep)
+    msg = await HubService.send_to_chat(RateLimitedBot(), 1, "caption", photo="image")
+    assert msg.message_id == 7
+    assert attempts == 2
+    assert waits == [2.5]
+
+
+@pytest.mark.asyncio
+async def test_event_channel_failure_is_reported_after_other_channels(monkeypatch):
+    from services import hub_service
+    from services.hub_service import HubService
+
+    calls = []
+
+    @asynccontextmanager
+    async def test_session():
+        yield object()
+
+    async def fake_config(_session):
+        return {"channels": [{"id": 1}, {"id": 2}]}
+
+    async def fake_send(_bot, chat_id, *_args):
+        calls.append(chat_id)
+        return None if chat_id == 1 else SimpleNamespace(message_id=7)
+
+    monkeypatch.setattr(hub_service, "_bot", object())
+    monkeypatch.setattr("database.session.get_session", test_session)
+    monkeypatch.setattr(HubService, "get_config", fake_config)
+    monkeypatch.setattr(HubService, "send_to_chat", fake_send)
+
+    with pytest.raises(RuntimeError, match="1 ta kanal"):
+        await HubService.post_to_channels("event", raise_on_failure=True)
+    assert calls == [1, 2]
+
+
+@pytest.mark.asyncio
 async def test_event_card_is_reserved_and_sold_with_coins_without_reward(db_session):
     ev, card = await _event(db_session, copies=2, coins=500)
     assert card.is_event_card and card.limited_copies == 2
