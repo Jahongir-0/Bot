@@ -57,6 +57,7 @@ async def cb_admin_users_menu(callback: CallbackQuery, state: FSMContext) -> Non
 
 
 async def _show_admin_users_list(callback: CallbackQuery, filter_mode: str, page: int) -> None:
+    page = max(1, page)
     if filter_mode == "srch":  # qidiruv natijalaridan kirib qaytilganda — oxirgi natijalar (o'sha sahifa)
         from utils import admin_nav
 
@@ -96,6 +97,33 @@ async def _show_admin_users_list(callback: CallbackQuery, filter_mode: str, page
 @router.callback_query(AdminCb.filter((F.section == "users") & (F.action == "list")))
 async def cb_admin_users_list(callback: CallbackQuery, callback_data: AdminCb) -> None:
     await _show_admin_users_list(callback, callback_data.extra or "all", callback_data.page)
+
+
+@router.callback_query(AdminCb.filter((F.section == "users") & (F.action == "jump")))
+async def cb_admin_users_page_jump(callback: CallbackQuery, callback_data: AdminCb, state: FSMContext) -> None:
+    await state.set_state(AdminStates.user_page_jump)
+    await state.update_data(owner_tg_id=callback.from_user.id, page_filter=callback_data.extra or "all")
+    await callback.answer()
+    await callback.message.answer(
+        f"🔢 Sahifa raqamini yozing. Hozir: {callback_data.page}-sahifa.\n<i>Bekor: /cancel</i>"
+    )
+
+
+@router.message(AdminStates.user_page_jump, NotCommandFilter())
+async def fsm_admin_users_page_jump(message: Message, state: FSMContext, admin_perms: set | None = None) -> None:
+    data = await state.get_data()
+    if data.get("owner_tg_id") != message.from_user.id:
+        return
+    if not has_admin_perm(message.from_user, admin_perms, "users"):
+        await state.clear()
+        await message.answer("⛔ Bu bo‘limga ruxsatingiz yo‘q.")
+        return
+    raw = (message.text or "").strip()
+    if not raw.isascii() or not raw.isdigit() or len(raw) > 9 or int(raw) < 1:
+        await message.answer("⚠️ Musbat sahifa raqamini yozing.")
+        return
+    await state.clear()
+    await _show_admin_users_list(message, data.get("page_filter") or "all", int(raw))
 
 
 async def _notify_user_ban_status(bot, tg_id: int, banned: bool, reason: str = "", hours: Optional[int] = None) -> None:
@@ -381,12 +409,13 @@ async def _render_user_search(target, owner: int, q: str, page: int = 1) -> None
         await edit_or_answer(target, "❌ Foydalanuvchi topilmadi.", reply_markup=admin_users_menu_kb(owner))
         return
     admin_nav.set_search(owner, "user", q)
-    admin_nav.remember_users_list(owner, "srch", page)  # profildan «orqaga» shu sahifaga qaytaradi
     if len(matches) == 1:
+        admin_nav.remember_users_list(owner, "srch", 1)
         await _render_admin_user(target, owner, matches[0].id)
         return
     pages = max(1, -(-len(matches) // USER_SEARCH_PAGE))
     page = max(1, min(page, pages))
+    admin_nav.remember_users_list(owner, "srch", page)  # profildan «orqaga» shu sahifaga qaytaradi
     chunk = matches[(page - 1) * USER_SEARCH_PAGE : page * USER_SEARCH_PAGE]
     b = InlineKeyboardBuilder()
     for u in chunk:
@@ -400,7 +429,7 @@ async def _render_user_search(target, owner: int, q: str, page: int = 1) -> None
     nav = []
     if page > 1:
         nav.append(InlineKeyboardButton(text="⬅️", callback_data=AdminCb(owner_id=owner, section="users", action="list", extra="srch", page=page - 1).pack()))
-    nav.append(InlineKeyboardButton(text=f"📄 {page}/{pages}", callback_data=AdminCb(owner_id=owner, section="users", action="list", extra="srch", page=page).pack()))
+    nav.append(InlineKeyboardButton(text=f"📄 {page}/{pages}", callback_data=AdminCb(owner_id=owner, section="users", action="jump", extra="srch", page=page).pack()))
     if page < pages:
         nav.append(InlineKeyboardButton(text="➡️", callback_data=AdminCb(owner_id=owner, section="users", action="list", extra="srch", page=page + 1).pack()))
     b.row(*nav)

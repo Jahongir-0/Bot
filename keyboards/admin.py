@@ -191,7 +191,7 @@ def admin_users_list_kb(
     nav.append(
         InlineKeyboardButton(
             text=f"{page}/{total_pages}",
-            callback_data=AdminCb(owner_id=owner_id, section="users", action="list", extra=filter_mode, page=page).pack(),
+            callback_data=AdminCb(owner_id=owner_id, section="users", action="jump", extra=filter_mode, page=page).pack(),
         )
     )
     if page < total_pages:
@@ -429,7 +429,7 @@ def admin_groups_list_kb(
         ext_val = filter_mode if section == "groups" else ""
         if page > 1:
             nav.append(InlineKeyboardButton(text="⬅️", callback_data=AdminCb(owner_id=owner_id, section=section, action=act_list, extra=ext_val, page=page - 1).pack()))
-        nav.append(InlineKeyboardButton(text=f"{page}/{total_pages}", callback_data=AdminCb(owner_id=owner_id, section=section, action=act_list, extra=ext_val, page=page).pack()))
+        nav.append(InlineKeyboardButton(text=f"{page}/{total_pages}", callback_data=AdminCb(owner_id=owner_id, section=section, action="jump", extra=ext_val, page=page).pack()))
         if page < total_pages:
             nav.append(InlineKeyboardButton(text="➡️", callback_data=AdminCb(owner_id=owner_id, section=section, action=act_list, extra=ext_val, page=page + 1).pack()))
         builder.row(*nav)
