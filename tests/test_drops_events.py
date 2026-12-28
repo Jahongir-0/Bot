@@ -1,13 +1,17 @@
 from datetime import date, datetime, timedelta
+from contextlib import asynccontextmanager
+from types import SimpleNamespace
 from zoneinfo import ZoneInfo
 
 import pytest
+from aiogram.exceptions import TelegramBadRequest, TelegramRetryAfter
+from aiogram.methods import SendPhoto
 from sqlalchemy import select, update
 
 from app import event_announcer
 from config.settings import get_settings
 from models.card import Card
-from models.limited_event import LimitedEvent
+from models.limited_event import EventBroadcast, LimitedEvent
 from models.user import User
 from models.user_card import UserCard
 from services.card_service import CardService
@@ -258,21 +262,21 @@ async def test_event_dispatch_always_announces_channel_and_selected_audience(mon
     audience_calls = []
     channel_calls = []
 
-    async def fake_audience(_bot, event_id, notify_admin_id=0, target="all"):
-        audience_calls.append((event_id, target))
-        return 1
+    async def fake_audience(_bot, event_ids, target):
+        audience_calls.append((event_ids, target))
+        return {event_id: 1 for event_id in event_ids}, 1
 
     async def fake_channel(event_id):
         channel_calls.append(event_id)
 
-    monkeypatch.setattr(event_announcer, "announce_event", fake_audience)
+    monkeypatch.setattr(event_announcer, "_announce_events", fake_audience)
     from services.hub_service import HubService
     monkeypatch.setattr(HubService, "announce_event", fake_channel)
 
     sent = await event_announcer.dispatch_event_announcements(object(), [11, 12], target=target)
 
     assert sent == 2
-    assert audience_calls == [(11, target), (12, target)]
+    assert audience_calls == [([11, 12], target)]
     assert channel_calls == [11, 12]
 
 
@@ -284,12 +288,138 @@ async def test_silent_event_dispatch_does_not_announce_anywhere(monkeypatch):
         nonlocal called
         called = True
 
-    monkeypatch.setattr(event_announcer, "announce_event", fail_if_called)
+    monkeypatch.setattr(event_announcer, "_announce_events", fail_if_called)
     from services.hub_service import HubService
     monkeypatch.setattr(HubService, "announce_event", fail_if_called)
 
     assert await event_announcer.dispatch_event_announcements(object(), [13], target="none") == 0
     assert not called
+
+
+@pytest.mark.asyncio
+async def test_channel_error_does_not_stop_audience_or_other_events(monkeypatch):
+    channel_calls = []
+    reports = []
+
+    async def fake_audience(_bot, event_ids, _target):
+        return {event_ids[0]: 1, event_ids[1]: 0}, 2
+
+    async def fake_channel(event_id):
+        channel_calls.append(event_id)
+        if event_id == 11:
+            raise RuntimeError("channel unavailable")
+
+    class FakeBot:
+        async def send_message(self, _chat_id, text):
+            reports.append(text)
+
+    monkeypatch.setattr(event_announcer, "_announce_events", fake_audience)
+    from services.hub_service import HubService
+    monkeypatch.setattr(HubService, "announce_event", fake_channel)
+
+    assert await event_announcer.dispatch_event_announcements(FakeBot(), [11, 12], "users", 123) == 1
+    assert channel_calls == [11, 12]
+    assert "Event #11: <b>1/2</b>" in reports[0]
+    assert "Event #12: <b>0/2</b>" in reports[0]
+    assert "Kanal e'lonlarida xato: 1 ta" in reports[0]
+
+
+@pytest.mark.asyncio
+async def test_batch_event_announcements_send_all_cards_before_next_batch(db_session, monkeypatch):
+    cards, _ = await EventService.list_candidates(db_session, page=1, page_size=50)
+    result = await EventService.create_events(
+        db_session, 999998, [cards[0].id, cards[1].id], 2, 500, None, target_scope="users"
+    )
+    assert result.success
+    await _user(db_session, 88001)
+    await _user(db_session, 88002)
+    await db_session.commit()
+    event_ids = [event.id for event in result.events]
+    sent = []
+
+    @asynccontextmanager
+    async def test_session():
+        yield db_session
+
+    async def fake_send(_bot, chat_id, card, _caption, _kb):
+        sent.append((chat_id, card.id))
+        return SimpleNamespace(message_id=len(sent), photo=None)
+
+    monkeypatch.setattr(event_announcer, "get_session", test_session)
+    monkeypatch.setattr(event_announcer, "send_card_message", fake_send)
+    monkeypatch.setattr(event_announcer, "_BROADCAST_CONCURRENCY", 1)
+    monkeypatch.setattr(event_announcer, "_BROADCAST_INTERVAL", 0)
+    monkeypatch.setattr(event_announcer, "_CHAT_INTERVAL", 0)
+
+    counts, expected = await event_announcer._announce_events(object(), event_ids, "users")
+
+    assert expected == 2
+    assert counts == {event_ids[0]: 2, event_ids[1]: 2}
+    assert sent == [
+        (88001, cards[0].id), (88001, cards[1].id),
+        (88002, cards[0].id), (88002, cards[1].id),
+    ]
+    broadcasts = (await db_session.execute(select(EventBroadcast))).scalars().all()
+    assert {(b.event_id, b.telegram_chat_id) for b in broadcasts} == {
+        (event_id, user_id) for event_id in event_ids for user_id in (88001, 88002)
+    }
+
+
+@pytest.mark.asyncio
+async def test_event_broadcast_retries_limit_and_continues_after_card_error(db_session, monkeypatch):
+    cards, _ = await EventService.list_candidates(db_session, page=1, page_size=50)
+    result = await EventService.create_events(
+        db_session, 999998, [cards[0].id, cards[1].id], 2, 500, None, target_scope="users"
+    )
+    assert result.success
+    await _user(db_session, 88003)
+    await _user(db_session, 88004)
+    await db_session.commit()
+    event_ids = [event.id for event in result.events]
+    attempts = []
+    method = SendPhoto(chat_id=88003, photo="image")
+
+    @asynccontextmanager
+    async def test_session():
+        yield db_session
+
+    async def fake_send(_bot, chat_id, card, _caption, _kb):
+        attempts.append((chat_id, card.id))
+        if chat_id == 88003 and card.id == cards[0].id and attempts.count((chat_id, card.id)) == 1:
+            raise TelegramRetryAfter(method=method, message="limit", retry_after=1)
+        if chat_id == 88004 and card.id == cards[0].id:
+            raise TelegramBadRequest(method=method, message="bad photo")
+        return SimpleNamespace(message_id=len(attempts), photo=None)
+
+    monkeypatch.setattr(event_announcer, "get_session", test_session)
+    monkeypatch.setattr(event_announcer, "send_card_message", fake_send)
+    monkeypatch.setattr(event_announcer, "_BROADCAST_INTERVAL", 0)
+    monkeypatch.setattr(event_announcer, "_CHAT_INTERVAL", 0)
+    monkeypatch.setattr(event_announcer._BroadcastLimiter, "defer", lambda self, seconds: None)
+
+    counts, expected = await event_announcer._announce_events(object(), event_ids, "users")
+
+    assert expected == 2
+    assert counts == {event_ids[0]: 1, event_ids[1]: 2}
+    assert attempts.count((88003, cards[0].id)) == 2
+    assert (88004, cards[1].id) in attempts
+
+
+@pytest.mark.asyncio
+async def test_card_photo_rate_limit_is_not_converted_to_text():
+    from utils.tg_helpers import send_card_visual
+
+    method = SendPhoto(chat_id=1, photo="https://example.com/image.jpg")
+
+    class RateLimitedBot:
+        async def send_photo(self, **_kwargs):
+            raise TelegramRetryAfter(method=method, message="limit", retry_after=1)
+
+        async def send_message(self, **_kwargs):
+            pytest.fail("A rate-limited photo must not fall back to text")
+
+    with pytest.raises(TelegramRetryAfter):
+        await send_card_visual(RateLimitedBot(), 1, "https://example.com/image.jpg", "caption")
 
 
 @pytest.mark.asyncio

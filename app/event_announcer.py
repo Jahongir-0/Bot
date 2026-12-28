@@ -34,8 +34,7 @@ class _BroadcastLimiter:
     async def wait(self) -> None:
         async with self._lock:
             loop = asyncio.get_running_loop()
-            delay = max(self._next_send, self._blocked_until) - loop.time()
-            if delay > 0:
+            while (delay := max(self._next_send, self._blocked_until) - loop.time()) > 0:
                 await asyncio.sleep(delay)
             self._next_send = loop.time() + _BROADCAST_INTERVAL
 
@@ -136,19 +135,43 @@ async def _announce_events(bot: Bot, event_ids: List[int], target: str) -> tuple
                     break
         return sent, None
 
-    for offset in range(0, len(targets), _BROADCAST_CONCURRENCY):
-        batch = targets[offset:offset + _BROADCAST_CONCURRENCY]
-        results = await asyncio.gather(*(_send_target(chat_id, group_id) for chat_id, group_id in batch))
+    queue: asyncio.Queue = asyncio.Queue()
+    for chat_id, group_id in targets:
+        queue.put_nowait((chat_id, group_id))
+    pending: list[tuple[list[EventBroadcast], int | None]] = []
+    persist_lock = asyncio.Lock()
+
+    async def _persist() -> None:
         async with get_session() as session:
-            for sent, dead_group_id in results:
+            for sent, dead_group_id in pending:
                 session.add_all(sent)
-                for broadcast in sent:
-                    counts[broadcast.event_id] += 1
                 if dead_group_id is not None:
                     group = await session.get(Group, dead_group_id)
                     if group is not None:
                         group.is_active = False
             await session.commit()
+        for sent, _ in pending:
+            for broadcast in sent:
+                counts[broadcast.event_id] += 1
+        pending.clear()
+
+    async def _worker() -> None:
+        while True:
+            try:
+                chat_id, group_id = queue.get_nowait()
+            except asyncio.QueueEmpty:
+                return
+            result = await _send_target(chat_id, group_id)
+            async with persist_lock:
+                pending.append(result)
+                if len(pending) >= _BROADCAST_CONCURRENCY:
+                    await _persist()
+
+    async with asyncio.TaskGroup() as workers:
+        for _ in range(min(_BROADCAST_CONCURRENCY, len(targets))):
+            workers.create_task(_worker())
+    if pending:
+        await _persist()
     return counts, len(targets)
 
 
