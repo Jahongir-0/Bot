@@ -23,6 +23,7 @@ from models.card_channel import CardChannelPost
 from models.user import User
 from models.user_card import UserCard
 from services.settings_service import SettingsService
+from utils.card_text import clean_description
 from utils.constants import get_rarity_meta
 from utils.formatting import esc, fmt_coins
 
@@ -116,7 +117,7 @@ def build_caption(card: Card, adder_name: Optional[str] = None, adder_title: Opt
 
     owners = [str(x) for x in (owners or []) if x]
     editors = [str(x) for x in (editors or []) if x]
-    desc = str(md.get("description") or "").strip()
+    desc = clean_description(md.get("description"))
     facts: List[tuple[str, str]] = []
     for item in (md.get("profile_facts") or [])[:6]:
         if not isinstance(item, dict):

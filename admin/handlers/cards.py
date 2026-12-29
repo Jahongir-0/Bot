@@ -25,6 +25,7 @@ from services.drop_service import DropService
 from services.gameplay_service import GameplayService
 from services.settings_service import SettingsService
 from utils import admin_nav
+from utils.card_text import same_character
 from utils.callback_data import AdmV2Cb, AdminCb
 from utils.constants import MEDIA_TYPES
 from utils.formatting import esc, format_card_block, format_drop_message
@@ -266,6 +267,9 @@ async def fsm_add_card_char(message: Message, state: FSMContext) -> None:
             name,
             data.get("media_type", "Anime"),
         )
+    # Boshqa ismli kartaning (noto'g'ri alias orqali topilgan) ma'lumoti olinmaydi
+    if prof and not same_character(prof.get("character_name"), name):
+        prof = None
     remote_prof = None
     if data.get("media_type") == "Anime" and (
         not prof or not prof.get("description") or not prof.get("aliases")
@@ -285,11 +289,7 @@ async def fsm_add_card_char(message: Message, state: FSMContext) -> None:
         description = str((prof or {}).get("description") or "").strip()
         if not description and remote_prof:
             description = str(remote_prof.get("description") or "").strip()[:1000]
-        character_name = str(
-            (prof or {}).get("character_name")
-            or (remote_prof or {}).get("character_name")
-            or name
-        )
+        character_name = name  # admin yozgan ism hech qachon almashtirilmaydi
         metadata_json = {"description": description} if description else {}
         if remote_prof and not prof and remote_prof.get("source"):
             metadata_json["profile_source"] = remote_prof["source"]

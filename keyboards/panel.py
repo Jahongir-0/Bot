@@ -77,6 +77,7 @@ PANEL: Dict[str, dict] = {
             ("🏛 Bot Market", _v2("econ", "bs"), "settings"),
             ("🔨 Auksion", _v2("auction"), "auction"),
             ("🤝 Coin yuborish", _old("settings", "cg_menu"), "settings"),
+            ("💰 Ko‘pchilikka coin", _v2("bulkcoin"), "users.balance"),
             ("🎁 Kunlik bonus", _old("settings", "daily_menu"), "settings"),
             ("💤 Passiv daromad", _v2("passive"), "settings"),
             ("📦 Paket limiti", _old("settings", "pack_limit"), "settings"),
@@ -148,7 +149,7 @@ PANEL: Dict[str, dict] = {
 ROOT_CATEGORIES: List[Tuple[str, str, Tuple[str, ...]]] = [
     ("cards_evt", "🎴 Kartalar", ("cards", "ranks")),
     ("drop", "📡 Drop va event", ("settings", "cards", "groups", "events")),
-    ("coin", "💰 Iqtisod", ("settings", "auction", "stars")),
+    ("coin", "💰 Iqtisod", ("settings", "auction", "stars", "users")),
     ("gameplay", "🎮 O‘yinlar", ("quiz", "games", "season")),
     ("community", "👥 Foydalanuvchilar", ("users", "groups", "channels", "settings")),
     ("comms", "📣 Aloqa", ("support", "message", "reklama")),

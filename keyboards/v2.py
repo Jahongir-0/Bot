@@ -27,7 +27,7 @@ from utils.callback_data import (
     VipCb,
     WishCb,
 )
-from keyboards.panel import ROOT_CATEGORIES
+from keyboards.panel import ROOT_CATEGORIES, panel_kb
 from utils.constants import ADMIN_PERMISSION_SECTIONS, MEDIA_TYPES, PROFILE_BACKGROUNDS, PROFILE_FRAMES, get_pack_configs, get_rarity_meta, get_runtime_ranks
 
 
@@ -72,32 +72,13 @@ def admin_v2_home_kb(owner_id: int, allowed_sections: Set[str]) -> InlineKeyboar
 
 
 def admin_v2_cards_menu_kb(owner_id: int) -> InlineKeyboardMarkup:
-    b = InlineKeyboardBuilder()
-    b.row(
-        InlineKeyboardButton(text="➕ Karta qo‘shish", callback_data=AdmV2Cb(owner_id=owner_id, sec="cards", act="add_menu").pack()),
-        InlineKeyboardButton(text="👁 Kartalarni ko‘rish", callback_data=AdmV2Cb(owner_id=owner_id, sec="cards", act="view_tabs", ext="sent_group", p=1).pack()),
-    )
-    b.row(
-        InlineKeyboardButton(text="✏️ Karta tahrirlash", callback_data=AdmV2Cb(owner_id=owner_id, sec="cards", act="edit_list", p=1).pack()),
-        InlineKeyboardButton(text="🗑 Karta o‘chirish", callback_data=AdmV2Cb(owner_id=owner_id, sec="cards", act="del_list", p=1).pack()),
-    )
-    b.row(
-        InlineKeyboardButton(text="🎬 Anime bo‘limi", callback_data=AdmV2Cb(owner_id=owner_id, sec="cards", act="titles", ext="anime", p=1).pack()),
-        InlineKeyboardButton(text="📖 Manga bo‘limi", callback_data=AdmV2Cb(owner_id=owner_id, sec="cards", act="titles", ext="manga", p=1).pack()),
-    )
-    b.row(
-        InlineKeyboardButton(text="🔍 Qidirish", callback_data=AdmV2Cb(owner_id=owner_id, sec="cards", act="search").pack()),
-        InlineKeyboardButton(text="♻️ O‘chirilganlar", callback_data=AdmV2Cb(owner_id=owner_id, sec="cards", act="view_tabs", ext="deleted", p=1).pack()),
-    )
-    b.row(
-        InlineKeyboardButton(text="⬅️ Orqaga", callback_data=AdminCb(owner_id=owner_id, section="home").pack()),
-        InlineKeyboardButton(text="🏠 Bosh menu", callback_data=NavCb(owner_id=owner_id, target="home").pack()),
-    )
-    return b.as_markup()
+    """Kartalar menyusi bitta joyda ta'riflanadi: keyboards/panel.py (tahrirlash/o'chirish karta oynasida)."""
+    return panel_kb(owner_id, "cards_evt", None)
 
 
 def admin_v2_add_choice_kb(owner_id: int) -> InlineKeyboardMarkup:
     b = InlineKeyboardBuilder()
+    b.row(InlineKeyboardButton(text="⚡ Tez qo‘shish (rasm + ism)", callback_data=AdmV2Cb(owner_id=owner_id, sec="cards", act="quick").pack()))
     b.row(
         InlineKeyboardButton(text="📝 Qo‘lda qo‘shish", callback_data=AdminCb(owner_id=owner_id, section="cards", action="add_start").pack()),
         InlineKeyboardButton(text="📄 JSON bilan qo‘shish", callback_data=AdmV2Cb(owner_id=owner_id, sec="cards", act="jsonq").pack()),
@@ -322,90 +303,49 @@ def admin_v2_card_detail_kb(
     is_super: bool = False,
     perms: set | None = None,
 ) -> InlineKeyboardMarkup:
+    def can(perm: str) -> bool:
+        return perm_ok(perms, perm, is_super)
+
+    def v2(text: str, act: str, sec: str = "cards", **extra) -> InlineKeyboardButton:
+        extra.setdefault("tid", card.id)
+        return InlineKeyboardButton(text=text, callback_data=AdmV2Cb(owner_id=owner_id, sec=sec, act=act, **extra).pack())
+
+    def old(text: str, action: str, **extra) -> InlineKeyboardButton:
+        return InlineKeyboardButton(
+            text=text,
+            callback_data=AdminCb(owner_id=owner_id, section="cards", action=action, target_id=card.id, **extra).pack(),
+        )
+
     b = InlineKeyboardBuilder()
-    admin_actions = []
-    if perm_ok(perms, "cards.edit", is_super):
-        admin_actions.append(InlineKeyboardButton(
-            text="✏️ Tahrirlash",
-            callback_data=AdmV2Cb(owner_id=owner_id, sec="cards", act="edit_pick", tid=card.id).pack(),
-        ))
-    if perm_ok(perms, "cards.delete", is_super):
-        admin_actions.append(InlineKeyboardButton(
-            text="🗑 O‘chirish",
-            callback_data=AdminCb(owner_id=owner_id, section="cards", action="delete_confirm", target_id=card.id).pack(),
-        ))
-    if admin_actions:
-        b.row(*admin_actions)
-    b.row(InlineKeyboardButton(
-        text="📖 Batafsil",
-        callback_data=AdmV2Cb(owner_id=owner_id, sec="cards", act="about", tid=card.id).pack(),
-    ))
-    distribution = []
-    if perm_ok(perms, "auction.create", is_super):
-        distribution.append(InlineKeyboardButton(
-            text="🔨 Auksion",
-            callback_data=AdmV2Cb(owner_id=owner_id, sec="auction", act="new_card", tid=card.id).pack(),
-        ))
-    if perm_ok(perms, "cards.give", is_super):
-        distribution.append(InlineKeyboardButton(
-            text="🎁 Userga berish",
-            callback_data=AdmV2Cb(owner_id=owner_id, sec="cards", act="give_u", tid=card.id, ext=tab, p=1).pack(),
-        ))
-    if distribution:
-        b.row(*distribution)
-    direct_actions = []
-    if perm_ok(perms, "cards.event", is_super):
-        direct_actions.append(InlineKeyboardButton(
-            text="🎯 Eventga",
-            callback_data=AdmV2Cb(owner_id=owner_id, sec="cards", act="evt_go", tid=card.id).pack(),
-        ))
-    if perm_ok(perms, "cards.botstore", is_super):
-        direct_actions.append(InlineKeyboardButton(
-            text="🏛 Bot do‘koni",
-            callback_data=BotStoreCb(owner_id=owner_id, act="adm_pick", lid=card.id).pack(),
-        ))
-    if direct_actions:
-        b.row(*direct_actions)
-    if perm_ok(perms, "cards.edit", is_super) and perm_ok(perms, "cards.power", is_super):
-        b.row(InlineKeyboardButton(
-            text="💪 Kuchni o‘zgartirish",
-            callback_data=AdmV2Cb(owner_id=owner_id, sec="cards", act="edit_f", tid=card.id, ext="power").pack(),
-        ))
-    if perm_ok(perms, "cards.level", is_super):
-        b.row(
-            InlineKeyboardButton(
-                text="⭐ Lvl −",
-                callback_data=AdmV2Cb(owner_id=owner_id, sec="cards", act="lvl_dec", tid=card.id, ext=tab, p=page).pack(),
-            ),
-            InlineKeyboardButton(
-                text="⭐ Lvl +",
-                callback_data=AdmV2Cb(owner_id=owner_id, sec="cards", act="lvl_inc", tid=card.id, ext=tab, p=page).pack(),
-            ),
-            InlineKeyboardButton(
-                text="🧬 Tur",
-                callback_data=AdmV2Cb(owner_id=owner_id, sec="cards", act="elem", tid=card.id, ext=tab, p=page).pack(),
-            ),
-        )
-    if is_super:
-        b.row(InlineKeyboardButton(
-            text="🔁 Karta holati",
-            callback_data=AdmV2Cb(owner_id=owner_id, sec="cards", act="state", tid=card.id, ext=tab, p=page).pack(),
-        ))
-    if card.dropped_count == 0 and not card.is_event_card and not card.is_deleted:
-        b.row(
-            InlineKeyboardButton(
-                text="📤 Guruhga tashlash",
-                callback_data=AdminCb(owner_id=owner_id, section="cards", action="drop_pick_grp", target_id=card.id, page=page).pack(),
-            )
-        )
-    b.row(
-        InlineKeyboardButton(text="👤 Egalari", callback_data=AdmV2Cb(owner_id=owner_id, sec="cards", act="owners", tid=card.id).pack()),
-        InlineKeyboardButton(text="📜 Tarixi", callback_data=AdmV2Cb(owner_id=owner_id, sec="cards", act="hist", tid=card.id).pack()),
-    )
-    if card.is_deleted and is_super:
-        b.row(
-            InlineKeyboardButton(text="♻️ Kartani tiklash", callback_data=AdmV2Cb(owner_id=owner_id, sec="cards", act="restore", tid=card.id).pack())
-        )
+
+    def row(*buttons) -> None:
+        shown = [x for x in buttons if x is not None]
+        if shown:
+            b.row(*shown)
+
+    # 1) asosiy amallar
+    row(v2("✏️ Tahrirlash", "edit_pick") if can("cards.edit") else None,
+        old("🗑 O‘chirish", "delete_confirm") if can("cards.delete") else None)
+    # 2) ma'lumot
+    row(v2("📖 Batafsil", "about"), v2("👤 Egalari", "owners"), v2("📜 Tarixi", "hist"))
+    # 3) tarqatish
+    row(v2("🎁 Userga berish", "give_u", ext=tab, p=1) if can("cards.give") else None,
+        old("📤 Guruhga tashlash", "drop_pick_grp", page=page)
+        if card.dropped_count == 0 and not card.is_event_card and not card.is_deleted else None)
+    row(v2("🔨 Auksion", "new_card", sec="auction") if can("auction.create") else None,
+        v2("🎯 Eventga", "evt_go") if can("cards.event") else None,
+        InlineKeyboardButton(text="🏛 Bot do‘koni", callback_data=BotStoreCb(owner_id=owner_id, act="adm_pick", lid=card.id).pack())
+        if can("cards.botstore") else None)
+    # 4) sozlash
+    if can("cards.level"):
+        row(v2("⭐ Lvl −", "lvl_dec", ext=tab, p=page), v2("⭐ Lvl +", "lvl_inc", ext=tab, p=page),
+            v2("🧬 Tur", "elem", ext=tab, p=page))
+    row(v2("💪 Kuchni o‘zgartirish", "edit_f", ext="power") if can("cards.edit") and can("cards.power") else None)
+    row(v2("🔁 Karta holati", "state", ext=tab, p=page) if is_super else None,
+        v2("📢 Kanalni yangilash", "chsync") if can("cards.edit") else None)
+    row(v2("♻️ Kartani tiklash", "restore") if card.is_deleted and is_super else None)
+    # 5) navigatsiya
+    row(v2("◀️ Oldingi karta", "nbr", ext="prev"), v2("Keyingi karta ▶️", "nbr", ext="next"))
     b.row(
         InlineKeyboardButton(text="⬅️ Orqaga", callback_data=AdmV2Cb(owner_id=owner_id, sec="cards", act="view_tabs", ext=tab, p=page).pack()),
         InlineKeyboardButton(text="🏠 Bosh menu", callback_data=NavCb(owner_id=owner_id, target="home").pack()),
@@ -437,9 +377,10 @@ def admin_v2_edit_fields_kb(owner_id: int, card_id: int) -> InlineKeyboardMarkup
                 for f, lbl in fields[i : i + 2]
             ]
         )
+    b.row(InlineKeyboardButton(text="🔄 AniList’dan yangilash", callback_data=AdmV2Cb(owner_id=owner_id, sec="cards", act="ani_ref", tid=card_id).pack()))
     b.row(
         InlineKeyboardButton(text="⬅️ Karta", callback_data=AdmV2Cb(owner_id=owner_id, sec="cards", act="card_det", tid=card_id).pack()),
-        InlineKeyboardButton(text="📋 Ro‘yxat", callback_data=AdmV2Cb(owner_id=owner_id, sec="cards", act="edit_list", p=1).pack()),
+        InlineKeyboardButton(text="📋 Ro‘yxat", callback_data=AdmV2Cb(owner_id=owner_id, sec="cards", act="view_tabs", ext="sent_group", p=1).pack()),
     )
     return b.as_markup()
 

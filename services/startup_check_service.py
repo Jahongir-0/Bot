@@ -4,13 +4,31 @@ from __future__ import annotations
 import logging
 
 from aiogram import Bot
+from sqlalchemy import select
 
 from database.session import get_session
+from models.card import Card
 from services.admin_staff_service import AdminNotifier
 from services.card_quality_service import build_report
 from services.card_service import CardService
+from utils.card_text import clean_description
 
 logger = logging.getLogger(__name__)
+
+
+async def repair_descriptions() -> None:
+    """Oldin buzilib saqlangan tavsiflarni tozalaydi (kanal posti o'zi yangilanadi)."""
+    try:
+        async with get_session() as session:
+            cards = (await session.execute(select(Card))).scalars().all()
+            for card in cards:
+                md = card.metadata_json if isinstance(card.metadata_json, dict) else {}
+                text = str(md.get("description") or "").strip()
+                if text and clean_description(text) != text:
+                    card.metadata_json = {**md, "description": clean_description(text)}
+            await session.commit()
+    except Exception:
+        logger.exception("Tavsiflarni tozalashda xato")
 
 
 async def refresh_profiles() -> dict:

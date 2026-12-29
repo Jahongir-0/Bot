@@ -324,6 +324,7 @@ def card_detail_kb(
     card_id: int = 0,
     is_showcased: bool = False,
     level_label: str = "",
+    stars_label: str = "",
 ) -> InlineKeyboardMarkup:
     builder = InlineKeyboardBuilder()
     if level_label:
@@ -332,6 +333,48 @@ def card_detail_kb(
                 text=level_label,
                 callback_data=CollectionCb(
                     owner_id=owner_id, action="lvl_ask", filter_val="d", page=1, item_id=user_card_id
+                ).pack(),
+            )
+        )
+    if stars_label:
+        builder.row(
+            InlineKeyboardButton(
+                text=stars_label,
+                callback_data=CollectionCb(
+                    owner_id=owner_id, action="lvl_stars", filter_val="d", page=1, item_id=user_card_id
+                ).pack(),
+            )
+        )
+    if not is_locked:
+        builder.row(
+            InlineKeyboardButton(
+                text="🎁 SOVG‘A QILISH",
+                callback_data=GiveCb(owner_id=owner_id, action="gift", user_card_id=user_card_id).pack(),
+            ),
+            InlineKeyboardButton(
+                text="💸 USERGA SOTISH",
+                callback_data=GiveCb(owner_id=owner_id, action="sell", user_card_id=user_card_id).pack(),
+            ),
+        )
+        builder.row(
+            InlineKeyboardButton(
+                text="🛒 MARKETGA",
+                callback_data=CollectionCb(
+                    owner_id=owner_id, action="list_prompt", filter_val="d", page=1, item_id=user_card_id
+                ).pack(),
+            ),
+            InlineKeyboardButton(
+                text="🤖 BOTGA SOTISH",
+                callback_data=CollectionCb(
+                    owner_id=owner_id, action="bot_sell_ask", filter_val="d", page=1, item_id=user_card_id
+                ).pack(),
+            ),
+        )
+        builder.row(
+            InlineKeyboardButton(
+                text="🔨 AUKSIONGA QO‘YISH",
+                callback_data=AucCb(
+                    owner_id=owner_id, act="uc_new", aid=user_card_id
                 ).pack(),
             )
         )
@@ -367,39 +410,6 @@ def card_detail_kb(
             )
         )
     builder.row(*row2)
-    if not is_locked:
-        builder.row(
-            InlineKeyboardButton(
-                text="🎁 SOVG‘A QILISH",
-                callback_data=GiveCb(owner_id=owner_id, action="gift", user_card_id=user_card_id).pack(),
-            ),
-            InlineKeyboardButton(
-                text="💸 USERGA SOTISH",
-                callback_data=GiveCb(owner_id=owner_id, action="sell", user_card_id=user_card_id).pack(),
-            ),
-        )
-        builder.row(
-            InlineKeyboardButton(
-                text="🛒 MARKETGA",
-                callback_data=CollectionCb(
-                    owner_id=owner_id, action="list_prompt", filter_val="d", page=1, item_id=user_card_id
-                ).pack(),
-            ),
-            InlineKeyboardButton(
-                text="🤖 BOTGA SOTISH",
-                callback_data=CollectionCb(
-                    owner_id=owner_id, action="bot_sell_ask", filter_val="d", page=1, item_id=user_card_id
-                ).pack(),
-            ),
-        )
-        builder.row(
-            InlineKeyboardButton(
-                text="🔨 AUKSIONGA QO‘YISH",
-                callback_data=AucCb(
-                    owner_id=owner_id, act="uc_new", aid=user_card_id
-                ).pack(),
-            )
-        )
     _footer(
         builder,
         owner_id,

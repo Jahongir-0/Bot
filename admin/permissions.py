@@ -147,16 +147,21 @@ for _section, _items in _FINE_SPEC.items():
                 else:
                     _FINE_MAP[(_pfx, _sec, _a)] = _key
 
+for _a in ("v", "go", "cancel"):  # ko'pchilikka coin — balans huquqi bilan
+    _FINE_MAP[("av2", "bulkcoin", _a)] = "users.balance"
+
 ALL_SUB_KEYS: Set[str] = {k for items in SUB_PERMISSIONS.values() for k, _ in items}
 SUB_LABELS: Dict[str, str] = {k: v for items in SUB_PERMISSIONS.values() for k, v in items}
 
 _AV2_CARDS: Dict[str, str] = {}
 for _act in ("v", "view_start", "view_tabs", "titles", "titles_start", "mtitle", "jump", "srch_res", "search",
-             "about", "owners", "hist", "card_det", "lvl_info"):
+             "about", "owners", "hist", "card_det", "lvl_info", "nbr"):
     _AV2_CARDS[_act] = "cards.view"
-for _act in ("add_menu", "jsonq", "jq_cancel", "jq_done", "jq_list", "jq_prompt", "jq_skip", "jq_undo"):
+for _act in ("add_menu", "jsonq", "jq_cancel", "jq_done", "jq_list", "jq_prompt", "jq_skip", "jq_undo",
+             "quick", "qpick", "qrank", "qback", "qskip", "qdone"):
     _AV2_CARDS[_act] = "cards.add"
-for _act in ("edit_pick", "edit_f", "edit_list", "edit_search", "set_mtype", "set_rank"):
+for _act in ("edit_pick", "edit_f", "edit_list", "edit_search", "set_mtype", "set_rank",
+             "chsync", "ani_ref", "ani_ok"):
     _AV2_CARDS[_act] = "cards.edit"
 for _act in ("lvl_inc", "lvl_dec", "elem"):
     _AV2_CARDS[_act] = "cards.level"

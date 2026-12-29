@@ -14,6 +14,7 @@ from models.market import CardListing, Offer, PendingTransfer
 from models.user_card import UserCard
 from services.settings_service import SettingsService
 from services.user_service import UserService
+from utils.card_text import same_character
 from utils.constants import get_rarity_meta
 
 logger = logging.getLogger(__name__)
@@ -85,6 +86,8 @@ class CardService:
             local_profile = await CardService.find_character_profile(
                 session, anime_name, character_name, media_type
             )
+            if local_profile and not same_character(local_profile.get("character_name"), character_name):
+                local_profile = None  # boshqa personajning tavsifi/aliaslari ko'chmasin
             profile = local_profile
             if media_type.casefold() == "anime" and (
                 not local_profile

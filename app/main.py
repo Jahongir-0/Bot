@@ -103,6 +103,7 @@ async def main() -> None:
     channel_task = asyncio.create_task(card_channel_service.run_worker(bot, stop_event))
     await card_channel_service.resume_backfills(bot)
     async def _startup_card_channel_reconcile() -> None:
+        await startup_check_service.repair_descriptions()
         profiles = await startup_check_service.refresh_profiles()
         removed = 0
         duplicate_error = False

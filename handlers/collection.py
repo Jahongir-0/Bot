@@ -31,7 +31,8 @@ from services.settings_service import SettingsService
 from utils.callback_data import CollectionCb, NavCb
 from utils.constants import MAX_CARD_PRICE, MIN_CARD_PRICE, PAGE_SIZE, get_rarity_meta, sync_runtime_ranks
 from utils.constants import get_rank_name_by_order, get_rarity_meta
-from utils.formatting import level_frame, esc, event_tag, fmt_coins, format_card_about, format_card_block, format_collection_summary
+from utils.elements import element_label
+from utils.formatting import level_frame, esc, event_tag, fmt_coins, format_card_about, format_collection_summary
 from utils.tg_helpers import NotCommandFilter, edit_or_answer, is_private_chat
 
 router = Router(name="collection")
@@ -295,30 +296,39 @@ async def cb_card_detail(callback: CallbackQuery, callback_data: CollectionCb, d
     max_level = int(lvl_cfg["max_level"])
     power = CardLevelService.power(card, level, lvl_cfg)
     card_val = CardLevelService.rank_value_for_card(card, rcfg)
+    stars_label = ""
     if level >= max_level:
         level_label = ""
-        level_extra = "👑 <b>Maksimal daraja!</b>"
+        next_line = "👑 <b>Maksimal daraja!</b>"
     else:
         cost = CardLevelService.upgrade_cost(card_val, level, lvl_cfg)
         level_label = f"⬆️ DARAJANI KO‘TARISH · 🪙 {cost:,}"
-        level_extra = f"➡️ Keyingi daraja: <b>{cost:,}</b> 🪙 yoki shu kartani yana olish"
+        next_line = f"➡️ Keyingi daraja: <b>{cost:,}</b> 🪙"
+        if get_settings().enable_telegram_stars and level + 1 <= min(int(lvl_cfg["stars_max_level"]), max_level):
+            stars = CardLevelService.stars_price(level, lvl_cfg)
+            stars_label = f"⭐ Stars bilan ko‘tarish · {stars} ⭐"
+            next_line += f" yoki <b>{stars}</b> ⭐"
     frame = level_frame(level)
-    frame_top = f"{frame[0]}\n" if frame else ""
-    frame_note = f"{frame[2]}\n" if frame else ""
-    frame_bottom = f"{frame[1]}\n" if frame else ""
-    text = (
-        f"{frame_top}"
-        f"{format_card_block(card, serial_number=getattr(uc, 'serial_number', None), state_label=getattr(uc, 'card_state', 'OWNED'))}\n"
-        f"━━━━━━━━━━━━━━━\n"
-        f"{frame_note}"
-        f"⭐ <b>Daraja:</b> {level}/{max_level} · {CardLevelService.title_text(level)}\n"
-        f"💪 <b>Kuch:</b> {power:,}\n"
-        f"{level_extra}\n"
-        f"━━━━━━━━━━━━━━━\n"
-        f"🆔 Nusxa ID: <code>{target_uc_id}</code>\n"
-        f"📌 {'🔒 Marketda/Transferda band' if is_locked else '🟢 Sotish/Transferga tayyor'}\n"
-        f"{frame_bottom}".rstrip()
+    meta = get_rarity_meta(card.rarity)
+    rank_line = (
+        "🎯 <b>Event karta</b>" if card.is_event_card else f"{meta.emoji} <b>{esc(meta.name)}</b>"
     )
+    serial = getattr(uc, "serial_number", None)
+    lines = [
+        frame[0] if frame else "",
+        f"🎴 <b>{esc(card.character_name)}</b>",
+        f"📺 {esc(card.anime_name)} · {esc(card.media_type or 'Anime')}",
+        "",
+        f"{rank_line}  ·  {element_label(card)}",
+        f"⭐ Daraja <b>{level}/{max_level}</b> · {CardLevelService.title_text(level)}",
+        f"💪 <b>Kuch:</b> {power:,}  ·  💎 <b>{fmt_coins(card.base_value)}</b> 🪙",
+        "",
+        next_line,
+        "🔒 Market yoki sovg‘a jarayonida" if is_locked else "🟢 Sotish va sovg‘aga tayyor",
+        f"<code>{esc(card.card_code)}</code>" + (f" · #{serial}" if serial else "") + f" · nusxa {target_uc_id}",
+        frame[1] if frame else "",
+    ]
+    text = "\n".join(lines).strip()
     kb = card_detail_kb(
         owner_id=callback.from_user.id,
         user_card_id=target_uc_id,
@@ -328,6 +338,7 @@ async def cb_card_detail(callback: CallbackQuery, callback_data: CollectionCb, d
         card_id=card.id,
         is_showcased=bool(getattr(uc, "is_showcased", False)),
         level_label=level_label,
+        stars_label=stars_label,
     )
     if callback.message and card.image and (card.image.startswith("http") or len(card.image) > 20):
         try:

@@ -3,6 +3,7 @@ from typing import Optional
 from sqlalchemy import BigInteger, Boolean, CheckConstraint, Index, Integer, JSON, String
 from sqlalchemy.orm import Mapped, mapped_column
 
+from utils.card_text import clean_description
 from models.base import Base, TimestampMixin
 
 
@@ -106,6 +107,14 @@ _SYNC_FIELDS = ("character_name", "anime_name", "image", "rarity", "base_value",
                 "media_type", "event_category_id", "added_by", "drop_limit", "is_event_card")
 
 
+def _clean_card_text(mapper, connection, target) -> None:
+    md = target.metadata_json
+    if isinstance(md, dict) and md.get("description"):
+        cleaned = clean_description(md["description"])
+        if cleaned != str(md["description"]).strip():
+            target.metadata_json = {**md, "description": cleaned}
+
+
 def _queue_channel_sync(target) -> None:
     """Darhol belgilaydi va COMMIT'dan keyin yana belgilaydi (ishchi eski ma'lumotni o'qib qolmasin)."""
     from services.card_channel_service import mark_dirty
@@ -184,6 +193,8 @@ from sqlalchemy import event as _sa_event  # noqa: E402
 from sqlalchemy.orm import Session as _OrmSession, object_session  # noqa: E402
 
 _sa_event.listen(_OrmSession, "after_commit", _mark_dirty_after_commit)
+_sa_event.listen(Card, "before_insert", _clean_card_text)
+_sa_event.listen(Card, "before_update", _clean_card_text)
 
 _sa_event.listen(Card, "before_insert", _enforce_eternal_hidden)
 _sa_event.listen(Card, "before_update", _enforce_eternal_hidden)
