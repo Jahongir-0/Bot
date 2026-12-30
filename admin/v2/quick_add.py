@@ -22,6 +22,7 @@ from services.card_service import CardService
 from services.gameplay_service import GameplayService
 from services.settings_service import SettingsService
 from utils.callback_data import AdmV2Cb
+from utils.constants import is_eternal
 from utils.formatting import esc
 from utils.tg_helpers import NotCommandFilter, edit_or_answer
 
@@ -40,6 +41,11 @@ class QuickAdd(StatesGroup):
 
 def _cb(owner: int, act: str, ext: str = "") -> str:
     return AdmV2Cb(owner_id=owner, sec="cards", act=act, ext=ext).pack()
+
+
+async def _ranks(session) -> list[dict]:
+    """Oddiy ranklar. Eternal (maxfiy sovrin darajasi) tez qo'shishda taklif qilinmaydi."""
+    return [r for r in await GameplayService.get_rank_definitions(session) if not is_eternal(r["name"])]
 
 
 def _done_row(owner: int) -> list[InlineKeyboardButton]:
@@ -169,7 +175,7 @@ async def cb_quick_pick(callback: CallbackQuery, callback_data: AdmV2Cb, state: 
     item = current["found"][index]
     profile = await build_profile(item["node"], item["name"])
     async with get_session() as session:
-        ranks = await GameplayService.get_rank_definitions(session)
+        ranks = await _ranks(session)
         anime = item["titles"][0]
         for title in item["titles"]:  # bazadagi mavjud asar nomi ustun
             row = (await session.execute(
@@ -185,7 +191,7 @@ async def cb_quick_pick(callback: CallbackQuery, callback_data: AdmV2Cb, state: 
                 Card.is_deleted.is_(False),
             )
         )).scalars().all()
-    if (await state.get_data()).get("current", {}).get("seq") != current["seq"]:
+    if ((await state.get_data()).get("current") or {}).get("seq") != current["seq"]:
         return
     current = {**current, "profile": profile, "anime_name": anime, "media_type": item["media_type"]}
     await state.update_data(current=current)
@@ -238,7 +244,7 @@ async def cb_quick_rank(callback: CallbackQuery, callback_data: AdmV2Cb, state: 
     profile = current["profile"]
     try:
         async with get_session() as session:
-            ranks = await GameplayService.get_rank_definitions(session)
+            ranks = await _ranks(session)
             if index >= len(ranks):
                 raise ValueError("rank topilmadi")
             rank = ranks[index]

@@ -16,7 +16,7 @@ from keyboards.v2 import admin_v2_home_kb
 from models.card import Card
 from models.group import Group
 from models.user import User
-from models.v2_features import SecurityIncident, SupportTicket
+from models.v2_features import CardSuggestion, SecurityIncident, SupportTicket
 from services.admin_service import AdminService
 from services.card_service import CardService
 from services.community_service import CommunityService
@@ -58,17 +58,28 @@ async def _build_admin_home_text_uncached() -> str:
         c_cnt = int((await session.execute(select(func.count(Card.id)).where(Card.is_deleted.is_(False)))).scalar_one() or 0)
         open_sup = int((await session.execute(select(func.count(SupportTicket.id)).where(SupportTicket.status == "open"))).scalar_one() or 0)
         sec_cnt = int((await session.execute(select(func.count(SecurityIncident.id)).where(SecurityIncident.is_resolved.is_(False)))).scalar_one() or 0)
+        ideas = int((await session.execute(select(func.count(CardSuggestion.id)).where(CardSuggestion.status == "pending"))).scalar_one() or 0)
         gcfg = await GameplayService.get_game_config(session)
         maint = await SettingsService.get_value(session, "maintenance", {"enabled": False})
     pack_lim = int(gcfg.get("pack_daily_limit", 1))
-    maint_txt = "🔴 Yoqilgan" if (isinstance(maint, dict) and maint.get("enabled")) else "🟢 O‘chiq"
+    maint_on = isinstance(maint, dict) and bool(maint.get("enabled"))
+    todo = []
+    if open_sup:
+        todo.append(f"💬 {open_sup} ta murojaat javob kutmoqda")
+    if ideas:
+        todo.append(f"💡 {ideas} ta karta taklifi ko‘rilmagan")
+    if sec_cnt:
+        todo.append(f"🔐 {sec_cnt} ta xavfsizlik hodisasi ochiq")
+    if maint_on:
+        todo.append("🛠 Texnik rejim yoqilgan")
+    attention = "\n".join(todo) if todo else "✅ Kutayotgan ish yo‘q"
     return (
-        f"🛡️ <b>ADMIN BOSHQARUV MARKAZI</b> · v{BOT_VERSION}\n"
+        f"🛡️ <b>ADMIN PANEL</b> · v{BOT_VERSION}\n"
         "━━━━━━━━━━━━━━━\n"
-        f"👤 Userlar: <b>{u_cnt:,}</b>  ·  👥 Guruhlar: <b>{g_cnt:,}</b>  ·  🎴 Kartalar: <b>{c_cnt:,}</b>\n"
-        f"🎁 Paket limiti: <b>{pack_lim}/kun</b>  ·  💬 Murojaat: <b>{open_sup}</b>  ·  🔐 Hodisa: <b>{sec_cnt}</b>\n"
-        f"🛠 Texnik rejim: {maint_txt}\n\n"
-        "👇 Kerakli boshqaruv toifasini tanlang:"
+        f"👤 <b>{u_cnt:,}</b> user · 👥 <b>{g_cnt:,}</b> guruh · 🎴 <b>{c_cnt:,}</b> karta\n"
+        f"📦 Paket limiti: <b>{pack_lim}</b>/kun\n\n"
+        f"<b>E’tibor bering:</b>\n<blockquote>{attention}</blockquote>\n"
+        "👇 Bo‘limni tanlang:"
     )
 
 

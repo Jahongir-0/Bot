@@ -147,7 +147,7 @@ for _section, _items in _FINE_SPEC.items():
                 else:
                     _FINE_MAP[(_pfx, _sec, _a)] = _key
 
-for _a in ("v", "go", "cancel"):  # ko'pchilikka coin — balans huquqi bilan
+for _a in ("v", "go", "cancel", "list", "ch", "pick", "mode", "gift_go"):  # ko'pchilikka coin — balans huquqi bilan
     _FINE_MAP[("av2", "bulkcoin", _a)] = "users.balance"
 
 ALL_SUB_KEYS: Set[str] = {k for items in SUB_PERMISSIONS.values() for k, _ in items}

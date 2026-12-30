@@ -174,6 +174,8 @@ class TransferService:
                 if uc is not None:
                     await session.delete(uc)
                     await session.flush()
+                if trf.price > 0:
+                    await UserService.remember_price(session, trf.to_user_id, card.id, trf.price)
             else:
                 await session.execute(
                     update(UserCard)
@@ -185,6 +187,8 @@ class TransferService:
                         is_showcased=False,
                         card_state="OWNED",
                         acquired_via="transfer",
+                        acquired_price_coins=int(trf.price or 0),
+                        acquired_price_stars=0,
                         updated_at=now,
                     )
                 )

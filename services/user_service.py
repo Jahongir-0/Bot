@@ -311,6 +311,15 @@ class UserService:
         return list(rows)
 
     @staticmethod
+    async def remember_price(session: AsyncSession, user_id: int, card_id: int, coins: int) -> None:
+        """Takror sotib olinganda nusxa birlashadi: oxirgi to'langan narx qolgan nusxaga yoziladi."""
+        await session.execute(
+            update(UserCard)
+            .where(UserCard.user_id == user_id, UserCard.card_id == card_id)
+            .values(acquired_price_coins=max(0, int(coins or 0)), acquired_price_stars=0)
+        )
+
+    @staticmethod
     async def lock_user(session: AsyncSession, user_id: int) -> Optional[User]:
         """Foydalanuvchi qatorini tranzaksiya tugaguncha qulflab, yangi holatini qaytaradi.
 

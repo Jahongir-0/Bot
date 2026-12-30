@@ -255,6 +255,7 @@ class MarketService:
                 if uc is not None:
                     await session.delete(uc)
                     await session.flush()
+                await UserService.remember_price(session, buyer_id, card_id, price_paid)
             else:
                 await session.execute(
                     update(UserCard)
@@ -267,6 +268,7 @@ class MarketService:
                         card_state="OWNED",
                         acquired_via="market",
                         acquired_price_coins=price_paid,
+                        acquired_price_stars=0,
                         updated_at=now,
                     )
                 )

@@ -66,7 +66,7 @@ _RANGES_6 = ("0–44", "45–54", "55–64", "65–74", "75–84", "85–94")
 def build_ai_prompt() -> str:
     from services.card_import_utils import rank_table
 
-    table = rank_table()
+    table = [(rid, name) for rid, name in rank_table() if name.strip().lower() != "eternal"]
     n = len(table)
     if n == len(_RANGES_6):
         ranges = list(_RANGES_6)

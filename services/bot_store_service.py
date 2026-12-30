@@ -127,6 +127,7 @@ class BotStoreService:
             new_uc_id: Optional[int] = None
             if await UserService.owns_card(session, buyer_id, card.id):
                 dup = await CardLevelService.apply_duplicate(session, buyer_id, card)
+                await UserService.remember_price(session, buyer_id, card.id, price)
                 if dup is not None:
                     new_uc_id = dup.user_card_id
             else:

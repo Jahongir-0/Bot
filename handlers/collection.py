@@ -308,6 +308,16 @@ async def cb_card_detail(callback: CallbackQuery, callback_data: CollectionCb, d
             stars = CardLevelService.stars_price(level, lvl_cfg)
             stars_label = f"⭐ Stars bilan ko‘tarish · {stars} ⭐"
             next_line += f" yoki <b>{stars}</b> ⭐"
+    # Narx: oxirgi marta to'langani; bepul olingan bo'lsa botdagi qiymat
+    paid_coins = int(getattr(uc, "acquired_price_coins", 0) or 0)
+    paid_stars = int(getattr(uc, "acquired_price_stars", 0) or 0)
+    if paid_stars > 0:
+        price_line = f"💰 Oxirgi narx: <b>{paid_stars:,}</b> ⭐"
+    elif paid_coins > 0:
+        price_line = f"💰 Oxirgi narx: <b>{fmt_coins(paid_coins)}</b> 🪙"
+    else:
+        price_line = "💰 Oxirgi narx: <i>bepul olingan</i>"
+    bot_line = f"💎 Bot narxi: <b>{fmt_coins(card_val)}</b> 🪙"
     frame = level_frame(level)
     meta = get_rarity_meta(card.rarity)
     rank_line = (
@@ -321,7 +331,9 @@ async def cb_card_detail(callback: CallbackQuery, callback_data: CollectionCb, d
         "",
         f"{rank_line}  ·  {element_label(card)}",
         f"⭐ Daraja <b>{level}/{max_level}</b> · {CardLevelService.title_text(level)}",
-        f"💪 <b>Kuch:</b> {power:,}  ·  💎 <b>{fmt_coins(card.base_value)}</b> 🪙",
+        f"💪 <b>Kuch:</b> {power:,}",
+        price_line,
+        bot_line,
         "",
         next_line,
         "🔒 Market yoki sovg‘a jarayonida" if is_locked else "🟢 Sotish va sovg‘aga tayyor",

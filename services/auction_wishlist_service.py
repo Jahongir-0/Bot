@@ -455,6 +455,7 @@ class AuctionWishlistService:
                     auc.user_card_id = None
                     await session.delete(uc)
                     await session.flush()
+                    await UserService.remember_price(session, winner_id, card.id, price)
                 else:
                     uc.user_id = winner_id
                     uc.is_locked = False
@@ -463,6 +464,7 @@ class AuctionWishlistService:
                     uc.card_state = "OWNED"
                     uc.acquired_via = "auction"
                     uc.acquired_price_coins = price
+                    uc.acquired_price_stars = 0
             await UserService.recompute_card_counts(session, winner_id, add_xp=50)
             if auc.seller_user_id:
                 await UserService.recompute_card_counts(session, auc.seller_user_id)
@@ -986,6 +988,8 @@ class AuctionWishlistService:
             uc_init.is_showcased = False
             uc_init.card_state = "OWNED"
             uc_init.acquired_via = "trade"
+            uc_init.acquired_price_coins = 0
+            uc_init.acquired_price_stars = 0
 
         if init_already and card_part is not None:
             dup_i = await CardLevelService.apply_duplicate(session, init_id, card_part)
@@ -999,6 +1003,8 @@ class AuctionWishlistService:
             uc_part.is_showcased = False
             uc_part.card_state = "OWNED"
             uc_part.acquired_via = "trade"
+            uc_part.acquired_price_coins = 0
+            uc_part.acquired_price_stars = 0
 
         # ADOLAT: ikki akkaunt orasida aylantirib XP/ball/savdo sonini oshirib bo'lmaydi
         from services.fair_rating import REASON_TEXT, peer_gate

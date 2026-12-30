@@ -403,6 +403,8 @@ class OfferService:
                 dup = await CardLevelService.apply_duplicate(session, offer_buyer_id, card)
                 await session.delete(uc)
                 await session.flush()
+                if offer_type == "coins":
+                    await UserService.remember_price(session, offer_buyer_id, card.id, offer_amount)
             else:
                 await session.execute(
                     update(UserCard)
@@ -415,6 +417,7 @@ class OfferService:
                         card_state="OWNED",
                         acquired_via="offer",
                         acquired_price_coins=offer_amount if offer_type == "coins" else 0,
+                        acquired_price_stars=0,
                         updated_at=now,
                     )
                 )

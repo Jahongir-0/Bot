@@ -39,7 +39,7 @@ def _suggest() -> CbFn:
 PANEL: Dict[str, dict] = {
     "cards_evt": {
         "title": "🎴 KARTALAR",
-        "desc": "Kartalar, ranklar, daraja va kuch.",
+        "desc": "➕ qo‘shish · 📋 ro‘yxat va 🔍 qidirish (karta ichida tahrirlash, o‘chirish)\n⭐ ranklar · 📈 daraja va narx · 💪 kuch · 🔮 birlashtirish",
         "parent": None,
         "items": [
             ("➕ Karta qo‘shish", _v2("cards", "add_menu"), "cards.add"),
@@ -57,7 +57,7 @@ PANEL: Dict[str, dict] = {
     },
     "drop": {
         "title": "📡 DROP VA EVENT",
-        "desc": "Guruhlarga karta tushishi va eventlar.",
+        "desc": "Kartalar guruhlarga qachon, qaysi rankda va qancha tushishi.",
         "parent": None,
         "items": [
             ("📡 Drop qoidalari", _old("settings", "drop_rules"), "settings"),
@@ -70,7 +70,7 @@ PANEL: Dict[str, dict] = {
     },
     "coin": {
         "title": "💰 IQTISOD",
-        "desc": "Coin, savdo, bonuslar, VIP va Stars.",
+        "desc": "Coin kirim-chiqimi: komissiya, bonuslar, savdo, VIP va Stars.",
         "parent": None,
         "items": [
             ("💸 Komissiya", _v2("econ", "comm"), "settings"),
@@ -87,7 +87,7 @@ PANEL: Dict[str, dict] = {
     },
     "gameplay": {
         "title": "🎮 O‘YINLAR",
-        "desc": "Viktorina, mini-o‘yinlar, jang va mavsum.",
+        "desc": "Viktorina, mini-o‘yinlar, jang va mavsum sovrinlari.",
         "parent": None,
         "items": [
             ("🧠 Viktorina", _v2("quiz"), "quiz"),
@@ -99,7 +99,7 @@ PANEL: Dict[str, dict] = {
     },
     "community": {
         "title": "👥 FOYDALANUVCHILAR",
-        "desc": "Foydalanuvchilar, guruhlar, kanallar va referal.",
+        "desc": "Foydalanuvchi va guruhlarni boshqarish, majburiy obuna va referal.",
         "parent": None,
         "items": [
             ("👤 Foydalanuvchilar", _old("users", "menu"), "users"),
@@ -112,7 +112,7 @@ PANEL: Dict[str, dict] = {
     },
     "comms": {
         "title": "📣 ALOQA",
-        "desc": "Murojaatlar, xabar yuborish va reklama.",
+        "desc": "Murojaatlarga javob, hammaga xabar va reklama.",
         "parent": None,
         "items": [
             ("💬 Murojaatlar", _v2("support"), "support"),
@@ -122,7 +122,7 @@ PANEL: Dict[str, dict] = {
     },
     "history": {
         "title": "📊 HISOBOTLAR",
-        "desc": "Tarix, statistika, faollik va adminlar jurnali.",
+        "desc": "Kim nima qilgani, savdolar va statistika.",
         "parent": None,
         "items": [
             ("📜 Tarix va savdolar", _v2("hist"), "history"),
@@ -133,7 +133,7 @@ PANEL: Dict[str, dict] = {
     },
     "system": {
         "title": "⚙️ TIZIM",
-        "desc": "Sozlamalar, xavfsizlik va zaxira.",
+        "desc": "Texnik rejim, adminlar ko‘rinishi, himoya va zaxira nusxa.",
         "parent": None,
         "items": [
             ("⚙️ Tizim sozlamalari", _v2("sys"), "settings"),
@@ -158,9 +158,13 @@ ROOT_CATEGORIES: List[Tuple[str, str, Tuple[str, ...]]] = [
 ]
 
 
-def panel_text(key: str) -> str:
+def panel_text(key: str, stats: Optional[List[str]] = None) -> str:
     m = PANEL[key]
-    return f"<b>{m['title']}</b>\n━━━━━━━━━━━━━━━\n{m['desc']}\n\n👇 Kerakli bo‘limni tanlang:"
+    lines = [f"<b>{m['title']}</b>", "━━━━━━━━━━━━━━━"]
+    if stats:
+        lines += ["<blockquote>" + "\n".join(stats) + "</blockquote>"]
+    lines += [f"<i>{m['desc']}</i>", "", "👇 Tanlang:"]
+    return "\n".join(lines)
 
 
 def panel_kb(owner_id: int, key: str, allowed: Optional[Set[str]]) -> InlineKeyboardMarkup:

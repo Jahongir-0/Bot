@@ -7,7 +7,9 @@ from aiogram.fsm.context import FSMContext
 from aiogram.types import CallbackQuery
 
 from admin.filters import IsAdminFilter, resolve_admin_perms
+from database.session import get_session
 from keyboards.panel import PANEL, panel_kb, panel_text
+from services.admin_overview import section_stats
 from utils.callback_data import AdmV2Cb
 from utils.formatting import esc
 from utils.tg_helpers import edit_or_answer
@@ -37,4 +39,6 @@ async def cb_v2_hub(callback: CallbackQuery, callback_data: AdmV2Cb, state: FSMC
     from utils import admin_nav
 
     admin_nav.set_origin(callback.from_user.id, key)  # eski ekranlardan orqaga shu menyuga qaytiladi
-    await edit_or_answer(callback, panel_text(key), reply_markup=panel_kb(callback.from_user.id, key, perms))
+    async with get_session() as session:
+        stats = await section_stats(session, key)
+    await edit_or_answer(callback, panel_text(key, stats), reply_markup=panel_kb(callback.from_user.id, key, perms))
