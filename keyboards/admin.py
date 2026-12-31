@@ -137,7 +137,7 @@ def admin_users_menu_kb(owner_id: int) -> InlineKeyboardMarkup:
         ),
     )
     builder.row(
-        InlineKeyboardButton(text="⬅️ Orqaga", callback_data=AdmV2Cb(owner_id=owner_id, sec="hub", act="v", ext="user_warden").pack()),
+        InlineKeyboardButton(text="⬅️ Orqaga", callback_data=AdmV2Cb(owner_id=owner_id, sec="hub", act="v", ext="community").pack()),
         InlineKeyboardButton(text="🏠 Bosh menu", callback_data=NavCb(owner_id=owner_id, target="home").pack()),
     )
     return builder.as_markup()
@@ -580,7 +580,7 @@ def admin_stars_kb(owner_id: int, packages: List[dict]) -> InlineKeyboardMarkup:
             callback_data=AdminCb(owner_id=owner_id, section="stars", action="add").pack(),
         )
     )
-    _cards_footer(builder, owner_id, AdmV2Cb(owner_id=owner_id, sec="hub", act="v", ext="economist").pack())
+    _cards_footer(builder, owner_id, AdmV2Cb(owner_id=owner_id, sec="hub", act="v", ext="coin").pack())
     return builder.as_markup()
 
 

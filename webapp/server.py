@@ -1430,6 +1430,8 @@ async def me(request: web.Request) -> web.Response:
     tg = verify_init_data(request.headers.get("X-Init-Data", ""), request.app[TOKEN]) or {}
     async with get_session() as session:
         user = await _current_user(request, session)
+        await UserService.recompute_card_counts(session, user.id)  # «Kartalar» soni haqiqiy kartalardan
+        await session.commit()
         is_adm = await _is_webapp_admin(session, tg)
         card_filters = [UserCard.user_id == user.id, UserCard.card_state == "OWNED"]
         if query:

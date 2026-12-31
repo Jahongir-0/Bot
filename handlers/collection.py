@@ -28,6 +28,7 @@ from services.collection_service import CollectionService
 from services.gameplay_service import GameplayService
 from services.market_service import MarketService
 from services.settings_service import SettingsService
+from services.user_service import UserService
 from utils.callback_data import CollectionCb, NavCb
 from utils.constants import MAX_CARD_PRICE, MIN_CARD_PRICE, PAGE_SIZE, get_rarity_meta, sync_runtime_ranks
 from utils.constants import get_rank_name_by_order, get_rarity_meta
@@ -57,6 +58,8 @@ def _ints(value: str, count: int) -> List[int]:
 
 async def _show_summary(target, owner_id: int, db_user: User) -> None:
     async with get_session() as session:
+        await UserService.recompute_card_counts(session, db_user.id)
+        await session.commit()
         sync_runtime_ranks(await GameplayService.get_rank_definitions(session))
         fresh = await session.get(User, db_user.id) or db_user
         anime_counts, rarity_counts, favorites = await CollectionService.get_summary(

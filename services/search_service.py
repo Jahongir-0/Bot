@@ -78,21 +78,43 @@ def _card_id_cond(q: str, include_user_card_id: bool):
     return or_(*conds)
 
 
-def _text_fields(mode: str):
-    alias_text = cast(Card.aliases, String)
-    i18n_text = cast(Card.i18n, String)  # boshqa tillardagi nomlar ham qidiruvda topiladi
-    if mode == "character":
-        return [Card.character_name, alias_text, i18n_text]
-    if mode == "anime":
-        return [Card.anime_name, i18n_text]
-    return [Card.character_name, Card.anime_name, alias_text, i18n_text, Card.card_code]
+def _card_words(mode: str, name, anime, aliases, i18n, code) -> str:
+    """Qidiriladigan matn (tozalangan). Tarjimalarning faqat QIYMATLARI olinadi, JSON kalitlari emas."""
+    translated: list = []
+    for value in (i18n or {}).values() if isinstance(i18n, dict) else []:
+        if isinstance(value, dict):
+            translated.append((value.get("anime"),) if mode == "anime" else
+                              (value.get("name"),) if mode == "character" else (value.get("name"), value.get("anime")))
+    parts: list = []
+    if mode in ("character", "any"):
+        parts += [name, *(aliases or [])]
+    if mode in ("anime", "any"):
+        parts.append(anime)
+    if mode == "any":
+        parts.append(code)
+    parts += [t for group in translated for t in group]
+    return normalize(" ".join(str(p) for p in parts if p))
 
 
-def _tokens_cond(tokens: List[str], mode: str, match_all: bool = True):
-    """Har bir so'z (tartibidan qat'i nazar) nomda/animeda/taxallusda/kodda bo'lishi kerak."""
-    fields = _text_fields(mode)
-    parts = [or_(*[f.ilike(f"%{t}%") for f in fields]) for t in tokens]
-    return and_(*parts) if match_all else or_(*parts)
+def text_matches(tokens: List[str], haystack: str) -> bool:
+    """Har bir so'z bo'lishi shart. 1-2 harfli so'z faqat so'z boshidan mos keladi («ai» -> «Kaisen» emas)."""
+    words = haystack.split()
+    return all(
+        token in haystack if len(token) >= 3 else any(word.startswith(token) for word in words)
+        for token in tokens
+    )
+
+
+async def matching_card_ids(session: AsyncSession, tokens: List[str], mode: str) -> List[int]:
+    rows = await session.execute(
+        select(Card.id, Card.character_name, Card.anime_name, Card.aliases, Card.i18n, Card.card_code)
+    )
+    return [row[0] for row in rows.all() if text_matches(tokens, _card_words(mode, *row[1:]))]
+
+
+async def _tokens_cond(session: AsyncSession, tokens: List[str], mode: str):
+    """So'zlar bo'yicha shart: diakritik, apostrof va katta-kichik harf farqi yo'q."""
+    return Card.id.in_(await matching_card_ids(session, tokens, mode))
 
 
 def relevance_order(mode: str, query: str):
@@ -116,7 +138,7 @@ def relevance_order(mode: str, query: str):
     return case(*whens, else_=7)
 
 
-def _apply_card_filters(stmt, count_stmt, mode: str, query: str, include_user_card_id: bool = True):
+async def _apply_card_filters(session, stmt, count_stmt, mode: str, query: str, include_user_card_id: bool = True):
     q = query.strip()
     if not q:
         return stmt, count_stmt
@@ -124,7 +146,7 @@ def _apply_card_filters(stmt, count_stmt, mode: str, query: str, include_user_ca
     rarity_aliases = get_rarity_aliases(q) or [q.lower()]
     tokens = tokenize(q)
     text_mode = mode if mode in ("character", "anime") else "any"
-    text_cond = _tokens_cond(tokens, text_mode) if tokens else None
+    text_cond = await _tokens_cond(session, tokens, text_mode) if tokens else None
 
     # «epic» yoki «gojo epic» — rank nomi yozilsa, shu rankdagi kartalar (ixtiyoriy ism bilan birga)
     rank_words, rest_words = _split_rank_tokens(tokens) if mode in ("any", "character") else ([], tokens)
@@ -133,11 +155,11 @@ def _apply_card_filters(stmt, count_stmt, mode: str, query: str, include_user_ca
         for w in rank_words:
             rar_in.extend(get_rarity_aliases(w) or [w])
         rank_cond = func.lower(Card.rarity).in_(rar_in)
-        cond = rank_cond if not rest_words else and_(rank_cond, _tokens_cond(rest_words, text_mode))
+        cond = rank_cond if not rest_words else and_(rank_cond, await _tokens_cond(session, rest_words, text_mode))
         return stmt.where(cond), count_stmt.where(cond)
 
     if mode in ("character", "anime"):
-        cond = text_cond if text_cond is not None else Card.character_name.ilike(f"%{q}%")
+        cond = text_cond if text_cond is not None else Card.id.in_([])
     elif mode == "rarity":
         cond = func.lower(Card.rarity).in_(rarity_aliases)
     elif mode == "card_id":
@@ -220,7 +242,7 @@ class SearchService:
                 n = int((await session.execute(count_stmt.where(ex))).scalar_one() or 0)
                 if n > 0:
                     return stmt.where(ex), count_stmt.where(ex)
-        return _apply_card_filters(stmt, count_stmt, mode, query, include_user_card_id=include_user_card_id)
+        return await _apply_card_filters(session, stmt, count_stmt, mode, query, include_user_card_id=include_user_card_id)
 
     @staticmethod
     async def search_catalog_cards(

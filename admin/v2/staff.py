@@ -103,7 +103,7 @@ async def _profile_view(session, tg_id: int, viewer: int, viewer_is_super: bool)
     nxt_idx = next((i for i, t in enumerate(L.LEVEL_TIERS) if t > lv), None)
     nxt_txt = ""
     if nxt_idx is not None and prof.profession in L.PROFESSIONS:
-        nxt_txt = f"\n🎯 Keyingi unvon: <b>{L.PROFESSIONS[prof.profession].titles[nxt_idx]}</b> ({L.LEVEL_TIERS[nxt_idx]}-darajada)"
+        nxt_txt = f"\n🎯 Keyingi unvon: <b>{(L.PROFESSIONS.get(prof.profession) or L.PROFESSIONS['co_admin']).titles[nxt_idx]}</b> ({L.LEVEL_TIERS[nxt_idx]}-darajada)"
     stats = {k: v for k, v in (prof.stats or {}).items() if v and k in L.STAT_LABELS and k != "alerts"}
     stat_lines = [f"• {L.STAT_LABELS[k]}: <b>{v:,}</b>" for k, v in sorted(stats.items(), key=lambda kv: -kv[1])[:9]]
     perms = list(role.permissions or []) if role else []
@@ -206,6 +206,7 @@ async def _roster_view(owner: int):
     if viewer_is_owner:
         b.row(
             InlineKeyboardButton(text="➕ Admin qo‘shish", callback_data=AdmV2Cb(owner_id=owner, sec="admins", act="add_pick", p=1).pack()),
+            InlineKeyboardButton(text="📋 Umumiy jurnal", callback_data=AdmV2Cb(owner_id=owner, sec="logs", act="v").pack()),
         )
     b.row(InlineKeyboardButton(text="⬅️ Admin Panel", callback_data=AdminCb(owner_id=owner, section="home").pack()))
     lines.append("\n💡 <i>XP: karta qo‘shish, murojaatga javob, ban va boshqa ishlar uchun beriladi.</i>")
@@ -274,16 +275,10 @@ async def _prof_pick_view(owner: int, tg_id: int):
     lines = ["🏷 <b>BIR NECHA KASB TANLASH</b>", "━━━━━━━━━━━━━━━",
              "Bir nechta kasb tanlansa, ularning ruxsatlari birlashtiriladi.\n"]
     b = InlineKeyboardBuilder()
-    for title, professions in L.grouped_professions():
-        lines.append(f"\n<b>{title}</b>")
-        b.row(InlineKeyboardButton(text=f"— {title} —", callback_data="noop"))
-        buttons = []
-        for p in professions:
-            mark = "✅ " if p.key in selected else ""
-            lines.append(f"{mark}{p.emoji} <b>{p.name}</b> — {p.desc}")
-            buttons.append(_btn(f"{mark}{p.emoji} {p.name}", owner, "setprof", tg_id, p.key))
-        for i in range(0, len(buttons), 2):
-            b.row(*buttons[i : i + 2])
+    for p in L.PROFESSIONS.values():
+        mark = "✅ " if p.key in selected else ""
+        lines.append(f"{mark}{p.emoji} <b>{p.name}</b> — {p.desc}")
+        b.row(_btn(f"{mark}{p.emoji} {p.name}", owner, "setprof", tg_id, p.key))
     b.row(_btn("⬅️ Profilga", owner, "det", tg_id))
     return "\n".join(lines)[:4000], b.as_markup()
 
@@ -422,7 +417,7 @@ async def cb_staff(callback: CallbackQuery, callback_data: AdmV2Cb, state: FSMCo
                 await callback.answer("Super admin ruxsatlari kasb bilan o‘zgarmaydi.", show_alert=True)
                 return
             profile, _ = await AdminStaffService.get_profile(session, tid)
-            selected = list(profile.professions or ([profile.profession] if profile.profession else []))
+            selected = [k for k in (profile.professions or ([profile.profession] if profile.profession else [])) if k in L.PROFESSIONS]
             previous = list(selected)
             if prof.key in selected:
                 selected.remove(prof.key)

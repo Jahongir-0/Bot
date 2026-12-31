@@ -28,7 +28,7 @@ async def cb_v2_hub(callback: CallbackQuery, callback_data: AdmV2Cb, state: FSMC
     """Admin panel menyulari (toifa va ichki menyular): keyboards/panel.py dagi PANEL asosida."""
     await state.clear()
     perms = resolve_admin_perms(callback.from_user, admin_perms)
-    key = callback_data.ext or "card_master"
+    key = callback_data.ext or "cards_evt"
     if key not in PANEL:
         await callback.answer("Bo‘lim topilmadi.", show_alert=True)
         return

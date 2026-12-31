@@ -11,6 +11,7 @@ from models.card import Card
 from services.admin_staff_service import AdminNotifier
 from services.card_quality_service import build_report
 from services.card_service import CardService
+from services.fair_rating import resync_card_counts
 from utils.card_text import clean_description
 
 logger = logging.getLogger(__name__)
@@ -29,6 +30,16 @@ async def repair_descriptions() -> None:
             await session.commit()
     except Exception:
         logger.exception("Tavsiflarni tozalashda xato")
+
+
+async def repair_card_counts() -> None:
+    """Profil va reytingdagi karta sonlari haqiqiy kartalarga tenglashtiriladi."""
+    try:
+        async with get_session() as session:
+            await resync_card_counts(session)
+            await session.commit()
+    except Exception:
+        logger.exception("Karta sonlarini tiklashda xato")
 
 
 async def refresh_profiles() -> dict:

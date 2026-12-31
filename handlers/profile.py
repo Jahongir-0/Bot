@@ -15,6 +15,7 @@ from models.v2_features import SeasonProgress, UserAchievement
 from services.card_level_service import CardLevelService
 from services.gameplay_service import GameplayService
 from services.ranking_service import RankingService
+from services.user_service import UserService
 from utils.callback_data import NavCb
 from utils.formatting import format_profile_message
 from utils.tg_helpers import append_private_ad, edit_or_answer
@@ -24,6 +25,9 @@ router = Router(name="profile")
 
 async def _render_own_profile(db_user: User, db_group: Optional[Group]) -> str:
     async with get_session() as session:
+        # Jami/noyob soni saqlangan hisoblagichdan emas, haqiqiy kartalardan qayta sanaladi
+        await UserService.recompute_card_counts(session, db_user.id)
+        await session.commit()
         fresh_user = await session.get(User, db_user.id) or db_user
         group_id = db_group.id if db_group else None
         global_rank, group_rank = await RankingService.get_user_ranks(

@@ -796,7 +796,7 @@ class AdminService:
                 toks = tokenize(q)
                 if toks:
                     # har bir so'z nomda / animeda / taxallusda / kodda bo'lishi kerak (tartibdan qat'i nazar)
-                    conds.append(_tokens_cond(toks, "any"))
+                    conds.append(await _tokens_cond(session, toks, "any"))
                 else:
                     pat = f"%{q}%"
                     conds.append(Card.character_name.ilike(pat) | Card.anime_name.ilike(pat) | Card.card_code.ilike(pat))

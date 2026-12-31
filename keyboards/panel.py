@@ -11,7 +11,6 @@ from typing import Callable, Dict, List, Optional, Set, Tuple
 from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
 
 from admin.permissions import perm_ok, required_perm
-from services.admin_staff_logic import PROFESSIONS
 from aiogram.utils.keyboard import InlineKeyboardBuilder
 
 from utils.callback_data import AdminCb, AdmV2Cb, NavCb, SuggestCb
@@ -36,11 +35,12 @@ def _suggest() -> CbFn:
     return lambda o: SuggestCb(owner_id=o, act="adm", p=1).pack()
 
 
-# Bo'lim = kasb. Har bir funksiya faqat BITTA kasbda turadi; uchinchi qiymat — ko'rish uchun kerakli
-# huquqlar (bittasi yetarli). Huquqi yo'q adminga tugma ham, bo'lim ham ko'rinmaydi.
+# Har bir tugma faqat BITTA bo‘limda turadi; uchinchi qiymat — ko‘rish huquqlari (bittasi yetarli).
 PANEL: Dict[str, dict] = {
-    "card_master": {
-        "title": "🎴 Karta Ustasi",
+    "cards_evt": {
+        "title": "🎴 KARTALAR",
+        "desc": "➕ qo‘shish · 📋 ro‘yxat va 🔍 qidirish (karta ichida tahrirlash, o‘chirish)\n⭐ ranklar · 📈 daraja va narx · 💪 kuch · 🔮 birlashtirish",
+        "parent": None,
         "items": [
             ("➕ Karta qo‘shish", _v2("cards", "add_menu"), ("cards.add",)),
             ("📋 Kartalar ro‘yxati", _v2("cards", "view_start", ext="sent_group", p=1), ("cards.view",)),
@@ -55,91 +55,76 @@ PANEL: Dict[str, dict] = {
             ("🔮 Birlashtirish", _v2("crules", ext="merge"), ("cards.level",)),
         ],
     },
-    "drop_architect": {
-        "title": "🎯 Drop Me’mori",
+    "drop": {
+        "title": "📡 DROP VA EVENT",
+        "desc": "Kartalar guruhlarga qachon, qaysi rankda va qancha tushishi.",
+        "parent": None,
         "items": [
             ("📡 Drop qoidalari", _old("settings", "drop_rules"), ("settings.drop_rules",)),
             ("🎲 Rank bo‘yicha tushish", _v2("crules", ext="drop"), ("cards.drop",)),
             ("🎯 Navbatdagi karta", _old("priority", "view"), ("groups.schedule",)),
             ("🗓 Drop jadvali", _old("schedule", "overview"), ("groups.schedule",)),
             ("👥 Guruhga karta tashlash", _old("groups", "list", page=1), ("groups.drop_now",)),
+            ("🎉 Event", _old("evt", "menu"), ("events",)),
         ],
     },
-    "event_director": {
-        "title": "🎉 Event Rejissyori",
+    "coin": {
+        "title": "💰 IQTISOD",
+        "desc": "Coin kirim-chiqimi: komissiya, bonuslar, savdo, VIP va Stars.",
+        "parent": None,
         "items": [
-            ("🎉 Eventlar", _old("evt", "menu"), ("events",)),
+            ("💸 Komissiya", _v2("econ", "comm"), ("settings.commission",)),
+            ("🏛 Bot Market", _v2("econ", "bs"), ("settings.botmarket",)),
+            ("🔨 Auksion", _v2("auction"), ("auction",)),
+            ("🤝 Coin yuborish", _old("settings", "cg_menu"), ("settings.coin_gift",)),
+            ("💰 Ko‘pchilikka coin", _v2("bulkcoin"), ("users.balance",)),
+            ("🎁 Kunlik bonus", _old("settings", "daily_menu"), ("settings.daily",)),
+            ("💤 Passiv daromad", _v2("passive"), ("settings.passive",)),
+            ("🤝 Bonus va mukofotlar", _old("settings", "rewards_menu"), ("settings.rewards",)),
+            ("📦 Paket limiti", _old("settings", "pack_limit"), ("settings.pack",)),
+            ("💎 VIP", _old("settings", "vip_menu"), ("settings.vip",)),
+            ("⭐ Stars", _old("stars", "list"), ("stars",)),
+        ],
+    },
+    "gameplay": {
+        "title": "🎮 O‘YINLAR",
+        "desc": "Viktorina, mini-o‘yinlar, jang va mavsum sovrinlari.",
+        "parent": None,
+        "items": [
+            ("🧠 Viktorina", _v2("quiz"), ("quiz",)),
+            ("🎮 Mini-o‘yinlar", _v2("games"), ("games",)),
+            ("⚔️ Jang", _v2("battle"), ("games",)),
+            ("🏆 Mavsum", _v2("season"), ("season.new", "season.extend", "season.end")),
             ("🎴 Mavsum sovrin kartalari", _v2("sprize"), ("season.prizes",)),
         ],
     },
-    "group_guardian": {
-        "title": "🏰 Guruh Qo‘riqchisi",
-        "items": [
-            ("🏘 Guruhlar", _v2("grp"), ("groups.drop_settings", "groups.message", "groups.block", "groups.remove")),
-        ],
-    },
-    "user_warden": {
-        "title": "🛡 Adolat Posboni",
+    "community": {
+        "title": "👥 FOYDALANUVCHILAR",
+        "desc": "Foydalanuvchi va guruhlarni boshqarish, majburiy obuna va referal.",
+        "parent": None,
         "items": [
             ("👤 Foydalanuvchilar", _old("users", "menu"), ("users.view", "users.balance", "users.ban", "users.cards", "users.vip", "users.message")),
-            ("🔐 Xavfsizlik", _v2("security"), ("security.ban", "security.maintenance", "security.resolve", "security.audit")),
-        ],
-    },
-    "fraud_hunter": {
-        "title": "🕵️ Nakrutka Ovchisi",
-        "items": [
-            ("🚩 Soxta guruh himoyasi", _v2("fraud"), ("security.fraud",)),
-        ],
-    },
-    "support_envoy": {
-        "title": "💬 Yordam Elchisi",
-        "items": [
-            ("💬 Murojaatlar", _v2("support"), ("support",)),
-        ],
-    },
-    "community_manager": {
-        "title": "📢 Jamoa Menejeri",
-        "items": [
-            ("📢 Xabar yuborish", _v2("message"), ("message",)),
-            ("📣 Reklama", _v2("reklama"), ("reklama",)),
+            ("🏘 Guruhlar", _v2("grp"), ("groups.drop_settings", "groups.message", "groups.block", "groups.remove")),
             ("📣 Majburiy obuna", _v2("channels"), ("channels",)),
             ("📢 Kanal va jamoa markazi", _v2("chub"), ("channels",)),
             ("🔗 Referal", _v2("ref"), ("users.referral",)),
             ("👋 Kirish matni", _old("settings", "welcome_edit"), ("settings.welcome",)),
         ],
     },
-    "game_master": {
-        "title": "🎮 O‘yin Ustasi",
+    "comms": {
+        "title": "📣 ALOQA",
+        "desc": "Murojaatlarga javob, hammaga xabar va reklama.",
+        "parent": None,
         "items": [
-            ("🧠 Viktorina", _v2("quiz"), ("quiz",)),
-            ("🎮 Mini-o‘yinlar", _v2("games"), ("games",)),
-            ("⚔️ Jang", _v2("battle"), ("games",)),
-            ("🏆 Mavsum", _v2("season"), ("season.new", "season.extend", "season.end")),
+            ("💬 Murojaatlar", _v2("support"), ("support",)),
+            ("📢 Xabar yuborish", _v2("message"), ("message",)),
+            ("📣 Reklama", _v2("reklama"), ("reklama",)),
         ],
     },
-    "economist": {
-        "title": "💰 Xazinachi",
-        "items": [
-            ("💸 Komissiya", _v2("econ", "comm"), ("settings.commission",)),
-            ("🤝 Coin yuborish", _old("settings", "cg_menu"), ("settings.coin_gift",)),
-            ("💰 Ko‘pchilikka coin", _v2("bulkcoin"), ("users.balance",)),
-            ("🎁 Kunlik bonus", _old("settings", "daily_menu"), ("settings.daily",)),
-            ("🤝 Bonus va mukofotlar", _old("settings", "rewards_menu"), ("settings.rewards",)),
-            ("💤 Passiv daromad", _v2("passive"), ("settings.passive",)),
-            ("📦 Paket limiti", _old("settings", "pack_limit"), ("settings.pack",)),
-            ("💎 VIP", _old("settings", "vip_menu"), ("settings.vip",)),
-            ("⭐ Stars", _old("stars", "list"), ("stars",)),
-        ],
-    },
-    "merchant": {
-        "title": "🔨 Savdo Nazoratchisi",
-        "items": [
-            ("🏛 Bot Market", _v2("econ", "bs"), ("settings.botmarket",)),
-            ("🔨 Auksion", _v2("auction"), ("auction",)),
-        ],
-    },
-    "analyst": {
-        "title": "📊 Tahlilchi",
+    "history": {
+        "title": "📊 HISOBOTLAR",
+        "desc": "Kim nima qilgani, savdolar va statistika.",
+        "parent": None,
         "items": [
             ("📜 Tarix va savdolar", _v2("hist"), ("history",)),
             ("📊 Statistika", _v2("hist", "stat"), ("stats",)),
@@ -147,17 +132,32 @@ PANEL: Dict[str, dict] = {
             ("📋 Admin jurnali", _v2("logs"), ("logs",)),
         ],
     },
-    "boss": {
-        "title": "👑 Bosh boshqaruv",
+    "system": {
+        "title": "⚙️ TIZIM",
+        "desc": "Texnik rejim, adminlar ko‘rinishi, himoya va zaxira nusxa.",
+        "parent": None,
         "items": [
             ("⚙️ Tizim sozlamalari", _v2("sys"), ("settings.maintenance", "settings.ranking")),
             ("👁 Adminlar ko‘rinishi", _v2("vis"), ("admins",)),
+            ("🔐 Xavfsizlik", _v2("security"), ("security.ban", "security.maintenance", "security.resolve", "security.audit")),
+            ("🚩 Soxta guruh himoyasi", _v2("fraud"), ("security.fraud",)),
             ("💾 Zaxira nusxa", _v2("memory"), ("memory",)),
         ],
     },
 }
 
-ROOT_CATEGORIES: List[Tuple[str, str]] = [(key, menu["title"]) for key, menu in PANEL.items()]
+# Bosh admin ekranidagi toifalar: (kalit, sarlavha, kamida bittasi kerak bo‘lgan ruxsatlar)
+
+ROOT_CATEGORIES: List[Tuple[str, str]] = [
+    ("cards_evt", "🎴 Kartalar"),
+    ("drop", "📡 Drop va event"),
+    ("coin", "💰 Iqtisod"),
+    ("gameplay", "🎮 O‘yinlar"),
+    ("community", "👥 Foydalanuvchilar"),
+    ("comms", "📣 Aloqa"),
+    ("history", "📊 Hisobotlar"),
+    ("system", "⚙️ Tizim"),
+]
 
 
 def visible_items(key: str, allowed: Optional[Set[str]]) -> list:
@@ -187,12 +187,11 @@ def button_allowed(data: str, allowed: Set[str]) -> bool:
 
 
 def panel_text(key: str, stats: Optional[List[str]] = None) -> str:
-    profession = PROFESSIONS.get(key)
-    hint = profession.desc if profession else "Tizim, zaxira va adminlar ko‘rinishi."
-    lines = [f"<b>{PANEL[key]['title']}</b>", "━━━━━━━━━━━━━━━"]
+    m = PANEL[key]
+    lines = [f"<b>{m['title']}</b>", "━━━━━━━━━━━━━━━"]
     if stats:
         lines += ["<blockquote>" + "\n".join(stats) + "</blockquote>"]
-    lines += [f"<i>{hint}</i>", "", "👇 Tanlang:"]
+    lines += [f"<i>{m['desc']}</i>", "", "👇 Tanlang:"]
     return "\n".join(lines)
 
 

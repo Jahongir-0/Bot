@@ -1,12 +1,10 @@
 from keyboards.panel import PANEL, ROOT_CATEGORIES, button_allowed, visible_items
-from services.admin_staff_logic import PROFESSIONS
 from utils.constants import ADMIN_PERMISSION_SECTIONS
 
 
-def test_every_function_lives_in_exactly_one_profession():
+def test_every_function_lives_in_exactly_one_section():
     targets = [fn(1) for menu in PANEL.values() for _text, fn, _perms in menu["items"]]
     assert len(targets) == len(set(targets))
-    assert all(key in PROFESSIONS or key == "boss" for key in PANEL)
     assert [key for key, _title in ROOT_CATEGORIES] == list(PANEL)
 
 

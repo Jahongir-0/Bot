@@ -197,7 +197,18 @@ async def _render_results(
         )
         return
 
-    text = f"{header('🔍 <b>QIDIRUV</b>')}\nSo‘rov: <code>{esc(query or mode)}</code>\n📭 Hech qanday karta topilmadi.\n\n💡 Ismni qisqartirib yoki boshqacha yozib ko‘ring."
+    hidden = 0
+    if query.strip() and real_mode in ("character", "anime", "any"):
+        async with get_session() as session:
+            _cards, hidden = await SearchService.search_catalog_cards(
+                session=session, mode=real_mode, query=query, page=1, page_size=1, include_unreleased=True
+            )
+    note = (
+        "🕒 Bunday karta botda <b>bor</b>, lekin hali hech kimga tushmagan."
+        if hidden
+        else "📭 Hech qanday karta topilmadi. Botda bunday karta yo‘q.\n\n💡 Ismni qisqartirib yoki boshqacha yozib ko‘ring."
+    )
+    text = f"{header('🔍 <b>QIDIRUV</b>')}\nSo‘rov: <code>{esc(query or mode)}</code>\n{note}"
     await edit_or_answer(
         target,
         text,
