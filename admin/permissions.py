@@ -64,12 +64,16 @@ _FINE_SPEC: Dict[str, List[Tuple[str, str, List[Tuple[str, str, List[str]]]]]] =
         ("groups.message", "✉️ Guruhga xabar yuborish", [("adm", "groups", ["msg_prompt"])]),
         ("groups.remove", "❌ Guruhni o‘chirish", [("adm", "groups", ["remove_prompt"])]),
         ("groups.block", "🚫 Guruhni bloklash / blokdan chiqarish", [("adm", "groups", ["block_prompt", "unblock"])]),
-        ("groups.schedule", "📅 Drop jadvali / navbatdagi karta", [("adm", "schedule", ["regen", "slot_prio"]), ("adm", "priority", ["view", "clear"])]),
+        ("groups.schedule", "📅 Drop jadvali / navbatdagi karta", [("adm", "schedule", ["overview", "group_view", "regen", "slot_prio"]), ("adm", "priority", ["view", "clear"])]),
     ],
     "settings": [
-        ("settings.daily", "🎁 Kunlik bonus sozlamalari", [("adm", "settings", ["daily_menu", "daily_ed", "daily_card_tog", "pack_limit"])]),
-        ("settings.coin_gift", "💸 Coin yuborish sozlamalari", [("adm", "settings", ["cg_menu"])]),
-        ("settings.rewards", "⚙️ Mukofot sozlamalari", [("adm", "settings", ["rewards_menu"])]),
+        ("settings.daily", "🎁 Kunlik bonus sozlamalari", [("adm", "settings", ["daily_menu", "daily_ed", "daily_card_tog"])]),
+        ("settings.pack", "📦 Paket limiti", [("adm", "settings", ["pack_limit"])]),
+        ("settings.commission", "💸 Komissiya", [("av2", "econ", ["comm", "comm_ed", "comm_tog"])]),
+        ("settings.botmarket", "🏛 Bot Market", [("av2", "econ", ["bs", "bs_tog", "disc"])]),
+        ("settings.passive", "💤 Passiv daromad", [("av2", "passive", ["*"])]),
+        ("settings.coin_gift", "💸 Coin yuborish sozlamalari", [("adm", "settings", ["cg_menu", "cg_tog", "cg_ed"])]),
+        ("settings.rewards", "⚙️ Mukofot sozlamalari", [("adm", "settings", ["rewards_menu", "grp_ed", "grp_tog", "edit_ref_inviter", "edit_ref_invitee"])]),
         ("settings.drop_rules", "📡 Drop qoidalari", [("adm", "settings", ["drop_rules", "dr_tog_ann", "dr_ed"])]),
         ("settings.vip", "💎 VIP narxlari", [("adm", "settings", ["vip_menu", "vip_ed"])]),
         ("settings.welcome", "👋 Kirish matni", [("adm", "settings", ["welcome_edit"])]),
@@ -121,13 +125,16 @@ _FINE_SPEC: Dict[str, List[Tuple[str, str, List[Tuple[str, str, List[str]]]]]] =
         ("security.maintenance", "🛠 Texnik rejim", [("av2", "security", ["maint"])]),
         ("security.resolve", "✅ Shikoyatni yopish", [("av2", "security", ["res"])]),
         ("security.audit", "🔎 Qattiq tekshiruv (guruh / akkaunt)", [("av2", "audit", ["*"])]),
-        ("security.fraud", "🕵️ Antifrod: mukofot / rad etish", [("av2", "fraud", ["appr", "rej"])]),
+        ("security.fraud", "🕵️ Antifrod: mukofot / rad etish", [("av2", "fraud", ["*"])]),
     ],
     "memory": [
         ("memory.backup", "💾 Zaxira nusxa olish", [("av2", "memory", ["backup_now"])]),
         ("memory.download", "⬇️ Zaxirani yuklab olish", [("av2", "memory", ["dl", "date_q"])]),
         ("memory.restore", "♻️ Zaxiradan tiklash", [("av2", "memory", ["restore"])]),
         ("memory.clean", "🧹 Eski zaxiralarni tozalash", [("av2", "memory", ["clean"])]),
+    ],
+    "users": [
+        ("users.referral", "🔗 Referal tizimi", [("av2", "ref", ["*"])]),
     ],
     "support": [
         ("support.reply", "✍️ Murojaatga javob berish", [("av2", "support", ["reply"])]),
@@ -180,7 +187,7 @@ _AV2_AUCTION: Dict[str, str] = {
 }
 
 _ADM_USERS: Dict[str, str] = {
-    "menu": "users.view", "list": "users.view", "detail": "users.view", "search_prompt": "users.view",
+    "menu": "users", "list": "users", "detail": "users", "search_prompt": "users",
     "add_coins": "users.balance", "sub_coins": "users.balance", "sub_all_coins": "users.balance", "sub_all_coins_do": "users.balance",
     "rem_all_cards": "users.cards", "rem_all_cards_do": "users.cards",
     "quick_ban": "users.ban", "quick_unban": "users.ban",
@@ -219,9 +226,16 @@ def required_perm(callback_data: Optional[str]) -> Optional[str]:
         fine = _FINE_MAP.get((prefix, parts[2], parts[3])) or _FINE_SEC_WILDCARD.get((prefix, parts[2]))
         if fine:
             return fine
+    if prefix == "sug" and len(parts) > 2 and parts[2] in ("adm", "ok", "no"):
+        return "cards.add"
     if prefix == "av2" and len(parts) > 3:
         sec, act = parts[2], parts[3]
+        if sec == "crules":
+            ext = parts[5] if len(parts) > 5 else ""
+            return {"power": "cards.power", "drop": "cards.drop"}.get(ext, "cards.level")
         if sec == "cards":
+            if act == "view_start" and len(parts) > 5 and parts[5] == "deleted":
+                return "cards.delete"
             return _AV2_CARDS.get(act, "cards")
         if sec == "auction":
             return _AV2_AUCTION.get(act, "auction")

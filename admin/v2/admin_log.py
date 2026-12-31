@@ -162,7 +162,7 @@ async def cb_admin_log(callback: CallbackQuery, callback_data: AdmV2Cb, state: F
         lines.append("📭 Bu davrda harakat yo‘q.")
     b.row(InlineKeyboardButton(text="📋 Hamma adminlar (umumiy ro‘yxat)", callback_data=_cb(o, "list", ext=f"{period}-all")))
     b.row(
-        InlineKeyboardButton(text="⬅️ Orqaga", callback_data=AdmV2Cb(owner_id=o, sec="hub", act="v", ext="history").pack()),
+        InlineKeyboardButton(text="⬅️ Orqaga", callback_data=AdmV2Cb(owner_id=o, sec="hub", act="v", ext="analyst").pack()),
         InlineKeyboardButton(text="🏠 Bosh menu", callback_data=NavCb(owner_id=o, target="home").pack()),
     )
     await edit_or_answer(callback, "\n".join(lines)[:4000], reply_markup=b.as_markup())

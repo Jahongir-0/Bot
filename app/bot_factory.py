@@ -91,6 +91,12 @@ def create_bot(settings: Settings) -> Bot:
     from middlewares.page_picker_mw import PagePickerRequestMiddleware
 
     bot.session.middleware(PagePickerRequestMiddleware())
+    from middlewares.screen_style_mw import ScreenStyleRequestMiddleware
+
+    bot.session.middleware(ScreenStyleRequestMiddleware())
+    from middlewares.admin_buttons_mw import AdminButtonsRequestMiddleware
+
+    bot.session.middleware(AdminButtonsRequestMiddleware())
     try:  # premium emoji: xato bo'lsa bot oddiy emoji bilan ishlayveradi
         from middlewares.premium_emoji import PremiumEmojiRequestMiddleware
 

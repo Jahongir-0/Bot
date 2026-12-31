@@ -10,7 +10,7 @@ from utils.callback_data import AdminCb
 _LEGACY_SECTION_PERM_MAP = {
     "home": None,
     "cards": "cards",
-    "priority": "settings",
+    "priority": "groups",
     "schedule": "groups",
     "groups": "groups",
     "users": "users",

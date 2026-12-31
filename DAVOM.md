@@ -60,3 +60,6 @@ Copilot testlarni ishga tushirsin; xato matnlarini shu yerga tashlang. Shundan k
 - [ ] 6: WebApp (server.py, admin_api.py, admin.js, index.html)
 - [ ] 7: matnlar va tugmalar dizayni (uz/en/ru), tezlik, katta fayllarni bo‘lish
 - [ ] 8: yakuniy tekshiruv, BOT_VERSION = "5.0" (utils/constants.py)
+
+## Admin panel kasblar bo‘yicha
+- keyboards/panel.py: bo‘lim = kasb; huquqsiz tugma middlewares/admin_buttons_mw.py da yashiriladi

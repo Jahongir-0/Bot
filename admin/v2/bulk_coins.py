@@ -83,7 +83,7 @@ async def cb_bulk_menu(callback: CallbackQuery, state: FSMContext, admin_perms: 
         reply_markup=InlineKeyboardMarkup(inline_keyboard=[
             [_btn(owner, "📢 Rasmiy kanal a’zolariga", "ch")],
             [_btn(owner, "📋 Username ro‘yxati bo‘yicha", "list")],
-            [InlineKeyboardButton(text="⬅️ Orqaga", callback_data=AdmV2Cb(owner_id=owner, sec="hub", act="v", ext="coin").pack())],
+            [InlineKeyboardButton(text="⬅️ Orqaga", callback_data=AdmV2Cb(owner_id=owner, sec="hub", act="v", ext="economist").pack())],
         ]),
     )
 

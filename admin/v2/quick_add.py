@@ -320,6 +320,6 @@ async def cb_quick_done(callback: CallbackQuery, state: FSMContext) -> None:
     await callback.message.answer(
         f"✅ Tez qo‘shish yakunlandi. Qo‘shilgan kartalar: <b>{added}</b>",
         reply_markup=InlineKeyboardMarkup(inline_keyboard=[[
-            InlineKeyboardButton(text="🎴 Kartalar bo‘limi", callback_data=AdmV2Cb(owner_id=callback.from_user.id, sec="hub", act="v", ext="cards_evt").pack())
+            InlineKeyboardButton(text="🎴 Kartalar bo‘limi", callback_data=AdmV2Cb(owner_id=callback.from_user.id, sec="hub", act="v", ext="card_master").pack())
         ]]),
     )

@@ -83,13 +83,12 @@ async def cb_referral(callback: CallbackQuery, callback_data: AdmV2Cb, state: FS
             )
     b.row(
         InlineKeyboardButton(text="🆕 So‘nggi referallar", callback_data=AdmV2Cb(owner_id=o, sec=SEC, act="rec").pack()),
-        InlineKeyboardButton(text="⚙️ Mukofot sozlamalari", callback_data=AdminCb(owner_id=o, section="settings", action="rewards_menu").pack()),
     )
     b.row(
         InlineKeyboardButton(text="🧾 Referal tranzaksiyalari", callback_data=AdmV2Cb(owner_id=o, sec="hist", act="tx", ext="d30-reward").pack()),
     )
     b.row(
-        InlineKeyboardButton(text="⬅️ Orqaga", callback_data=AdmV2Cb(owner_id=o, sec="hub", act="v", ext="community").pack()),
+        InlineKeyboardButton(text="⬅️ Orqaga", callback_data=AdmV2Cb(owner_id=o, sec="hub", act="v", ext="community_manager").pack()),
         InlineKeyboardButton(text="🏠 Bosh menu", callback_data=NavCb(owner_id=o, target="home").pack()),
     )
     await edit_or_answer(callback, "\n".join(lines)[:4000], reply_markup=b.as_markup())

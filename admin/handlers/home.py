@@ -11,6 +11,7 @@ from sqlalchemy import func, select
 
 from admin.filters import IsAdminFilter, has_admin_perm, resolve_admin_perms
 from admin.handlers.common import _AdminRbacCallbackMiddleware
+from admin.permissions import perm_ok
 from database.session import get_session
 from keyboards.v2 import admin_v2_home_kb
 from models.card import Card
@@ -36,51 +37,62 @@ router.callback_query.filter(IsAdminFilter())
 router.callback_query.middleware(_AdminRbacCallbackMiddleware())
 
 
-_HOME_CACHE: dict = {"t": 0.0, "text": ""}
-_HOME_TTL = 10.0  # soniya: admin paneli tez ochilsin (har bosishda 6 ta so'rov yubormaymiz)
+_HOME_CACHE: dict = {"t": 0.0, "data": None}
+_HOME_TTL = 10.0  # soniya: admin paneli tez ochilsin (har bosishda so'rov yubormaymiz)
 
 
-async def _build_admin_home_text() -> str:
+async def _home_numbers() -> dict:
     import time
 
     now = time.monotonic()
-    if _HOME_CACHE["text"] and now - _HOME_CACHE["t"] < _HOME_TTL:
-        return _HOME_CACHE["text"]
-    text = await _build_admin_home_text_uncached()
-    _HOME_CACHE.update(t=now, text=text)
-    return text
-
-
-async def _build_admin_home_text_uncached() -> str:
+    if _HOME_CACHE["data"] and now - _HOME_CACHE["t"] < _HOME_TTL:
+        return _HOME_CACHE["data"]
     async with get_session() as session:
-        u_cnt = int((await session.execute(select(func.count(User.id)))).scalar_one() or 0)
-        g_cnt = int((await session.execute(select(func.count(Group.id)).where(Group.is_active.is_(True), Group.bot_status == "active"))).scalar_one() or 0)
-        c_cnt = int((await session.execute(select(func.count(Card.id)).where(Card.is_deleted.is_(False)))).scalar_one() or 0)
-        open_sup = int((await session.execute(select(func.count(SupportTicket.id)).where(SupportTicket.status == "open"))).scalar_one() or 0)
-        sec_cnt = int((await session.execute(select(func.count(SecurityIncident.id)).where(SecurityIncident.is_resolved.is_(False)))).scalar_one() or 0)
-        ideas = int((await session.execute(select(func.count(CardSuggestion.id)).where(CardSuggestion.status == "pending"))).scalar_one() or 0)
-        gcfg = await GameplayService.get_game_config(session)
+
+        async def count(column, *where) -> int:
+            return int((await session.execute(select(func.count(column)).where(*where))).scalar_one() or 0)
+
         maint = await SettingsService.get_value(session, "maintenance", {"enabled": False})
-    pack_lim = int(gcfg.get("pack_daily_limit", 1))
-    maint_on = isinstance(maint, dict) and bool(maint.get("enabled"))
+        data = {
+            "users": await count(User.id),
+            "groups": await count(Group.id, Group.is_active.is_(True), Group.bot_status == "active"),
+            "cards": await count(Card.id, Card.is_deleted.is_(False)),
+            "support": await count(SupportTicket.id, SupportTicket.status == "open"),
+            "incidents": await count(SecurityIncident.id, SecurityIncident.is_resolved.is_(False)),
+            "ideas": await count(CardSuggestion.id, CardSuggestion.status == "pending"),
+            "maint": isinstance(maint, dict) and bool(maint.get("enabled")),
+        }
+    _HOME_CACHE.update(t=now, data=data)
+    return data
+
+
+def _home_text(data: dict, perms: set) -> str:
+    """Har bir ko'rsatkich faqat shu bo'limga huquqi bor adminga chiqadi."""
+
+    def can(key: str) -> bool:
+        return perm_ok(perms, key)
+
+    counts = []
+    if can("users"):
+        counts.append(f"👤 <b>{data['users']:,}</b> user")
+    if can("groups"):
+        counts.append(f"👥 <b>{data['groups']:,}</b> guruh")
+    if can("cards"):
+        counts.append(f"🎴 <b>{data['cards']:,}</b> karta")
     todo = []
-    if open_sup:
-        todo.append(f"💬 {open_sup} ta murojaat javob kutmoqda")
-    if ideas:
-        todo.append(f"💡 {ideas} ta karta taklifi ko‘rilmagan")
-    if sec_cnt:
-        todo.append(f"🔐 {sec_cnt} ta xavfsizlik hodisasi ochiq")
-    if maint_on:
+    if data["support"] and can("support"):
+        todo.append(f"💬 {data['support']} ta murojaat javob kutmoqda")
+    if data["ideas"] and can("cards.add"):
+        todo.append(f"💡 {data['ideas']} ta karta taklifi ko‘rilmagan")
+    if data["incidents"] and can("security"):
+        todo.append(f"🔐 {data['incidents']} ta xavfsizlik hodisasi ochiq")
+    if data["maint"]:
         todo.append("🛠 Texnik rejim yoqilgan")
+    head = f"🛡️ <b>ADMIN PANEL</b> · v{BOT_VERSION}\n━━━━━━━━━━━━━━━\n"
+    if counts:
+        head += " · ".join(counts) + "\n"
     attention = "\n".join(todo) if todo else "✅ Kutayotgan ish yo‘q"
-    return (
-        f"🛡️ <b>ADMIN PANEL</b> · v{BOT_VERSION}\n"
-        "━━━━━━━━━━━━━━━\n"
-        f"👤 <b>{u_cnt:,}</b> user · 👥 <b>{g_cnt:,}</b> guruh · 🎴 <b>{c_cnt:,}</b> karta\n"
-        f"📦 Paket limiti: <b>{pack_lim}</b>/kun\n\n"
-        f"<b>E’tibor bering:</b>\n<blockquote>{attention}</blockquote>\n"
-        "👇 Bo‘limni tanlang:"
-    )
+    return f"{head}\n<b>E’tibor bering:</b>\n<blockquote>{attention}</blockquote>\n👇 Bo‘limni tanlang:"
 
 
 @router.message(Command("admin"))
@@ -88,7 +100,7 @@ async def cmd_admin(message: Message, state: FSMContext, admin_perms: set | None
     await state.clear()
     perms = resolve_admin_perms(message.from_user, admin_perms)
     await message.answer(
-        await _build_admin_home_text(),
+        _home_text(await _home_numbers(), perms),
         reply_markup=admin_v2_home_kb(message.from_user.id, perms),
     )
 
@@ -133,7 +145,7 @@ async def cb_admin_home(callback: CallbackQuery, state: FSMContext, admin_perms:
     perms = resolve_admin_perms(callback.from_user, admin_perms)
     await edit_or_answer(
         callback,
-        await _build_admin_home_text(),
+        _home_text(await _home_numbers(), perms),
         reply_markup=admin_v2_home_kb(callback.from_user.id, perms),
     )
 

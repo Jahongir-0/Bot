@@ -248,18 +248,18 @@ async def _render_admin_user(target, admin_tg_id: int, target_user_id: int) -> N
         ]
         tx_block = "\n💳 <b>Oxirgi tranzaksiyalar:</b>\n" + "\n".join(tx_lines)
     text = (
-        f"👤 <b>USER BOSHQARUVI</b>\n\n"
-        f"🆔 Telegram ID: <code>{user.telegram_id}</code>\n"
-        f"👤 Ism/Username: {esc(user.display_name)}\n"
-        f"💎 Status: {vip_str}\n"
-        f"🪙 Coins: <b>{fmt_coins(user.coins)}</b> (Band: {fmt_coins(user.locked_coins)})\n"
-        f"⚡ Level: <b>{user.level}</b> ({user.xp} XP)\n"
-        f"🎴 Cards: <b>{user.total_cards}</b> (Unique: <b>{user.unique_cards}</b>)\n"
-        f"👥 Guruhlar: {groups_str}\n"
+        "👤 <b>USER BOSHQARUVI</b>\n\n"
+        f"<b>{esc(user.display_name)}</b> · <code>{user.telegram_id}</code>\n"
+        f"{ban_str} · {vip_str}\n\n"
+        "<blockquote>"
+        f"🪙 Coin: <b>{fmt_coins(user.coins)}</b> · band: {fmt_coins(user.locked_coins)}\n"
+        f"🎴 Karta: <b>{user.total_cards}</b> · xil: <b>{user.unique_cards}</b>\n"
+        f"⚡ Daraja: <b>{user.level}</b> ({user.xp} XP)\n"
+        f"🕒 Faollik: {fmt_tashkent(user.last_activity, '%d.%m.%Y %H:%M')}"
+        "</blockquote>\n"
+        f"👥 Guruhlari: {groups_str}\n"
         f"🏰 Botni qo‘shgan guruhlari: <b>{added_total}</b> ta\n"
         f"{added_groups_str}"
-        f"📌 Holat: <b>{ban_str}</b>\n"
-        f"🕒 Oxirgi faollik: <code>{fmt_tashkent(user.last_activity, '%Y-%m-%d %H:%M')}</code>"
         f"{tx_block}"
     )
     await edit_or_answer(target, text, reply_markup=admin_user_detail_kb(admin_tg_id, user))

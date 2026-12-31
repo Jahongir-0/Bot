@@ -27,7 +27,7 @@ from utils.callback_data import (
     VipCb,
     WishCb,
 )
-from keyboards.panel import ROOT_CATEGORIES, panel_kb
+from keyboards.panel import ROOT_CATEGORIES, panel_kb, visible_items
 from utils.constants import ADMIN_PERMISSION_SECTIONS, MEDIA_TYPES, PROFILE_BACKGROUNDS, PROFILE_FRAMES, get_pack_configs, get_rarity_meta, get_runtime_ranks
 
 
@@ -35,8 +35,8 @@ def admin_v2_home_kb(owner_id: int, allowed_sections: Set[str]) -> InlineKeyboar
     """Admin Panel asosiy markazi: toifalar keyboards/panel.py da (RBAC ruxsatlariga mos)."""
     builder = InlineKeyboardBuilder()
     cat_btns: List[InlineKeyboardButton] = []
-    for cat_key, title, secs in ROOT_CATEGORIES:
-        if any(perm_ok(allowed_sections, s) for s in secs):
+    for cat_key, title in ROOT_CATEGORIES:
+        if visible_items(cat_key, allowed_sections):
             cat_btns.append(
                 InlineKeyboardButton(
                     text=title,
@@ -73,7 +73,7 @@ def admin_v2_home_kb(owner_id: int, allowed_sections: Set[str]) -> InlineKeyboar
 
 def admin_v2_cards_menu_kb(owner_id: int) -> InlineKeyboardMarkup:
     """Kartalar menyusi bitta joyda ta'riflanadi: keyboards/panel.py (tahrirlash/o'chirish karta oynasida)."""
-    return panel_kb(owner_id, "cards_evt", None)
+    return panel_kb(owner_id, "card_master", None)
 
 
 def admin_v2_add_choice_kb(owner_id: int) -> InlineKeyboardMarkup:

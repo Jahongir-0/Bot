@@ -8,7 +8,7 @@ from aiogram.types import CallbackQuery
 
 from admin.filters import IsAdminFilter, resolve_admin_perms
 from database.session import get_session
-from keyboards.panel import PANEL, panel_kb, panel_text
+from keyboards.panel import PANEL, panel_kb, panel_text, visible_items
 from services.admin_overview import section_stats
 from utils.callback_data import AdmV2Cb
 from utils.formatting import esc
@@ -28,12 +28,11 @@ async def cb_v2_hub(callback: CallbackQuery, callback_data: AdmV2Cb, state: FSMC
     """Admin panel menyulari (toifa va ichki menyular): keyboards/panel.py dagi PANEL asosida."""
     await state.clear()
     perms = resolve_admin_perms(callback.from_user, admin_perms)
-    key = callback_data.ext or "cards_evt"
+    key = callback_data.ext or "card_master"
     if key not in PANEL:
         await callback.answer("Bo‘lim topilmadi.", show_alert=True)
         return
-    allowed_perms = {perm for _t, _fn, perm in PANEL[key]["items"]}
-    if not (allowed_perms & perms):
+    if not visible_items(key, perms):
         await callback.answer("⛔ Bu bo‘limga ruxsatingiz yo‘q.", show_alert=True)
         return
     from utils import admin_nav

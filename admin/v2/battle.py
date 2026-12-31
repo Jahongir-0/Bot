@@ -80,7 +80,7 @@ async def cb_battle_cfg(callback: CallbackQuery, callback_data: AdmV2Cb, state: 
     )
     b.row(InlineKeyboardButton(text="⚖️ Coin balansi", callback_data=AdmV2Cb(owner_id=o, sec="hist", act="bal", ext="d7").pack()))
     b.row(
-        InlineKeyboardButton(text="⬅️ Orqaga", callback_data=AdmV2Cb(owner_id=o, sec="hub", act="v", ext="gameplay").pack()),
+        InlineKeyboardButton(text="⬅️ Orqaga", callback_data=AdmV2Cb(owner_id=o, sec="hub", act="v", ext="game_master").pack()),
         InlineKeyboardButton(text="🏠 Bosh menu", callback_data=NavCb(owner_id=o, target="home").pack()),
     )
     await edit_or_answer(callback, "\n".join(lines), reply_markup=b.as_markup())

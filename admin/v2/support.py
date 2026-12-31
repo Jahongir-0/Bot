@@ -226,7 +226,13 @@ async def _show_security_home(target, owner_id: int) -> None:
         proposals = await SettingsService.get_value(session, "admin_ban_proposals", [])
     proposals = [p for p in (proposals or []) if isinstance(p, dict) and p.get("status") == "pending"]
     m_txt = "🔴 YOQILGAN" if maint.get("enabled") else "🟢 O‘chirilgan"
-    lines = [f"🔐 <b>XAVFSIZLIK VA ANTI-CHEAT</b>\n━━━━━━━━━━━━━━━\n🛠 Texnik rejim: {m_txt}\n\n🚨 <b>Faol hodisalar ({len(incidents)}):</b>\n📩 Ban takliflari: <b>{len(proposals)}</b> ta"]
+    lines = [
+        "🔐 <b>XAVFSIZLIK VA ANTI-CHEAT</b>\n",
+        f"<blockquote>🛠 Texnik rejim: <b>{m_txt}</b>\n"
+        f"🚨 Ochiq hodisa: <b>{len(incidents)}</b>\n"
+        f"📩 Ko‘rilmagan ban taklifi: <b>{len(proposals)}</b></blockquote>",
+        "<b>Hodisalar:</b>" if incidents else "✅ Ochiq hodisa yo‘q.",
+    ]
     b = InlineKeyboardBuilder()
     b.row(
         InlineKeyboardButton(text="🛠 Texnik rejim (+/-)", callback_data=AdmV2Cb(owner_id=owner_id, sec="security", act="maint").pack()),

@@ -206,7 +206,6 @@ async def _roster_view(owner: int):
     if viewer_is_owner:
         b.row(
             InlineKeyboardButton(text="➕ Admin qo‘shish", callback_data=AdmV2Cb(owner_id=owner, sec="admins", act="add_pick", p=1).pack()),
-            InlineKeyboardButton(text="📋 Umumiy jurnal", callback_data=AdmV2Cb(owner_id=owner, sec="logs", act="v").pack()),
         )
     b.row(InlineKeyboardButton(text="⬅️ Admin Panel", callback_data=AdminCb(owner_id=owner, section="home").pack()))
     lines.append("\n💡 <i>XP: karta qo‘shish, murojaatga javob, ban va boshqa ishlar uchun beriladi.</i>")
@@ -275,10 +274,16 @@ async def _prof_pick_view(owner: int, tg_id: int):
     lines = ["🏷 <b>BIR NECHA KASB TANLASH</b>", "━━━━━━━━━━━━━━━",
              "Bir nechta kasb tanlansa, ularning ruxsatlari birlashtiriladi.\n"]
     b = InlineKeyboardBuilder()
-    for p in L.PROFESSIONS.values():
-        mark = "✅ " if p.key in selected else ""
-        lines.append(f"{mark}{p.emoji} <b>{p.name}</b> — {p.desc}")
-        b.row(_btn(f"{mark}{p.emoji} {p.name}", owner, "setprof", tg_id, p.key))
+    for title, professions in L.grouped_professions():
+        lines.append(f"\n<b>{title}</b>")
+        b.row(InlineKeyboardButton(text=f"— {title} —", callback_data="noop"))
+        buttons = []
+        for p in professions:
+            mark = "✅ " if p.key in selected else ""
+            lines.append(f"{mark}{p.emoji} <b>{p.name}</b> — {p.desc}")
+            buttons.append(_btn(f"{mark}{p.emoji} {p.name}", owner, "setprof", tg_id, p.key))
+        for i in range(0, len(buttons), 2):
+            b.row(*buttons[i : i + 2])
     b.row(_btn("⬅️ Profilga", owner, "det", tg_id))
     return "\n".join(lines)[:4000], b.as_markup()
 
@@ -418,25 +423,24 @@ async def cb_staff(callback: CallbackQuery, callback_data: AdmV2Cb, state: FSMCo
                 return
             profile, _ = await AdminStaffService.get_profile(session, tid)
             selected = list(profile.professions or ([profile.profession] if profile.profession else []))
+            previous = list(selected)
             if prof.key in selected:
                 selected.remove(prof.key)
             else:
                 selected.append(prof.key)
             await AdminStaffService.set_professions(session, tid, selected)
-            union_perms = set(role.permissions or [])
-            for key in selected:
-                union_perms.update(L.profession_perms(key))
+            union_perms = L.perms_after_change(role.permissions, previous, selected)
             await CommunityService.upsert_admin_role(
                 session,
                 tid,
                 " · ".join(f"{L.PROFESSIONS[key].emoji} {L.PROFESSIONS[key].name}" for key in selected) or "Moderator",
-                sorted(union_perms),
+                union_perms,
                 me,
                 is_super=False,
                 username=role.username,
             )
             await CommunityService.log_audit(session, me, "upsert_admin", "admin", str(tid),
-                                             new_value={"professions": selected, "perms": sorted(union_perms)})
+                                             new_value={"professions": selected, "perms": union_perms})
             await session.commit()
         CommunityService.clear_admin_cache()
         AdminNotifier.invalidate()

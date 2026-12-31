@@ -378,7 +378,6 @@ async def cb_hist_commission(callback: CallbackQuery, callback_data: AdmV2Cb, ad
     o = callback.from_user.id
     b = InlineKeyboardBuilder()
     _period_row(b, o, "comm", period)
-    b.row(InlineKeyboardButton(text="⚙️ Komissiya sozlamalari", callback_data=AdmV2Cb(owner_id=o, sec="econ", act="comm").pack()))
     _menu_btn(b, o)
     await edit_or_answer(callback, "\n".join(lines), reply_markup=b.as_markup())
 

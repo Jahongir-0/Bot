@@ -137,7 +137,7 @@ def admin_users_menu_kb(owner_id: int) -> InlineKeyboardMarkup:
         ),
     )
     builder.row(
-        InlineKeyboardButton(text="⬅️ Orqaga", callback_data=AdmV2Cb(owner_id=owner_id, sec="hub", act="v", ext="community").pack()),
+        InlineKeyboardButton(text="⬅️ Orqaga", callback_data=AdmV2Cb(owner_id=owner_id, sec="hub", act="v", ext="user_warden").pack()),
         InlineKeyboardButton(text="🏠 Bosh menu", callback_data=NavCb(owner_id=owner_id, target="home").pack()),
     )
     return builder.as_markup()
@@ -236,16 +236,6 @@ def admin_user_detail_kb(owner_id: int, target_user: User) -> InlineKeyboardMark
     )
     builder.row(
         InlineKeyboardButton(
-            text="🧹 Hamma coinini olish",
-            callback_data=AdminCb(owner_id=owner_id, section="users", action="sub_all_coins", target_id=target_user.id).pack(),
-        ),
-        InlineKeyboardButton(
-            text="🧹 Hamma kartasini olish",
-            callback_data=AdminCb(owner_id=owner_id, section="users", action="rem_all_cards", target_id=target_user.id).pack(),
-        ),
-    )
-    builder.row(
-        InlineKeyboardButton(
             text="✉️ Xabar yuborish",
             callback_data=AdminCb(owner_id=owner_id, section="users", action="msg_prompt", target_id=target_user.id).pack(),
         ),
@@ -276,6 +266,17 @@ def admin_user_detail_kb(owner_id: int, target_user: User) -> InlineKeyboardMark
         InlineKeyboardButton(
             text="📜 Tarixi va hisobot",
             callback_data=AdmV2Cb(owner_id=owner_id, sec="hist", act="usr", tid=target_user.id, ext="all").pack(),
+        ),
+    )
+    # Qaytarib bo'lmaydigan amallar alohida, eng pastda
+    builder.row(
+        InlineKeyboardButton(
+            text="🧹 Hamma coinini olish",
+            callback_data=AdminCb(owner_id=owner_id, section="users", action="sub_all_coins", target_id=target_user.id).pack(),
+        ),
+        InlineKeyboardButton(
+            text="🧹 Hamma kartasini olish",
+            callback_data=AdminCb(owner_id=owner_id, section="users", action="rem_all_cards", target_id=target_user.id).pack(),
         ),
     )
     from utils.admin_nav import users_list_ctx
@@ -579,7 +580,7 @@ def admin_stars_kb(owner_id: int, packages: List[dict]) -> InlineKeyboardMarkup:
             callback_data=AdminCb(owner_id=owner_id, section="stars", action="add").pack(),
         )
     )
-    _cards_footer(builder, owner_id, AdmV2Cb(owner_id=owner_id, sec="hub", act="v", ext="coin").pack())
+    _cards_footer(builder, owner_id, AdmV2Cb(owner_id=owner_id, sec="hub", act="v", ext="economist").pack())
     return builder.as_markup()
 
 

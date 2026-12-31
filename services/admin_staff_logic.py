@@ -43,7 +43,7 @@ PROFESSIONS: Dict[str, Profession] = {p.key: p for p in (
     Profession(
         "drop_architect", "🎯", "Drop Me’mori", "Kartalar guruhlarga qachon va qanday tushishini boshqaradi.",
         ("cards.view", "cards.drop", "groups.drop_settings", "groups.drop_now", "groups.schedule",
-         "events.create", "events.stop", "events.bonus"),
+         "events.create", "events.stop", "events.bonus", "settings.drop_rules"),
         ("Drop Shogirdi", "Drop Kuzatuvchisi", "Drop Me’mori", "Drop Sehrgari", "Drop Allomasi"),
     ),
     Profession(
@@ -59,8 +59,43 @@ PROFESSIONS: Dict[str, Profession] = {p.key: p for p in (
     Profession(
         "economist", "💰", "Xazinachi", "Iqtisod: tariflar, mukofotlar, VIP narxlari va hisobotlar.",
         ("stars.add", "stars.edit", "settings.daily", "settings.coin_gift", "settings.rewards", "settings.vip",
-         "history.user", "history.balance", "history.shop", "report"),
+         "history.user", "history.balance", "history.shop", "report", "settings.commission", "settings.passive", "settings.pack"),
         ("Hisob Shogirdi", "Xazinachi", "Iqtisod Ustasi", "Oltin Hisobchi", "Xazina Hukmdori"),
+    ),
+    Profession(
+        "card_curator", "🔍", "Karta Nazoratchisi", "Kartalar sifatini tekshiradi: ism, tavsif, alias va takliflar.",
+        ("cards.view", "cards.edit", "cards.level", "stats",),
+        ("Sifat Shogirdi", "Sifat Kuzatuvchisi", "Karta Nazoratchisi", "Sifat Ustasi", "Sifat Allomasi"),
+    ),
+    Profession(
+        "event_director", "🎉", "Event Rejissyori", "Eventlar, event kartalari va mavsum sovrinlarini tashkil qiladi.",
+        ("events.create", "events.stop", "events.bonus", "cards.view", "cards.event", "season.prizes",),
+        ("Bayram Shogirdi", "Event Tashkilotchisi", "Event Rejissyori", "Bayram Sehrgari", "Bayram Allomasi"),
+    ),
+    Profession(
+        "game_master", "🎮", "O‘yin Ustasi", "Mini-o‘yinlar, jang, mavsum va viktorinalarni yuritadi.",
+        ("games.toggle", "games.edit", "season.new", "season.extend", "season.prizes", "quiz.toggle", "stats",),
+        ("O‘yin Shogirdi", "O‘yin Kuzatuvchisi", "O‘yin Ustasi", "Arena Hakami", "Arena Allomasi"),
+    ),
+    Profession(
+        "fraud_hunter", "🕵️", "Nakrutka Ovchisi", "Nakrutka, chiter va soxta hisoblarni aniqlab chora ko‘radi.",
+        ("security.audit", "security.fraud", "security.resolve", "security.ban", "history.user", "history.balance", "users.view", "logs", "report",),
+        ("Iz Izlovchi", "Kuzatuvchi", "Nakrutka Ovchisi", "Bosh Tergovchi", "Haqiqat Posboni"),
+    ),
+    Profession(
+        "community_manager", "📢", "Jamoa Menejeri", "Kanallar, e’lonlar, reklama va jamoa bilan aloqani yuritadi.",
+        ("channels.add", "channels.toggle", "message.send", "reklama.add", "reklama.edit", "reklama.toggle", "support.reply", "stats", "settings.welcome", "users.referral"),
+        ("Targ‘ibot Shogirdi", "Jamoa Faoli", "Jamoa Menejeri", "Jamoa Yetakchisi", "Jamoa Ovozi"),
+    ),
+    Profession(
+        "merchant", "🔨", "Savdo Nazoratchisi", "Auksion, bot do‘koni va savdolarni nazorat qiladi.",
+        ("auction.view", "auction.create", "auction.edit", "auction.cancel", "cards.view", "cards.botstore", "history.shop", "history.user", "settings.botmarket"),
+        ("Savdo Shogirdi", "Savdogar", "Savdo Nazoratchisi", "Bozor Ustasi", "Bozor Hukmdori"),
+    ),
+    Profession(
+        "analyst", "📊", "Tahlilchi", "Statistika, hisobot va jurnallarni kuzatadi (hech narsani o‘zgartirmaydi).",
+        ("stats", "report", "history.user", "history.balance", "history.shop", "logs",),
+        ("Hisobot Shogirdi", "Kuzatuvchi Tahlilchi", "Tahlilchi", "Bosh Tahlilchi", "Ma’lumot Allomasi"),
     ),
     Profession(
         "co_admin", "👑", "Qo‘mondon", "Deyarli hamma bo‘limda ishlaydi (adminlar va zaxira bundan mustasno).",
@@ -72,6 +107,25 @@ PROFESSIONS: Dict[str, Profession] = {p.key: p for p in (
 )}
 
 LEVEL_TIERS = (1, 3, 6, 10, 15)
+
+# Tanlash oynalaridagi tartib: har bir kasb aynan bitta guruhda
+PROFESSION_GROUPS: Tuple[Tuple[str, Tuple[str, ...]], ...] = (
+    ("🎴 Kartalar va eventlar", ("card_master", "card_curator", "drop_architect", "event_director")),
+    ("👥 Jamoa va tartib", ("group_guardian", "user_warden", "fraud_hunter", "support_envoy", "community_manager")),
+    ("🎮 O‘yin va iqtisod", ("quiz_master", "game_master", "economist", "merchant")),
+    ("📊 Boshqaruv", ("analyst", "co_admin")),
+)
+
+
+def grouped_professions() -> List[Tuple[str, List[Profession]]]:
+    return [(title, [PROFESSIONS[k] for k in keys]) for title, keys in PROFESSION_GROUPS]
+
+
+def perms_after_change(current, old_keys, new_keys) -> List[str]:
+    """Olib tashlangan kasbning ruxsatlari ham olib tashlanadi; qo'lda berilgan boshqa ruxsatlar qoladi."""
+    removed = {perm for key in old_keys for perm in profession_perms(key)}
+    added = {perm for key in new_keys for perm in profession_perms(key)}
+    return sorted((set(current or []) - removed) | added)
 
 
 def profession_perms(key: str) -> List[str]:

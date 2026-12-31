@@ -60,7 +60,7 @@ async def cb_v2_cards_menu(callback: CallbackQuery, state: FSMContext, admin_per
     admin_nav.set_mode(callback.from_user.id, admin_nav.MODE_VIEW)
     await edit_or_answer(
         callback,
-        panel_text("cards_evt"),
+        panel_text("card_master"),
         reply_markup=admin_v2_cards_menu_kb(callback.from_user.id),
     )
 
@@ -1016,7 +1016,7 @@ async def _render_card_search(target, owner: int, q: str, next_act: str, page: i
     _cards_pager(b, owner, page, max(1, -(-total // SEARCH_PAGE)), "srch_res", 0, "")
     b.row(
         InlineKeyboardButton(text="🔍 Yangi qidiruv", callback_data=AdmV2Cb(owner_id=owner, sec="cards", act="search").pack()),
-        InlineKeyboardButton(text="⬅️ Karta bo‘limi", callback_data=AdmV2Cb(owner_id=owner, sec="hub", act="v", ext="cards_evt").pack()),
+        InlineKeyboardButton(text="⬅️ Karta bo‘limi", callback_data=AdmV2Cb(owner_id=owner, sec="hub", act="v", ext="card_master").pack()),
     )
     await edit_or_answer(
         target,

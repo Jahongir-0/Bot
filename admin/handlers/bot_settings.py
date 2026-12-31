@@ -60,7 +60,7 @@ def _settings_cancel_kb(owner_id: int, action: str = "view") -> InlineKeyboardMa
     return b.as_markup()
 
 
-async def _render_settings_home(target, owner_id: int, default: str = "system") -> None:
+async def _render_settings_home(target, owner_id: int, default: str = "boss") -> None:
     """Sozlama saqlangach admin kirgan bo'lim menyusiga qaytariladi (alohida umumiy ro'yxat yo'q)."""
     from keyboards.panel import PANEL, panel_kb, panel_text
     from utils import admin_nav
@@ -119,7 +119,22 @@ async def _render_drop_rules(target, owner_id: int) -> None:
         InlineKeyboardButton(text=f"🚫 Min a’zo: {rules['min_members']}", callback_data=AdminCb(owner_id=owner_id, section="settings", action="dr_ed", extra="mmem").pack()),
     )
     b.row(InlineKeyboardButton(text="⬅️ Orqaga", callback_data=AdminCb(owner_id=owner_id, section="settings").pack()))
-    await edit_or_answer(target, f"📡 <b>DROP QOIDALARI</b>\n\n🚫 Guruhda <b>{rules['min_members']}</b> tadan kam haqiqiy a’zo bo‘lsa karta tushmaydi.\n\nO‘zgartirish uchun bosing:", reply_markup=b.as_markup())
+    text = (
+        "📡 <b>DROP QOIDALARI</b>\n\n"
+        "<b>Qancha va qachon</b>\n"
+        "<blockquote>"
+        f"🔼 Bir guruhga kuniga: <b>{rules['max_per_day']}</b> tagacha\n"
+        f"🌅 Drop vaqti: <b>{rules['window_start_hour']}:00 – {rules['window_end_hour']}:00</b>"
+        "</blockquote>\n"
+        "<b>Takrorlanish cheklovi</b>\n"
+        "<blockquote>"
+        f"⏳ Karta boshqa guruhga: <b>{rules['any_group_cooldown_hours']}</b> soatdan keyin\n"
+        f"📅 Shu guruhga qayta: <b>{rules['same_group_cooldown_days']}</b> kundan keyin"
+        "</blockquote>\n"
+        f"🚫 Haqiqiy a’zosi <b>{rules['min_members']}</b> tadan kam guruhga karta tushmaydi.\n\n"
+        "👇 O‘zgartirmoqchi bo‘lgan qiymatni bosing:"
+    )
+    await edit_or_answer(target, text, reply_markup=b.as_markup())
 
 
 async def _render_vip_menu(target, owner_id: int) -> None:
@@ -475,12 +490,14 @@ async def _coin_gift_menu_text_and_kb(owner_id: int):
     on = "✅ Yoqilgan" if cfg["enabled"] else "❌ O‘chiq"
     limit_txt = "cheklovsiz" if not cfg["daily_limit"] else format(cfg["daily_limit"], ",") + " 🪙"
     text = (
-        "💸 <b>COIN YUBORISH SOZLAMALARI</b>\n━━━━━━━━━━━━━━━\n"
+        "💸 <b>COIN YUBORISH SOZLAMALARI</b>\n\n"
         f"Holat: <b>{on}</b>\n"
-        f"🔻 Minimal miqdor: <b>{cfg['min_amount']:,} 🪙</b>\n"
+        "<blockquote>"
+        f"🔻 Eng kam miqdor: <b>{cfg['min_amount']:,}</b> 🪙\n"
         f"📅 Kunlik limit: <b>{limit_txt}</b>\n"
-        f"💸 Komissiya: <b>{cfg['fee_percent']}%</b>\n\n"
-        "<i>Foydalanuvchi yuborgan coin undan ayriladi, qabul qiluvchiga (komissiyasiz qismi) qo‘shiladi.</i>"
+        f"💸 Komissiya: <b>{cfg['fee_percent']}%</b>"
+        "</blockquote>\n"
+        "<i>Coin yuboruvchidan ayriladi, komissiyadan qolgan qismi qabul qiluvchiga qo‘shiladi.</i>"
     )
     cb = lambda action, extra="": AdminCb(owner_id=owner_id, section="settings", action=action, extra=extra).pack()  # noqa: E731
     b = InlineKeyboardBuilder()
@@ -518,16 +535,20 @@ async def _rewards_menu_text_and_kb(owner_id: int):
         amount_line = f"🪙 Hisoblash: qat’iy <b>{gcfg['flat_coins']:,} 🪙</b>"
     text = (
         "🤝 <b>BONUS VA MUKOFOTLAR</b>\n\n"
-        "<b>Yangi foydalanuvchi</b>\n"
-        f"🆕 Boshlang‘ich bonus: <b>{welcome_coins:,} 🪙</b> (faqat yangi qo‘shiladiganlarga)\n\n"
-        "<b>Referal (do‘st taklif qilish)</b>\n"
-        f"👤 Taklif qilgan odamga: <b>{ref_cfg['inviter_coins']:,} 🪙</b>\n"
-        f"🆕 Taklif qilingan do‘stga: <b>{ref_cfg['invitee_coins']:,} 🪙</b>\n\n"
-        "<b>Botni guruhga qo‘shish mukofoti</b>\n"
+        "<b>🆕 Yangi foydalanuvchi</b>\n"
+        f"<blockquote>Boshlang‘ich bonus: <b>{welcome_coins:,}</b> 🪙</blockquote>\n"
+        "<b>👥 Do‘st taklif qilish</b>\n"
+        "<blockquote>"
+        f"Taklif qilgan odamga: <b>{ref_cfg['inviter_coins']:,}</b> 🪙\n"
+        f"Kelgan do‘stga: <b>{ref_cfg['invitee_coins']:,}</b> 🪙"
+        "</blockquote>\n"
+        "<b>🏰 Botni guruhga qo‘shish</b>\n"
+        "<blockquote>"
         f"Holat: <b>{on(gcfg['enabled'])}</b>\n"
         f"{amount_line}\n"
-        f"🚫 Kamida <b>{gcfg['min_members']}</b> ta haqiqiy a’zo bo‘lmasa mukofot berilmaydi (botlar hisobga olinmaydi)\n"
-        f"{r3_meta.emoji} Qo‘shimcha {esc(r3_name)} karta: <b>{on(gcfg['give_epic_card'])}</b>"
+        f"Kamida <b>{gcfg['min_members']}</b> ta haqiqiy a’zo (botlar sanalmaydi)\n"
+        f"Qo‘shimcha {esc(r3_name)} karta: <b>{on(gcfg['give_epic_card'])}</b>"
+        "</blockquote>"
     )
     cb = lambda action, extra="": AdminCb(owner_id=owner_id, section="settings", action=action, extra=extra).pack()  # noqa: E731
     builder = InlineKeyboardBuilder()

@@ -27,23 +27,32 @@ router.callback_query.filter(IsAdminFilter())
 
 def _role_pick_kb(owner_id: int, target_tg_id: int):
     """Yangi admin uchun KASB tanlash tugmalari (har kasbga mos ruxsatlar avtomatik o'rnatiladi)."""
-    from services.admin_staff_logic import PROFESSIONS
+    from services.admin_staff_logic import grouped_professions
 
     b = InlineKeyboardBuilder()
-    for p in PROFESSIONS.values():
-        b.row(InlineKeyboardButton(
-            text=f"{p.emoji} {p.name}",
-            callback_data=AdmV2Cb(owner_id=owner_id, sec="admins", act="set_role", tid=target_tg_id, ext=p.key).pack(),
-        ))
+    for title, professions in grouped_professions():
+        b.row(InlineKeyboardButton(text=f"— {title} —", callback_data="noop"))
+        buttons = [
+            InlineKeyboardButton(
+                text=f"{p.emoji} {p.name}",
+                callback_data=AdmV2Cb(owner_id=owner_id, sec="admins", act="set_role", tid=target_tg_id, ext=p.key).pack(),
+            )
+            for p in professions
+        ]
+        for i in range(0, len(buttons), 2):
+            b.row(*buttons[i : i + 2])
     b.row(InlineKeyboardButton(text="❌ Bekor", callback_data=AdmV2Cb(owner_id=owner_id, sec="admins", act="v").pack()))
     return b.as_markup()
 
 
 def _role_pick_text(target_tg_id: int) -> str:
-    from services.admin_staff_logic import PROFESSIONS
+    from services.admin_staff_logic import grouped_professions
 
-    lines = [f"🆔 Tanlangan foydalanuvchi: <code>{target_tg_id}</code>\n", "🏷 <b>Kasbini tanlang</b> (ruxsatlar shunga qarab o‘rnatiladi):\n"]
-    lines += [f"{p.emoji} <b>{p.name}</b> — {p.desc}" for p in PROFESSIONS.values()]
+    lines = ["🏷 <b>KASB TANLASH</b>\n", f"🆔 Foydalanuvchi: <code>{target_tg_id}</code>",
+             "Ruxsatlar tanlangan kasbga qarab o‘rnatiladi."]
+    for title, professions in grouped_professions():
+        lines.append(f"\n<b>{title}</b>")
+        lines += [f"{p.emoji} <b>{p.name}</b> — {p.desc}" for p in professions]
     lines.append("\n<i>Yoki kasb nomini o‘zingiz matn bilan yozing.</i>")
     return "\n".join(lines)
 

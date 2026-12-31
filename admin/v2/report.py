@@ -50,10 +50,5 @@ async def cb_v2_report(callback: CallbackQuery, admin_perms: set | None = None) 
         lines.append(f"• {esc(u.display_name)} — 🎴 {u.total_cards} · 🪙 {u.coins:,}")
 
     b = InlineKeyboardBuilder()
-    b.row(
-        InlineKeyboardButton(text="💬 Murojaatlar", callback_data=AdmV2Cb(owner_id=owner_id, sec="support", act="v").pack()),
-        InlineKeyboardButton(text="🔐 Xavfsizlik", callback_data=AdmV2Cb(owner_id=owner_id, sec="security", act="v").pack()),
-        InlineKeyboardButton(text="📋 Jurnal", callback_data=AdmV2Cb(owner_id=owner_id, sec="logs", act="v").pack()),
-    )
     b.row(_back_home_btn(owner_id, "report"))
     await edit_or_answer(callback, "\n".join(lines), reply_markup=b.as_markup())
