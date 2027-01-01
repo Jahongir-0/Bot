@@ -10,7 +10,6 @@ from config.settings import get_settings
 from database.redis_client import get_lock_manager
 from models.card import Card
 from models.transaction import DailyReward
-from models.user import User
 from services.community_service import CommunityService
 from services.gameplay_service import GameplayService
 from services.settings_service import SettingsService

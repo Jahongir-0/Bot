@@ -5,7 +5,6 @@ import logging
 import re
 
 from aiogram import F, Router
-from aiogram.exceptions import TelegramBadRequest
 from aiogram.fsm.context import FSMContext
 from aiogram.types import CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup, Message
 from aiogram.utils.keyboard import InlineKeyboardBuilder
@@ -20,7 +19,6 @@ from services.community_service import CommunityService
 from utils.callback_data import AdminCb, AdmV2Cb
 from utils.formatting import esc
 from utils.tg_helpers import NotCommandFilter, edit_or_answer, is_super_admin
-from utils.timeutils import fmt_tashkent
 from models.base import utcnow
 
 logger = logging.getLogger(__name__)

@@ -292,7 +292,7 @@ async def _post(bot, chat_id: int, card: Card, caption: str, markup=None):
         try:
             msg = await _call(lambda: bot.send_photo(chat_id, ref, caption=caption, reply_markup=markup), chat_id)
             return msg, True
-        except (TelegramBadRequest,) as exc:
+        except TelegramBadRequest as exc:
             logger.warning("Karta %s rasmi kanalga yuborilmadi (%s) — matn bilan yuboriladi", card.id, exc)
     msg = await _call(lambda: bot.send_message(chat_id, caption, disable_web_page_preview=True, reply_markup=markup), chat_id)
     return msg, False
@@ -711,7 +711,6 @@ async def _set_status(chat_id: int, status: str) -> None:
 
 async def _backfill(bot, chat_id: int) -> None:
     """Hozirgacha qo'shilgan hamma kartani (o'chirilganlarsiz) ID tartibida, bittadan chiroyli post qilib yuboradi."""
-    from sqlalchemy import func
 
     try:
         async with get_session() as session:

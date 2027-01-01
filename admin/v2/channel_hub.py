@@ -5,10 +5,9 @@ import logging
 import re
 import html as html_stdlib
 from datetime import timedelta
-from typing import Any, List, Optional
+from typing import List, Optional
 
 from aiogram import F, Router
-from aiogram.filters import StateFilter
 from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
 from aiogram.types import CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup, Message

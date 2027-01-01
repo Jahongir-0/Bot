@@ -149,7 +149,6 @@ async def _show_confirm(target: Message, db_user: User, to_user_id: int, amount:
     if recipient is None:
         await target.answer("❌ Foydalanuvchi topilmadi.")
         return
-    o = target.from_user.id if target.from_user else db_user.telegram_id
     kb = InlineKeyboardMarkup(
         inline_keyboard=[
             [InlineKeyboardButton(text="✅ Yuborish", callback_data=CoinGiftCb(owner_id=db_user.telegram_id, action="confirm", to_user_id=to_user_id, amount=amount).pack())],

@@ -8,7 +8,6 @@ from models.admin import Ban
 from models.base import utcnow
 from models.card import Card
 from models.transaction import CoinTransaction
-from models.user import User
 from models.user_card import UserCard
 from models.v2_features import AdminRole
 from services.admin_service import AdminService
@@ -17,14 +16,12 @@ from services.card_level_service import CardLevelService
 from services.card_service import CardService
 from services.collection_service import CollectionService
 from services.event_service import EventService
-from services.gameplay_service import GameplayService
 from services.ranking_service import RankingService
 from services.search_service import SearchService
 from services.security_backup_service import SecurityBackupService
 from services.transfer_service import TransferService
 from services.user_service import UserService
 from utils.callback_data import AdmV2Cb, CollectionCb, GiveCb, SearchCb, safe_callback_text
-from utils.constants import RankingMode
 from utils.formatting import format_profile_message
 from keyboards.v2 import admin_v2_cards_menu_kb
 from keyboards.collection import collection_summary_kb

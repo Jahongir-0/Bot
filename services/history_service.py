@@ -11,7 +11,7 @@ from datetime import datetime, timedelta
 from typing import Any, Dict, List, Optional, Tuple
 
 from aiogram import Bot
-from sqlalchemy import and_, func, or_, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from models.base import utcnow
@@ -462,7 +462,6 @@ class AdminFeedService:
     async def run(bot: Bot) -> None:
         """Scheduler chaqiradi (~5 daqiqada bir). Interval o'tgan bo'lsa yangi harakatlar digestini yuboradi."""
         from database.session import get_session
-        from services.group_policy_service import GroupPolicyService
 
         async with get_session() as session:
             cfg = await AdminFeedService.get_cfg(session)

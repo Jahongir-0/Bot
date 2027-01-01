@@ -7,7 +7,6 @@ from aiogram.filters import Command
 from aiogram.types import CallbackQuery, Message
 
 from database.session import get_session
-from keyboards.main_menu import back_home_kb
 from keyboards.v2 import VIP_ONLY_FRAMES, ach_kb, profile_style_kb
 from models.user import User
 from services.community_service import CommunityService

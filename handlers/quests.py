@@ -57,7 +57,7 @@ async def _show_menu(target, owner: int, db_user: User) -> None:
         "Bo‘limni tanlang — har biri alohida mukofot beradi:\n",
         f"📅 <b>Kunlik</b> — {d_done}/{len(d_items)} bajarildi (har kuni yangilanadi)",
         f"🗓 <b>Haftalik</b> — {w_done}/{len(w_items)} bajarildi (dushanba yangilanadi)",
-        f"⭐ <b>Obuna bonuslari</b> — " + (f"{len(subs)} ta mavjud · jami <b>+{fmt_coins(sub_coins)} 🪙</b>" if subs else "hozircha yangi yo‘q"),
+        "⭐ <b>Obuna bonuslari</b> — " + (f"{len(subs)} ta mavjud · jami <b>+{fmt_coins(sub_coins)} 🪙</b>" if subs else "hozircha yangi yo‘q"),
         f"🏆 <b>Asosiy yutuqlar</b> — {m_done}/{len(main_items)} bajarildi",
     ]
     b = InlineKeyboardBuilder()

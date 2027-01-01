@@ -1,4 +1,4 @@
-from datetime import date, datetime, timedelta
+from datetime import datetime, timedelta
 from contextlib import asynccontextmanager
 from types import SimpleNamespace
 from zoneinfo import ZoneInfo

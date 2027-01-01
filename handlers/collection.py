@@ -31,7 +31,7 @@ from services.settings_service import SettingsService
 from services.user_service import UserService
 from utils.callback_data import CollectionCb, NavCb
 from utils.constants import MAX_CARD_PRICE, MIN_CARD_PRICE, PAGE_SIZE, get_rarity_meta, sync_runtime_ranks
-from utils.constants import get_rank_name_by_order, get_rarity_meta
+from utils.constants import get_rank_name_by_order
 from utils.elements import element_label
 from utils.formatting import level_frame, esc, event_tag, fmt_coins, format_card_about, format_collection_summary
 from utils.tg_helpers import NotCommandFilter, edit_or_answer, is_private_chat
@@ -287,7 +287,6 @@ async def cb_card_detail(callback: CallbackQuery, callback_data: CollectionCb, d
             return
         card = await session.get(Card, uc.card_id)
         unlocked_copy = await CollectionService.get_unlocked_copy(session, db_user.id, card.id)
-        qty = await CollectionService.count_copies(session, db_user.id, card.id)
         reps = await CollectionService.get_card_group_reps(session, card.id)
         lvl_cfg = await CardLevelService.get_config(session)
         rcfg = await SettingsService.get_rarity_config(session)

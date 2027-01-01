@@ -23,7 +23,6 @@ from services.card_service import CardService
 from services.community_service import CommunityService
 from services.drop_delivery import deliver_drop
 from services.drop_service import DropService
-from services.gameplay_service import GameplayService
 from services.settings_service import SettingsService
 from utils.constants import BOT_VERSION
 from utils.callback_data import AdminCb

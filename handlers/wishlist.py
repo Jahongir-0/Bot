@@ -17,7 +17,6 @@ from keyboards.v2 import (
 )
 from models.user import User
 from services.auction_wishlist_service import AuctionWishlistService
-from services.community_service import CommunityService
 from utils.callback_data import SuggestCb, WishCb
 from utils.constants import get_rarity_meta
 from utils.formatting import esc, header

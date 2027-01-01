@@ -12,7 +12,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from config.settings import get_settings
 from database.redis_client import get_lock_manager
 from models.card import Card
-from models.user import User
 from models.user_card import UserCard
 from models.v2_features import GameSession
 from services.auction_wishlist_service import AuctionWishlistService

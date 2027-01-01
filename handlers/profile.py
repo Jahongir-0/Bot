@@ -118,7 +118,6 @@ async def _render_settings(callback: CallbackQuery, db_user: User) -> None:
     from utils.callback_data import AchCb
     from utils.constants import PROFILE_BACKGROUNDS, PROFILE_FRAMES
     from utils.formatting import esc, header
-    from utils.i18n import LANG_LABELS
 
     async with get_session() as session:
         u = await session.get(User, db_user.id) or db_user

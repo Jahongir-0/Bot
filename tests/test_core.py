@@ -10,7 +10,6 @@ from models.card import Card
 from models.user_card import UserCard
 from services.admin_service import AdminService
 from services.card_level_service import CardLevelService
-from services.card_service import CardService
 from services.daily_service import DailyService
 from services.drop_service import DropService
 from services.market_service import MarketService

@@ -10,7 +10,7 @@ from aiogram.exceptions import TelegramMigrateToChat, TelegramRetryAfter
 from aiogram.fsm.context import FSMContext
 from aiogram.types import CallbackQuery, InlineKeyboardButton, Message
 from aiogram.utils.keyboard import InlineKeyboardBuilder
-from sqlalchemy import select, update
+from sqlalchemy import select
 
 from admin.filters import IsAdminFilter, resolve_admin_perms
 from admin.v2.common import AdminV2States, _back_home_btn, _cancel_kb, _deny_if_no_perm, _parse_local_dt

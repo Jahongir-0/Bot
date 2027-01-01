@@ -442,7 +442,6 @@ def format_group_settings(group: Group) -> str:
 
 
 def format_event_message(card: Card, event, tz_name: str = "Asia/Tashkent", state: str = "active") -> str:
-    from zoneinfo import ZoneInfo
     from models.base import ensure_utc, utcnow
 
     meta = get_rarity_meta(card.rarity)

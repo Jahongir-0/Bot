@@ -25,5 +25,5 @@ def test_page_number_opens_grid_and_keeps_filters():
 
 
 def test_sequence_game_never_offers_more_than_the_limit():
-    bets = [int(b.callback_data.split(":")[-1]) for row in seq_bet_kb(1).inline_keyboard for b in row if "seq_go" in b.callback_data]
+    bets = [int(b.callback_data.split(":")[3]) for row in seq_bet_kb(1).inline_keyboard for b in row if "seq_go" in b.callback_data]
     assert bets and max(bets) == 500

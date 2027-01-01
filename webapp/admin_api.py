@@ -6,12 +6,12 @@ import hashlib
 import logging
 import os
 import re
-from datetime import datetime, timedelta, timezone
+from datetime import timedelta
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Set, Tuple
 
 from aiohttp import web
-from sqlalchemy import and_, case, desc, func, or_, select, update
+from sqlalchemy import and_, case, func, or_, select
 
 from admin.permissions import perm_ok
 from config.settings import get_settings
@@ -26,7 +26,7 @@ from models.market import CardListing
 from models.transaction import CoinTransaction
 from models.user import User
 from models.user_card import UserCard
-from models.v2_features import Auction, BotStoreListing, ForcedChannel, SupportTicket
+from models.v2_features import Auction, BotStoreListing, SupportTicket
 from models.v2_features import AdminRole
 from services.admin_service import AdminService
 from services.auction_wishlist_service import AuctionWishlistService

@@ -18,7 +18,7 @@ from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from models.base import ensure_utc, utcnow
+from models.base import utcnow
 from models.card import Card
 from models.group import Group
 from models.schedule import ActiveDrop

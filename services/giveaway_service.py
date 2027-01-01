@@ -97,7 +97,7 @@ def channel_post(admin: str, reason: str, amount: int, total: int, winners: Sequ
 
 def winner_message(admin: str, reason: str, amount: int, total: int, count: int, everyone: bool) -> str:
     if everyone:
-        line = f"🎁 Rasmiy kanal a’zolarining hammasiga sovg‘a berildi — siz ham oldingiz!"
+        line = "🎁 Rasmiy kanal a’zolarining hammasiga sovg‘a berildi — siz ham oldingiz!"
     else:
         line = f"🎉 <b>Tabriklaymiz!</b> {total} kishi ichidan siz yutdingiz!" + (
             f" (g‘oliblar: {count})" if count > 1 else ""

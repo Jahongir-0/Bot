@@ -11,7 +11,6 @@ from database.session import get_session
 from keyboards.panel import PANEL, panel_kb, panel_text, visible_items
 from services.admin_overview import section_stats
 from utils.callback_data import AdmV2Cb
-from utils.formatting import esc
 from utils.tg_helpers import edit_or_answer
 
 logger = logging.getLogger(__name__)

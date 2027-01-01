@@ -68,7 +68,6 @@ class GroupAuditService:
     ) -> Dict[str, Any]:
         """Bitta guruh uchun ko'rsatkichlar va shubha bali. `live` = Telegramdan olingan jonli ma'lumot."""
         since_day = _today() - timedelta(days=days - 1)
-        yesterday = _today() - timedelta(days=1)
 
         act_rows = (
             await session.execute(

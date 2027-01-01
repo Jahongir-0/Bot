@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import logging
 import math
-from typing import Optional
 
 from aiogram import F, Router
 from aiogram.fsm.context import FSMContext

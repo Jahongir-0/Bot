@@ -6,10 +6,9 @@ from aiogram.utils.keyboard import InlineKeyboardBuilder
 
 from admin.permissions import perm_ok
 from models.card import Card
-from models.group import Group
 from models.user import User
 from models.user_card import UserCard
-from models.v2_features import Achievement, AdminRole, Auction, Quiz, QuizQuestion, SupportTicket
+from models.v2_features import AdminRole, Auction, Quiz, QuizQuestion, SupportTicket
 from utils.callback_data import (
     AchCb,
     AdmV2Cb,
@@ -23,7 +22,6 @@ from utils.callback_data import (
     QuizCb,
     SuggestCb,
     SupCb,
-    TradeCb,
     VipCb,
     WishCb,
 )

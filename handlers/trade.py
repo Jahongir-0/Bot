@@ -18,7 +18,6 @@ from models.user import User
 from models.user_card import UserCard
 from models.v2_features import CardTrade
 from services.auction_wishlist_service import AuctionWishlistService
-from services.card_level_service import CardLevelService
 from services.community_service import CommunityService
 from services.user_service import UserService
 from utils.callback_data import NavCb, TradeCb

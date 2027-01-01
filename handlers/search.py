@@ -555,7 +555,6 @@ async def _market_inline(inline_query: InlineQuery, query: str, offset: int) -> 
 
     bot_user = await _bot_username(inline_query.bot)
     async with get_session() as session:
-        lvl_cfg = await CardLevelService.get_config(session)
         rcfg = await SettingsService.get_rarity_config(session)
         views, total = await MarketService.get_active_listings(
             session, page=offset // INLINE_PAGE + 1, page_size=INLINE_PAGE, query=query or None
@@ -699,7 +698,6 @@ async def _admin_inline(inline_query: InlineQuery, rest: str) -> bool:
             else:
                 if "cards" not in perms and not is_super_admin(tg):
                     return False
-                lvl_cfg = await CardLevelService.get_config(session)
                 cards, total = await SearchService.search_catalog_cards(
                     session=session,
                     mode="any" if rest else "random",

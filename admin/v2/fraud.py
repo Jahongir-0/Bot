@@ -60,8 +60,6 @@ async def cb_fraud(callback: CallbackQuery, callback_data: AdmV2Cb, state: FSMCo
     if act in ("appr", "rej", "ban"):
         async with get_session() as session:
             group = await session.get(Group, tid)
-            flags = await FraudGuardService.get_flags(session)
-            flag = flags.get(str(tid), {})
             if group is None:
                 await callback.answer("Guruh topilmadi.", show_alert=True)
                 return

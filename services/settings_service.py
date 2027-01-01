@@ -1,3 +1,4 @@
+import copy
 import time
 import uuid
 from typing import Any, Dict, List, Optional
@@ -42,7 +43,8 @@ class SettingsService:
             _CACHE[ck] = (time.monotonic(), found, val)
         if not found:
             return default if default is not None else DEFAULT_SETTINGS.get(key)
-        return val
+        # Keshdagi obyekt chaqiruvchi tomonidan tasodifan o'zgartirilib ketmasligi uchun nusxa qaytariladi
+        return copy.deepcopy(val) if isinstance(val, (dict, list)) else val
 
     @staticmethod
     def clear_cache() -> None:
@@ -57,7 +59,7 @@ class SettingsService:
         else:
             row.value = {"data": value}
         await session.flush()
-        _CACHE[(cache_scope(session), key)] = (time.monotonic(), True, value)
+        _CACHE[(cache_scope(session), key)] = (time.monotonic(), True, copy.deepcopy(value))
 
     # ------------------------------------------------------------------
     # Rank sozlamalari: har bir rarity uchun karta narxi va tashlash soni

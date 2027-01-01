@@ -8,7 +8,7 @@ from typing import List
 from aiogram import F, Router
 from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
-from aiogram.types import CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup, Message
+from aiogram.types import CallbackQuery, InlineKeyboardButton, Message
 from aiogram.utils.keyboard import InlineKeyboardBuilder
 
 from admin.filters import IsAdminFilter, has_admin_perm
@@ -281,7 +281,6 @@ async def cb_hist_stats(callback: CallbackQuery, admin_perms: set | None = None)
             )
         ).all()
         groups_active = int((await session.execute(select(func.count(Group.id)).where(Group.is_active.is_(True), Group.bot_status == "active"))).scalar_one() or 0)
-        groups_total = groups_active  # chiqib ketgan guruhlar umumiy hisobga kirmaydi
     lines = [
         "📊 <b>UMUMIY STATISTIKA</b>\n━━━━━━━━━━━━━━━",
         f"👥 Foydalanuvchilar: <b>{users_total:,}</b> (🚫 ban: {banned})",

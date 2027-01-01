@@ -39,7 +39,7 @@ async def _show_memory_home(target, owner_id: int, date_filter: Optional[str] = 
         backups = await SecurityBackupService.list_backups(session, limit=20)
     if date_filter:
         backups = [b for b in backups if ensure_utc(b.created_at).strftime("%Y-%m-%d") == date_filter]
-    lines = [f"💾 <b>XOTIRA VA BACKUP TIZIMI</b>" + (f" (Sana: <code>{date_filter}</code>)" if date_filter else "") + "\n"]
+    lines = ["💾 <b>XOTIRA VA BACKUP TIZIMI</b>" + (f" (Sana: <code>{date_filter}</code>)" if date_filter else "") + "\n"]
     b = InlineKeyboardBuilder()
     b.row(
         InlineKeyboardButton(text="💾 Hozir Backup (.zip)", callback_data=AdmV2Cb(owner_id=owner_id, sec="memory", act="backup_now").pack()),

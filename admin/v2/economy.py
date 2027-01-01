@@ -8,7 +8,7 @@ from aiogram.fsm.context import FSMContext
 from aiogram.types import CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup, Message
 from aiogram.utils.keyboard import InlineKeyboardBuilder
 
-from admin.filters import IsAdminFilter, has_admin_perm
+from admin.filters import IsAdminFilter
 from admin.v2.common import AdminV2States, _back_home_btn, _cancel_kb, _deny_if_no_perm
 from database.session import get_session
 from models.card import Card
@@ -18,8 +18,8 @@ from services.auction_wishlist_service import AuctionWishlistService
 from services.bot_store_service import BotStoreService
 from services.community_service import CommunityService
 from services.settings_service import SettingsService
-from utils.callback_data import AdmV2Cb, AdminCb, BotStoreCb, SuggestCb
-from utils.constants import PAGE_SIZE, get_rarity_meta
+from utils.callback_data import AdmV2Cb, BotStoreCb, SuggestCb
+from utils.constants import get_rarity_meta
 from utils.formatting import esc
 from utils.tg_helpers import show_card_with_prompt, NotCommandFilter, edit_or_answer
 
