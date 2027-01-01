@@ -40,6 +40,7 @@ _PROGRESS: Dict[int, Dict[str, int]] = {}
 _OWNER_SIG: Dict[int, tuple] = {}     # karta_id -> (egalar soni, yig'indi, kvadrat yig'indi): egalar o'zgarganini bilish uchun
 _BOT_USERNAME: Optional[str] = None
 MARKUP_VER = "|btn1"                  # tugmalar tuzilishi o'zgarsa, eski postlar bir marta qayta tahrirlanadi
+FULL_RESYNC_EVERY = 1800.0            # soniya: barcha postlarni kanal bilan davriy solishtirish
 RECONCILE_EVERY = 45.0                # soniya: egalar ro'yxati o'zgarganini tekshirish
 _SYNC_LOCKS: Dict[str, asyncio.Lock] = {}
 
@@ -98,7 +99,10 @@ def build_caption(card: Card, adder_name: Optional[str] = None, adder_title: Opt
         drops = "🎁 Faqat event orqali beriladi"
     else:
         rank_line = f"{meta.emoji} <b>{esc(meta.name)}</b>"
-        drops = f"🔁 Tashlanish: <b>{int(card.drop_limit or 0)}</b> nusxa" if int(card.drop_limit or 0) else "🔒 Guruhlarga tushmaydi"
+        if is_rankless(mtype):
+            drops = "🎁 Faqat event, auksion, market yoki sovg‘a orqali"
+        else:
+            drops = f"🔁 Tashlanish: <b>{int(card.drop_limit or 0)}</b> nusxa" if int(card.drop_limit or 0) else "🔒 Guruhlarga tushmaydi"
     head = [
         "✦━━━━━━━━━━━━━━━━━✦",
         f"🎴 <b>{esc(card.character_name)}</b>",
@@ -285,13 +289,25 @@ async def _call(coro_factory, chat_id: int):
     return await coro_factory()
 
 
+def _photo_input(ref: str):
+    """`local:` rasmlarni fayl sifatida yuboradi (Telegram ularni havola sifatida o'qiy olmaydi)."""
+    from aiogram.types import FSInputFile
+    from utils.tg_helpers import _resolve_local_upload
+
+    if ref.startswith("local:"):
+        path = _resolve_local_upload(ref)
+        return FSInputFile(str(path)) if path is not None else None
+    return ref
+
+
 async def _post(bot, chat_id: int, card: Card, caption: str, markup=None):
     from utils.tg_helpers import card_image_ref
 
     ref = card_image_ref(card)
-    if ref:
+    photo = _photo_input(ref) if ref else None
+    if photo is not None:
         try:
-            msg = await _call(lambda: bot.send_photo(chat_id, ref, caption=caption, reply_markup=markup), chat_id)
+            msg = await _call(lambda: bot.send_photo(chat_id, photo, caption=caption, reply_markup=markup), chat_id)
             return msg, True
         except TelegramBadRequest as exc:
             logger.warning("Karta %s rasmi kanalga yuborilmadi (%s) — matn bilan yuboriladi", card.id, exc)
@@ -397,8 +413,11 @@ async def _sync_card_impl(bot, card_id: int, channels: Optional[List[Dict[str, A
                     from aiogram.types import InputMediaPhoto
 
                     try:
+                        media_in = _photo_input(card_image_ref(card))
+                        if media_in is None:
+                            raise TelegramBadRequest(method=None, message="rasm fayli topilmadi")
                         await _call(lambda: bot.edit_message_media(
-                            InputMediaPhoto(media=card_image_ref(card), caption=caption), chat_id=chat_id,
+                            InputMediaPhoto(media=media_in, caption=caption), chat_id=chat_id,
                             message_id=post.message_id, reply_markup=markup), chat_id)
                     except TelegramBadRequest as exc:
                         if any(x in str(exc).lower() for x in ("not modified", "not found", "can't be edited")):
@@ -646,6 +665,7 @@ async def sync_all_active_cards(bot, return_details: bool = False):
 async def run_worker(bot, stop_event: asyncio.Event) -> None:
     """Har ~5 soniyada o'zgargan kartalarni kanalga sinxronlaydi (+ egalar o'zgarishini kuzatadi)."""
     last_recon = 0.0
+    last_full = time.monotonic()
     while not stop_event.is_set():
         try:
             await asyncio.wait_for(stop_event.wait(), timeout=5.0)
@@ -663,6 +683,12 @@ async def run_worker(bot, stop_event: asyncio.Event) -> None:
                 await reconcile_missing_cards(bot)
             except Exception:
                 logger.exception("Yetib qolgan karta postlarini tekshirishda xato")
+        if time.monotonic() - last_full >= FULL_RESYNC_EVERY:
+            last_full = time.monotonic()
+            try:
+                await sync_all_active_cards(bot)
+            except Exception:
+                logger.exception("Kanalni davriy to'liq tekshirishda xato")
         if not _DIRTY:
             continue
         batch = [_DIRTY.pop() for _ in range(min(len(_DIRTY), 25))]
