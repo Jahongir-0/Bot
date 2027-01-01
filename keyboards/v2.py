@@ -1108,10 +1108,11 @@ def admin_rbac_sub_kb(
     from admin.permissions import SUB_PERMISSIONS
 
     pset = set(perms or [])
+    section_labels = dict(ADMIN_PERMISSION_SECTIONS)
     b = InlineKeyboardBuilder()
     if not sec_key:
         for sk, subs in SUB_PERMISSIONS.items():
-            label = ADMIN_PERMISSION_SECTIONS.get(sk, sk)
+            label = section_labels.get(sk, sk)
             cnt = len(subs) if sk in pset else sum(1 for k, _ in subs if k in pset)
             b.row(
                 InlineKeyboardButton(
