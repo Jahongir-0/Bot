@@ -7,7 +7,7 @@ Personajni internetdan tekshirib aniqla. Personajni har tomonlama tahlil qil, ha
 Ism va asar nomi rasmiy inglizcha (lotin) yozuvida bo'lsin. Ixtiyoriy maydonlarni faqat ishonchli bo'lsa to'ldir.
 
 HAR KARTA MAYDONLARI
-character_name (majburiy) · media_type (majburiy: Anime, Manga, Manhwa, Manhua, Comic, Cartoon, Movie, TV Series, Game, Football, Car, Sport, Music, Celebrity, Other) · media_name (majburiy, asar nomi) · rank_id (majburiy, son)
+character_name (majburiy) · media_type (majburiy: Anime, Manga, Manhwa, Manhua, Comic, Cartoon, Movie, TV Series, Game, Football, Car, Other) · media_name (majburiy, asar nomi) · rank_id (majburiy, son)
 aliases (boshqa ismlari va taxalluslari, to'liq va to'g'ri ismlar; qancha bo'lsa ham hammasini ro'yxat qilib yoz, faqat to'g'rilarini) · description (1–2 gap, o'zbekcha) · birthday · age · height · weight · personality · abilities · history
 score (umumiy ball) · rank_reason (rank sababi, 1 gap)
 

@@ -10,7 +10,7 @@
     '  {',
     '    "character_name": "Personajning aniq nomi",',
     '    "anime_name": "Anime/manga/o\'yin/futbol/mashina nomi",',
-    '    "media_type": "Anime | Manga | Manhwa | Manhua | Comic | Cartoon | Movie | TV Series | Game | Football | Car | Sport | Music | Celebrity | Other",',
+    '    "media_type": "Anime | Manga | Manhwa | Manhua | Comic | Cartoon | Movie | TV Series | Game | Football | Car | Other",',
     '    "rank": "Basic | Elita | Epic | Legend | Mythic | Divine | Eternal",',
     '    "aliases": "muqobil ismlar, vergul bilan",',
     '    "description": "1-2 qisqa o\'zbekcha gap (tavsif)",',
@@ -25,7 +25,7 @@
     "Rankni har tomonlama baholab qo'y: rasm sifati/detali, kompozitsiya va fon chiroyi, personaj mashhurligi, estetik joziba va noyobligi."
   ].join("\n");
 
-  const MEDIA_TYPES = ["Anime", "Manga", "Manhwa", "Manhua", "Comic", "Cartoon", "Movie", "TV Series", "Game", "Football", "Car", "Sport", "Music", "Celebrity", "Other"];
+  const MEDIA_TYPES = ["Anime", "Manga", "Manhwa", "Manhua", "Comic", "Cartoon", "Movie", "TV Series", "Game", "Football", "Car", "Other"];
   const RANK_COLORS = {
     basic: "#8b92ad", elita: "#38a3ff", epic: "#b05cff",
     legend: "#ffb02e", mythic: "#ff4d6d", divine: "#4de8ff", eternal: "#fff3c4", event: "#2ee6a8"

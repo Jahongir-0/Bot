@@ -33,9 +33,6 @@ MEDIA_GROUPS: Dict[str, MediaGroup] = {
         MediaGroup("game", "O‘yin", "🎮", ("Game",)),
         MediaGroup("football", "Futbol", "⚽", ("Football",)),
         MediaGroup("car", "Mashina", "🏎", ("Car",)),
-        MediaGroup("sport", "Sport", "🏅", ("Sport",)),
-        MediaGroup("music", "Musiqa", "🎵", ("Music",)),
-        MediaGroup("celebrity", "Mashhurlar", "🌟", ("Celebrity",)),
         MediaGroup("other", "Boshqa", "📦", ("Other",)),
     )
 }

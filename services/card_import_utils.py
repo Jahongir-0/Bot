@@ -26,8 +26,6 @@ _MEDIA_LOOKUP.update({
     "futbol": "Football", "soccer": "Football", "footballer": "Football",
     "mashina": "Car", "avto": "Car", "auto": "Car", "cars": "Car", "automobile": "Car",
     "oyin": "Game", "games": "Game", "videogame": "Game",
-    "musiqa": "Music", "singer": "Music", "artist": "Music",
-    "mashhur": "Celebrity", "mashhurlar": "Celebrity", "celebrities": "Celebrity", "star": "Celebrity",
     "boshqa": "Other",
 })
 
