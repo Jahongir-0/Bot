@@ -258,6 +258,25 @@ def get_rank_name_by_order(order: int, default: str = "") -> str:
     return str(ranks[0]["name"]) if ranks else Rarity.COMMON.value
 
 
+# Futbol va mashina kartalarida rank ham, narx ham yo'q: guruhga tushmaydi, faqat event/auksion/bozor/sovg'a.
+# «Rank» o'rnida media turi nomi ko'rinadi (Football / Car), narx esa berilayotganda so'raladi.
+RANKLESS_TYPES: Tuple[str, ...] = ("Football", "Car")
+RANKLESS_META: Dict[str, RarityMeta] = {
+    "football": RarityMeta(name="Football", emoji="⚽", default_reward=0, default_base_value=0,
+                           default_drop_weight=0, rank_weight=1, order=1, default_drop_limit=1),
+    "car": RarityMeta(name="Car", emoji="🏎", default_reward=0, default_base_value=0,
+                      default_drop_weight=0, rank_weight=1, order=1, default_drop_limit=1),
+}
+
+
+def is_rankless(media_type: object) -> bool:
+    return str(media_type or "").strip().lower() in RANKLESS_META
+
+
+def rankless_name(media_type: object) -> str:
+    return RANKLESS_META[str(media_type or "").strip().lower()].name
+
+
 EVENT_RARITY = "Event"
 EVENT_META = RarityMeta(
     name="Event", emoji="🎯", default_reward=0, default_base_value=1000,
@@ -269,6 +288,8 @@ def get_rarity_meta(rarity: str) -> RarityMeta:
     key = (rarity or "").strip().lower()
     if key == "event":  # Event kartasi: oddiy rank emas, o'z nomi bilan ko'rinadi (Basic bo'lib qolmaydi)
         return EVENT_META
+    if key in RANKLESS_META:
+        return RANKLESS_META[key]
     ranks = get_runtime_ranks()
     for idx, item in enumerate(ranks, start=1):
         if str(item.get("name", "")).strip().lower() == key:

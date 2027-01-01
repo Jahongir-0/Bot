@@ -145,6 +145,7 @@ class PackService:
                             Card.is_available.is_(True),
                             Card.is_deleted.is_(False),
                             Card.is_event_card.is_(False),
+                            Card.drop_weight > 0,  # Futbol/Mashina paketdan chiqmaydi
                         )
                         .order_by(func.random())
                         .limit(1)

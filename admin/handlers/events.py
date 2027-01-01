@@ -329,6 +329,7 @@ async def cb_admin_evt(callback: CallbackQuery, callback_data: AdminCb, state: F
             cards, total = await EventService.list_candidates(session, page=callback_data.page, page_size=10, mode=mode, allow_special=sup)
             cats = await EventTypeService.list_all(session, only_active=True)
             ranks = await GameplayService.get_rank_definitions(session)
+        ranks = [*ranks, {"name": "Football", "emoji": "⚽"}, {"name": "Car", "emoji": "🏎"}]
         await state.update_data(candidate_mode=mode, candidate_page=callback_data.page)
         data = await state.get_data()
         selected_ids = set(data.get("selected_card_ids") or [])

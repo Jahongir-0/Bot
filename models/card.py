@@ -95,6 +95,20 @@ def _enforce_eternal_hidden(mapper, connection, target) -> None:
                 target.metadata_json = {k: v for k, v in md.items() if k != "allow_public"}
 
 
+def _enforce_rankless(mapper, connection, target) -> None:
+    """Futbol/Mashina: rank o'rniga tur nomi, guruh dropiga hech qachon tushmaydi."""
+    from utils.constants import RANKLESS_META, get_runtime_ranks, is_rankless, rankless_name
+
+    if getattr(target, "event_category_id", None) is None and is_rankless(target.media_type):
+        target.rarity = rankless_name(target.media_type)
+        target.drop_weight = 0
+    elif str(target.rarity or "").strip().lower() in RANKLESS_META and getattr(target, "event_category_id", None) is None:
+        # Futbol/Mashinadan boshqa turga o'tkazilgan karta oddiy (eng quyi) rankka qaytadi
+        first = get_runtime_ranks()[0]
+        target.rarity = str(first["name"])
+        target.drop_weight = int(first.get("drop_probability") or 50)
+
+
 def _stamp_actor(mapper, connection, target) -> None:
     """Karta kim tomonidan qo'shilganini yozib qo'yadi."""
     if target.added_by is None:
@@ -198,6 +212,8 @@ _sa_event.listen(Card, "before_update", _clean_card_text)
 
 _sa_event.listen(Card, "before_insert", _enforce_eternal_hidden)
 _sa_event.listen(Card, "before_update", _enforce_eternal_hidden)
+_sa_event.listen(Card, "before_insert", _enforce_rankless)
+_sa_event.listen(Card, "before_update", _enforce_rankless)
 _sa_event.listen(Card, "before_insert", _stamp_actor)
 _sa_event.listen(Card, "after_insert", _mark_dirty_insert)
 _sa_event.listen(Card, "before_update", _mark_dirty_update)

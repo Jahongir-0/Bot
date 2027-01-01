@@ -7,7 +7,7 @@ Har bir rasmni internetdan tekshirib aniqla va aynan o'sha ekaniga amin bo'l. Ag
 Ism va nomlar rasmiy inglizcha (lotin) yozuvida bo'lsin. Ixtiyoriy maydonlarni faqat ishonchli bo'lsa to'ldir.
 
 HAR KARTA MAYDONLARI
-character_name (majburiy) · media_type (majburiy: Anime, Manga, Manhwa, Manhua, Movie, TV Series, Cartoon, Comic, Game, Football, Car, Other) · media_name (majburiy) · rank_id (majburiy, son)
+character_name (majburiy) · media_type (majburiy: Anime, Manga, Manhwa, Manhua, Movie, TV Series, Cartoon, Comic, Game, Football, Car, Other) · media_name (majburiy) · rank_id (majburiy, son; faqat Football va Car uchun YOZMA — ularda rank ham narx ham yo'q)
 aliases (boshqa ismlari va taxalluslari, faqat to'g'rilari; qancha bo'lsa hammasini ro'yxat qilib yoz) · description (1–2 gap, o'zbekcha) · birthday · age · height · weight · personality · abilities · history
 score (umumiy ball) · rank_reason (rank sababi, 1 gap)
 
@@ -18,24 +18,9 @@ MEDIA TURIGA QARAB character_name va media_name
 • Other: character_name = nomi, media_name = mavzu yoki toifa.
 media_type ro'yxatdagi qiymatlardan aynan bittasi bo'lsin. Bir yuborishda turli mavzular aralash kelishi mumkin — har karta uchun o'z turini yoz.
 
-RANK (rank_id) — media turiga qarab ALOHIDA mezon bilan 100 ballik umumiy ball (score) chiqar.
-
-A) Anime, Manga, Manhwa, Manhua, Movie, TV Series, Cartoon, Comic, Game, Other — rasm va personaj bo'yicha baholanadi.
+RANK (rank_id) — Football va Car kartalariga rank BERMA: ularda rank ham narx ham yo'q (guruhga tushmaydi), shuning uchun rank_id, score va rank_reason ni ularda YOZMA.
+Boshqa turlar (Anime, Manga, Manhwa, Manhua, Movie, TV Series, Cartoon, Comic, Game, Other) rasm va personaj bo'yicha baholanadi, 100 ballik umumiy ball (score) chiqar.
 Rasmning hamma tomoniga e'tibor ber: sifati va tiniqligi, dizayni, turishi (pozasi), chiroyi, mashhurligi, odamlar qanchalik yoqtirishi, foni. Anime/manga bo'lsa chizilishi va grafikasi ham hisobga olinadi. Oddiy rasmlarga katta rank berma, olsa arziydigan munosib rasm bo'lsagina ber.
-
-B) Football — rank rasm sifatiga EMAS, futbolchining o'ziga qarab beriladi (muxlislar xafa bo'lmasligi uchun: yomon rasmdagi afsona ham yuqori rank oladi):
-• Karyera yutuqlari (Oltin to'p, Jahon/Yevropa chempionligi, Chempionlar ligasi, gollar, rekordlar) — 40
-• Jahon miqyosidagi shuhrat va muxlislar soni — 30
-• Hozirgi o'yin darajasi yoki tarixiy ta'siri (afsona bo'lsa yuqori) — 20
-• Noyobligi (yosh iste'dod, klub afsonasi, milliy jamoa qahramoni) — 10
-
-C) Car — rank rasm sifatiga EMAS, modelning o'ziga qarab beriladi:
-• Mashhurligi va ikonaligi (mashhur model, film/o'yinlardagi shuhrat) — 35
-• Nodirligi va ishlab chiqarilgan soni (kolleksion, limitli seriya) — 25
-• Tezligi, quvvati va texnik darajasi — 20
-• Narxi va obro'si — 20
-
-Rasm sifati Football va Car uchun rankka ta'sir qilmaydi. Har kartaning score va rank_reason qismida qaysi mezon ishlatilganini yoz.
 
 • Rasm sifati va tiniqligi (aniqlik, grafika, ranglar) — 25
 • Dizayn, poza, ko'rinishi — 20
@@ -52,4 +37,4 @@ Ballga qarab rank ber (yuqori ranklarni kam, pastkilarni ko'p ber):
 6 = Divine  →  85–100 ball
 
 JAVOB: faqat .json fayl, boshqa matn yo'q. Misol:
-{"cards": [{"character_name": "Naruto Uzumaki", "media_type": "Anime", "media_name": "Naruto", "rank_id": 3, "aliases": ["Naruto"], "description": "...", "score": 78, "rank_reason": "..."}, {"character_name": "Lionel Messi", "media_type": "Football", "media_name": "Inter Miami", "rank_id": 5, "aliases": ["Leo Messi"], "description": "...", "score": 92, "rank_reason": "..."}, {"character_name": "Toyota Supra", "media_type": "Car", "media_name": "Toyota", "rank_id": 4, "aliases": ["GR Supra"], "description": "...", "score": 85, "rank_reason": "..."}], "skipped": ["3-rasm: aniqlanmadi"]}
+{"cards": [{"character_name": "Naruto Uzumaki", "media_type": "Anime", "media_name": "Naruto", "rank_id": 3, "aliases": ["Naruto"], "description": "...", "score": 78, "rank_reason": "..."}, {"character_name": "Lionel Messi", "media_type": "Football", "media_name": "Inter Miami", "aliases": ["Leo Messi"], "description": "..."}, {"character_name": "Toyota Supra", "media_type": "Car", "media_name": "Toyota", "aliases": ["GR Supra"], "description": "..."}], "skipped": ["3-rasm: aniqlanmadi"]}

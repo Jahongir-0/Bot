@@ -47,3 +47,24 @@ async def test_unowned_card_picker_filters_owned_and_searches(db_session):
     assert n == 1 and found[0].id == free.id
     _, beyond = await AdminService.get_unowned_cards_paginated(db_session, page=99)
     assert beyond == total
+
+
+@pytest.mark.asyncio
+async def test_rankless_media_types_have_no_rank_price_or_drop(db_session):
+    from services.card_service import CardService
+    from utils.constants import get_rarity_meta
+
+    car = await CardService.create_card(
+        db_session, "Toyota Supra", "Toyota", "https://x/supra.png", "Legend", 5000, drop_weight=40, media_type="car"
+    )
+    fb = await CardService.create_card(
+        db_session, "Lionel Messi", "Inter Miami", "https://x/messi.png", "Epic", 9000, media_type="Football"
+    )
+    anime = await CardService.create_card(db_session, "Naruto", "Naruto", "https://x/n.png", "Epic", 1000)
+    assert (car.media_type, car.rarity, car.base_value, car.drop_weight) == ("Car", "Car", 0, 0)
+    assert (fb.rarity, fb.base_value, fb.drop_weight) == ("Football", 0, 0)
+    assert anime.rarity == "Epic" and anime.drop_weight > 0
+    assert get_rarity_meta("Car").name == "Car" and get_rarity_meta("football").emoji == "⚽"
+    fb.media_type = "Other"
+    await db_session.flush()
+    assert fb.rarity not in ("Football", "Car") and fb.drop_weight > 0

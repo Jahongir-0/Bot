@@ -31,7 +31,7 @@ from services.community_service import CommunityService
 from services.external_lookup import cas_line, check_cas
 from services.security_backup_service import SecurityBackupService
 from utils.callback_data import AdminCb
-from utils.constants import PAGE_SIZE, get_rarity_meta
+from utils.constants import PAGE_SIZE, get_rarity_meta, is_rankless
 from utils.formatting import esc, fmt_coins
 from utils.tg_helpers import show_card_with_prompt, NotCommandFilter, edit_or_answer, safe_delete
 from utils.timeutils import fmt_tashkent
@@ -579,9 +579,61 @@ async def cb_admin_give_card_preview(callback: CallbackQuery, callback_data: Adm
     )
 
 
+async def ask_give_price(callback: CallbackQuery, state: FSMContext, target_user_id: int, card: Card) -> None:
+    """Futbol/Mashina kartasida narx yo'q: berishdan oldin admindan so'raladi."""
+    await state.set_state(AdminStates.give_card_price)
+    await state.update_data(owner_tg_id=callback.from_user.id, target_user_id=target_user_id, card_id=card.id)
+    await callback.answer()
+    await callback.message.answer(
+        f"💰 <b>{esc(card.character_name)}</b> ({esc(get_rarity_meta(card.rarity).name)}) kartasining <b>narxini</b> "
+        "(coin) yozing — shu narx bilan foydalanuvchiga beriladi.\n<i>Bekor: /cancel</i>"
+    )
+
+
+@router.message(AdminStates.give_card_price, NotCommandFilter())
+async def fsm_admin_give_card_price(message: Message, state: FSMContext, admin_perms: set | None = None) -> None:
+    data = await state.get_data()
+    if data.get("owner_tg_id") != message.from_user.id:
+        return
+    raw = (message.text or "").strip().replace(",", "").replace(" ", "")
+    if not raw.isascii() or not raw.isdigit() or not (0 < int(raw) <= 10**12):
+        await message.answer("⚠️ Narxni musbat son bilan yozing (masalan: 50000).")
+        return
+    await state.clear()
+    price = int(raw)
+    async with get_session() as session:
+        card = await AdminService.give_card_to_user(
+            session, message.from_user.id, int(data["target_user_id"]), int(data["card_id"]), acquired_price_coins=price
+        )
+        u = await session.get(User, int(data["target_user_id"])) if card else None
+        if card:
+            if int(card.base_value or 0) <= 0:
+                card.base_value = price
+            await session.commit()
+        else:
+            await session.rollback()
+    if not card or not u:
+        await message.answer("❌ Berilmadi: karta yoki foydalanuvchi topilmadi.")
+        return
+    try:
+        await message.bot.send_message(
+            u.telegram_id,
+            f"🎁 Admin sizga <b>{esc(card.character_name)}</b> ({esc(get_rarity_meta(card.rarity).name)}) kartasini sovg‘a qildi!",
+        )
+    except Exception:
+        pass
+    await message.answer(f"✅ {esc(card.character_name)} → {esc(u.display_name)} · 💰 {price:,} 🪙")
+    await _render_admin_user(message, message.from_user.id, u.id)
+
+
 @router.callback_query(AdminCb.filter((F.section == "users") & (F.action == "give_exec")))
-async def cb_admin_give_card_exec(callback: CallbackQuery, callback_data: AdminCb) -> None:
+async def cb_admin_give_card_exec(callback: CallbackQuery, callback_data: AdminCb, state: FSMContext) -> None:
     card_id = int(callback_data.extra) if callback_data.extra.isdigit() else 0
+    async with get_session() as session:
+        pending = await session.get(Card, card_id)
+    if pending is not None and is_rankless(pending.media_type):
+        await ask_give_price(callback, state, callback_data.target_id, pending)
+        return
     async with get_session() as session:
         card = await AdminService.give_card_to_user(session, callback.from_user.id, callback_data.target_id, card_id)
         u = await session.get(User, callback_data.target_id) if card else None

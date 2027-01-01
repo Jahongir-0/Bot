@@ -28,7 +28,7 @@ from utils import admin_nav
 from utils.card_text import same_character
 from utils.callback_data import AdmV2Cb, AdminCb
 from services.external_lookup import find_profile_any, supports_remote_profile
-from utils.constants import MEDIA_TYPES, media_type_button
+from utils.constants import MEDIA_TYPES, get_rarity_meta, is_rankless, media_type_button
 from utils.formatting import esc, format_card_block, format_drop_message
 from utils.image_check import ERR_FORMAT, validate_image_url
 from utils.tg_helpers import NotCommandFilter, edit_or_answer, get_bot_username, send_card_message
@@ -381,6 +381,22 @@ async def _proceed_to_rarity_pick(target, state: FSMContext, owner_id: int) -> N
     data = await state.get_data()
     anime = data.get("anime_name", "")
     char_name = data.get("character_name", "")
+    if is_rankless(data.get("media_type")):
+        # Futbol/Mashina: rank ham, narx ham yo'q — to'g'ridan-to'g'ri rasm bosqichiga o'tamiz
+        meta = get_rarity_meta(data["media_type"])
+        await state.update_data(
+            event_category_id=None, event_name=None, rarity=meta.name,
+            rank_base_value=0, rank_drop_limit=1, rank_emoji=meta.emoji,
+        )
+        await state.set_state(AdminStates.add_card_image)
+        msg = target.message if isinstance(target, CallbackQuery) else target
+        await msg.answer(
+            f"✅ Tur: {meta.emoji} <b>{esc(meta.name)}</b> · rank va narx yo‘q (guruhga tushmaydi)\n\n"
+            "<b>Bitta yoki bir nechta karta rasmini</b> yuboring:\n"
+            "• Bir nechta foto yuborsangiz, har biri alohida karta bo‘ladi\n"
+            "• Telegram’da <b>foto</b> sifatida, yoki to‘g‘ri havola: <code>https://...jpg</code>"
+        )
+        return
     await state.set_state(AdminStates.add_card_rarity)
     from services.event_type_service import EventTypeService
 
@@ -592,6 +608,8 @@ async def _create_manual_cards(message: Message, state: FSMContext, data: dict, 
         r_cfg = cfg_all.get(data["rarity"], {})
         base_val = int(r_cfg.get("value", data.get("rank_base_value", 1000)))
         drop_lim = int(r_cfg.get("drops", data.get("rank_drop_limit", 1)))
+        if is_rankless(data.get("media_type")):
+            base_val, drop_lim = 0, 1
 
         for image_ref, file_id in items:
             existing = (

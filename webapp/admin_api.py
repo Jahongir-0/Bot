@@ -48,7 +48,7 @@ from services.settings_service import SettingsService
 from services.welcome_bonus_service import WelcomeBonusService
 from utils.actor import reset_current_admin, set_current_admin
 from utils.background import spawn
-from utils.constants import MEDIA_TYPES, RankingMode, get_rarity_meta, sync_runtime_ranks
+from utils.constants import MEDIA_TYPES, RankingMode, get_rarity_meta, is_rankless, sync_runtime_ranks
 from webapp.auth import detect_image_ext, safe_http_url, sign, sign_upload, verify_init_data
 
 logger = logging.getLogger(__name__)
@@ -1235,8 +1235,11 @@ async def admin_card_give(request: web.Request) -> web.Response:
         body = await request.json()
         target_q = str(body.get("to") or "").strip()
         level = max(1, min(50, int(body.get("level") or 1)))
+        price = int(body["price"]) if body.get("price") not in (None, "") else None
+        if price is not None and not 0 < price <= 10**12:
+            raise ValueError("price")
     except Exception:
-        return web.json_response({"ok": False, "message": "Foydalanuvchi ID yoki @username kiriting."}, status=400)
+        return web.json_response({"ok": False, "message": "Foydalanuvchi ID yoki @username va to‘g‘ri narx kiriting."}, status=400)
     async with get_session() as session:
         tg, _is_super, _perms = await _require_admin(request, session, "cards.give")
         user = None
@@ -1247,9 +1250,16 @@ async def admin_card_give(request: web.Request) -> web.Response:
             user = await UserService.find_user(session, target_q)
         if user is None:
             return web.json_response({"ok": False, "message": "Foydalanuvchi topilmadi."}, status=404)
-        card = await AdminService.give_card_to_user(session, int(tg["id"]), user.id, cid)
+        pending = await session.get(Card, cid)
+        if pending is not None and is_rankless(pending.media_type) and price is None:
+            return web.json_response({"ok": False, "message": "Futbol/Mashina kartasi uchun narx kiriting."}, status=400)
+        card = await AdminService.give_card_to_user(
+            session, int(tg["id"]), user.id, cid, acquired_price_coins=price if pending is not None and is_rankless(pending.media_type) else None
+        )
         if card is None:
             return web.json_response({"ok": False, "message": "Karta berilmadi."}, status=400)
+        if price and int(card.base_value or 0) <= 0:
+            card.base_value = price
         if level > 1:
             uc = (await session.execute(select(UserCard).where(UserCard.user_id == user.id, UserCard.card_id == cid).order_by(UserCard.id.desc()).limit(1))).scalar_one_or_none()
             if uc:

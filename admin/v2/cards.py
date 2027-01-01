@@ -37,7 +37,7 @@ from services.event_service import EventService
 from services.gameplay_service import GameplayService
 from utils import admin_nav
 from utils.callback_data import AdmV2Cb, AdminCb
-from utils.constants import MEDIA_GROUPS, MEDIA_TYPES, PAGE_SIZE, media_type_button, get_rarity_meta, get_runtime_ranks
+from utils.constants import MEDIA_GROUPS, MEDIA_TYPES, PAGE_SIZE, is_rankless, media_type_button, get_rarity_meta, get_runtime_ranks
 from utils.formatting import esc, format_card_about, format_card_block
 from utils.image_check import validate_image_url
 from utils.tg_helpers import NotCommandFilter, edit_or_answer, is_super_admin, safe_delete, send_card_message
@@ -876,12 +876,19 @@ async def fsm_v2_card_give_user_search(message: Message, state: FSMContext) -> N
 
 
 @router.callback_query(AdmV2Cb.filter((F.sec == "cards") & (F.act == "give_go")))
-async def cb_v2_card_give_exec(callback: CallbackQuery, callback_data: AdmV2Cb, admin_perms: set | None = None) -> None:
+async def cb_v2_card_give_exec(callback: CallbackQuery, callback_data: AdmV2Cb, state: FSMContext, admin_perms: set | None = None) -> None:
     if await _deny_if_no_perm(callback, admin_perms, "cards"):
         return
     target_uid = int(callback_data.ext) if (callback_data.ext or "").isdigit() else 0
     if target_uid <= 0:
         await callback.answer("❌ Noto‘g‘ri foydalanuvchi.", show_alert=True)
+        return
+    async with get_session() as session:
+        pending = await session.get(Card, callback_data.tid)
+    if pending is not None and is_rankless(pending.media_type):
+        from admin.handlers.users import ask_give_price
+
+        await ask_give_price(callback, state, target_uid, pending)
         return
     async with get_session() as session:
         card = await AdminService.give_card_to_user(session, callback.from_user.id, target_uid, callback_data.tid)

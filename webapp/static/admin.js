@@ -26,6 +26,7 @@
   ].join("\n");
 
   const MEDIA_TYPES = ["Anime", "Manga", "Manhwa", "Manhua", "Comic", "Cartoon", "Movie", "TV Series", "Game", "Football", "Car", "Other"];
+  const RANKLESS = ["football", "car"]; // rank va narxsiz turlar (guruhga tushmaydi)
   const RANK_COLORS = {
     basic: "#8b92ad", elita: "#38a3ff", epic: "#b05cff",
     legend: "#ffb02e", mythic: "#ff4d6d", divine: "#4de8ff", eternal: "#fff3c4", event: "#2ee6a8"
@@ -1374,7 +1375,9 @@
           dupTag,
           h("div", { class: "st-simple-rank" },
             h("span", {}, "Rank"),
-            rkSel
+            RANKLESS.includes(String(it.media_type || "").toLowerCase())
+              ? h("div", { class: "adm-hint", style: "font-size:12px;opacity:.8" }, "🏷 Rank va narx yo‘q — guruhga tushmaydi")
+              : rkSel
           ),
           h("div", { class: "st-item-foot" }, statusText, controls)
         )
@@ -1811,8 +1814,16 @@
       const qActions = h("div", { style: "display:flex;flex-wrap:wrap;gap:6px;margin-top:14px;padding-top:12px;border-top:1px solid var(--adm-line)" },
         h("button", { class: "adm-btn ghost sm", onclick: () => {
           askInput("Kimga berilsin?", "@username yoki Telegram ID", "", async who => {
-            try { const r = await admApi(`/api/admin/cards/${cardId}/give`, "POST", { to: who }); notify(r.message); }
-            catch (e) { notify(e.message); }
+            const give = async price => {
+              try { const r = await admApi(`/api/admin/cards/${cardId}/give`, "POST", { to: who, price }); notify(r.message); }
+              catch (e) { notify(e.message); }
+            };
+            if (!RANKLESS.includes(String(c.media_type || "").toLowerCase())) return give(undefined);
+            askInput("Karta narxi (coin)?", "Masalan: 50000", "", async p => {
+              const price = Number(String(p).replace(/[ ,]/g, ""));
+              if (!Number.isInteger(price) || price <= 0) return notify("Narxni musbat son bilan yozing.");
+              give(price);
+            });
           });
         } }, "🎁 Userga berish"),
         h("button", { class: "adm-btn ghost sm", onclick: async () => {

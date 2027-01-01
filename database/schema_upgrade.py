@@ -358,6 +358,13 @@ def upgrade_schema_sync(conn: Connection) -> None:
             )
             conn.execute(
                 text(
+                    "UPDATE cards SET rarity = media_type, drop_weight = 0 "
+                    "WHERE media_type IN ('Football', 'Car') AND event_category_id IS NULL "
+                    "AND (rarity <> media_type OR drop_weight <> 0)"
+                )
+            )
+            conn.execute(
+                text(
                     "UPDATE user_cards SET card_state = CASE "
                     "WHEN is_locked = TRUE THEN 'LOCKED' ELSE 'OWNED' END "
                     "WHERE card_state IS NULL OR card_state = ''"

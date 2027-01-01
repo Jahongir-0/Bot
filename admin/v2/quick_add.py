@@ -23,7 +23,7 @@ from services.external_lookup import build_external_profile, provider_for_hint, 
 from services.gameplay_service import GameplayService
 from services.settings_service import SettingsService
 from utils.callback_data import AdmV2Cb
-from utils.constants import is_eternal
+from utils.constants import get_rarity_meta, is_eternal, is_rankless, rankless_name
 from utils.formatting import esc
 from utils.tg_helpers import NotCommandFilter, edit_or_answer
 
@@ -217,16 +217,23 @@ async def cb_quick_pick(callback: CallbackQuery, callback_data: AdmV2Cb, state: 
                "awaiting_desc": not profile["description"]}
     await state.update_data(current=current)
 
-    person_based = item["media_type"] in ("Football", "Car")  # rank rasmga emas, shaxs/modelga qarab
-    best = -1 if person_based else suggest_rank_index(item["favourites"], len(ranks))
+    rankless = is_rankless(item["media_type"])  # Futbol/Mashina: rank ham narx ham yo'q
+    best = suggest_rank_index(item["favourites"], len(ranks))
     b = InlineKeyboardBuilder()
-    for i, rank in enumerate(ranks):
-        mark = " 👈" if i == best else ""
+    if rankless:
+        meta = get_rarity_meta(item["media_type"])
         b.add(InlineKeyboardButton(
-            text=f"{rank.get('emoji', '⭐')} {rank['name']}{mark}",
-            callback_data=_cb(callback.from_user.id, "qrank", f"{current['seq']}_{i}"),
+            text=f"✅ Saqlash ({meta.emoji} {meta.name})",
+            callback_data=_cb(callback.from_user.id, "qrank", f"{current['seq']}_0"),
         ))
-    b.adjust(2)
+    else:
+        for i, rank in enumerate(ranks):
+            mark = " 👈" if i == best else ""
+            b.add(InlineKeyboardButton(
+                text=f"{rank.get('emoji', '⭐')} {rank['name']}{mark}",
+                callback_data=_cb(callback.from_user.id, "qrank", f"{current['seq']}_{i}"),
+            ))
+    b.adjust(1 if rankless else 2)
     b.row(
         InlineKeyboardButton(text="🔁 Boshqa personaj", callback_data=_cb(callback.from_user.id, "qback")),
         InlineKeyboardButton(text="⏭ O‘tkazish", callback_data=_cb(callback.from_user.id, "qskip")),
@@ -245,10 +252,10 @@ async def cb_quick_pick(callback: CallbackQuery, callback_data: AdmV2Cb, state: 
     )
     if have:
         text += f"\nℹ️ Bazada bor: {esc(', '.join(sorted(set(have))))}"
-    if person_based:
-        hint = {"Football": "futbolchining shuhrati va yutuqlariga", "Car": "modelning mashhurligi va nodirligiga"}
-        text += f"\n<i>Rankni rasm sifatiga emas, {hint[item['media_type']]} qarab tanlang.</i>"
-    text += "\n<b>Rankni tanlang:</b>"
+    if rankless:
+        text += "\n<i>Rank va narx yo‘q: guruhga tushmaydi. Narx berish, event, auksion yoki bozorga qo‘yishda so‘raladi.</i>"
+    else:
+        text += "\n<b>Rankni tanlang:</b>"
     await callback.message.edit_caption(caption=text, reply_markup=b.as_markup())
 
 
@@ -274,10 +281,14 @@ async def cb_quick_rank(callback: CallbackQuery, callback_data: AdmV2Cb, state: 
     try:
         async with get_session() as session:
             ranks = await _ranks(session)
-            if index >= len(ranks):
-                raise ValueError("rank topilmadi")
-            rank = ranks[index]
-            config = (await SettingsService.get_rarity_config(session)).get(str(rank["name"]), {})
+            if is_rankless(current["media_type"]):
+                rank = {"name": rankless_name(current["media_type"]), "base_value": 0, "drop_limit": 1}
+                config = {"value": 0, "drops": 1}
+            else:
+                if index >= len(ranks):
+                    raise ValueError("rank topilmadi")
+                rank = ranks[index]
+                config = (await SettingsService.get_rarity_config(session)).get(str(rank["name"]), {})
             if (await session.execute(
                 select(Card.id).where(Card.image_file_id == current["file_id"], Card.is_deleted.is_(False)).limit(1)
             )).first():

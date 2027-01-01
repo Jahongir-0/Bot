@@ -15,7 +15,7 @@ from models.user_card import UserCard
 from services.settings_service import SettingsService
 from services.user_service import UserService
 from utils.card_text import same_character
-from utils.constants import get_rarity_meta
+from utils.constants import get_rarity_meta, is_rankless, rankless_name
 
 logger = logging.getLogger(__name__)
 
@@ -65,11 +65,14 @@ class CardService:
         battle_stats: Optional[dict] = None,
         auto_fill_profile: bool = False,
     ) -> Card:
-        meta = get_rarity_meta(rarity)
-        code = await CardService.generate_next_card_code(session)
         character_name = normalize_name(character_name)[:128]
         anime_name = normalize_name(anime_name)[:128]
         media_type = normalize_name(media_type or "Anime")[:24]
+        if is_rankless(media_type):  # Futbol/Mashina: rank va narx yo'q, guruhga tushmaydi
+            media_type = rankless_name(media_type)
+            rarity, base_value, drop_weight = media_type, 0, 0
+        meta = get_rarity_meta(rarity)
+        code = await CardService.generate_next_card_code(session)
         metadata_json = dict(metadata_json or {})
         supplied_description = str(metadata_json.get("description") or "").strip()
         aliases = [
