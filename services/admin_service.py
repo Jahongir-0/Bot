@@ -1012,6 +1012,35 @@ class AdminService:
         return cards, total
 
     @staticmethod
+    async def get_unowned_cards_paginated(
+        session: AsyncSession,
+        page: int = 1,
+        page_size: int = 20,
+        query: str = "",
+    ) -> Tuple[List[Card], int]:
+        """Hech kimda yo'q (egasiz) oddiy kartalar — admin berish uchun."""
+        conds = [
+            Card.is_deleted.is_(False),
+            Card.is_available.is_(True),
+            Card.is_event_card.is_(False),
+            Card.card_state != "PRIZE",
+            ~Card.id.in_(select(UserCard.card_id).distinct()),
+        ]
+        clean = query.strip().replace("%", "").replace("_", "")
+        if clean:
+            pat = f"%{clean}%"
+            conds.append(Card.character_name.ilike(pat) | Card.anime_name.ilike(pat) | Card.card_code.ilike(pat))
+        total = int((await session.execute(select(func.count(Card.id)).where(*conds))).scalar_one() or 0)
+        pages = max(1, -(-total // page_size))
+        offset = (min(max(1, page), pages) - 1) * page_size
+        cards = list(
+            (await session.execute(select(Card).where(*conds).order_by(Card.id.desc()).offset(offset).limit(page_size)))
+            .scalars()
+            .all()
+        )
+        return cards, total
+
+    @staticmethod
     async def search_users_for_admin(
         session: AsyncSession,
         query: str,

@@ -299,6 +299,7 @@ def admin_pick_card_for_user_kb(
     page: int,
     total: int,
     page_size: int = 20,
+    query: str = "",
 ) -> InlineKeyboardMarkup:
     builder = InlineKeyboardBuilder()
     for c in cards:
@@ -323,6 +324,16 @@ def admin_pick_card_for_user_kb(
     if page < total_pages:
         nav.append(InlineKeyboardButton(text="➡️", callback_data=AdminCb(owner_id=owner_id, section="users", action="give_pick", target_id=target_user_id, page=page + 1).pack()))
     builder.row(*nav)
+    search_row = [InlineKeyboardButton(
+        text="🔍 Qidirish" if not query else "🔍 Yangi qidiruv",
+        callback_data=AdminCb(owner_id=owner_id, section="users", action="give_find", target_id=target_user_id).pack(),
+    )]
+    if query:
+        search_row.append(InlineKeyboardButton(
+            text="✖️ Tozalash",
+            callback_data=AdminCb(owner_id=owner_id, section="users", action="give_clear", target_id=target_user_id).pack(),
+        ))
+    builder.row(*search_row)
     builder.row(
         InlineKeyboardButton(
             text="⬅️ Orqaga",

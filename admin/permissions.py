@@ -191,7 +191,7 @@ _ADM_USERS: Dict[str, str] = {
     "add_coins": "users.balance", "sub_coins": "users.balance", "sub_all_coins": "users.balance", "sub_all_coins_do": "users.balance",
     "rem_all_cards": "users.cards", "rem_all_cards_do": "users.cards",
     "quick_ban": "users.ban", "quick_unban": "users.ban",
-    "give_pick": "users.cards", "give_prev": "users.cards", "give_exec": "users.cards", "rem_pick": "users.cards", "rem_exec": "users.cards",
+    "give_pick": "users.cards", "give_find": "users.cards", "give_clear": "users.cards", "give_prev": "users.cards", "give_exec": "users.cards", "rem_pick": "users.cards", "rem_exec": "users.cards",
     "vip_menu": "users.vip", "vip_days": "users.vip", "vip_give": "users.vip", "vip_revoke": "users.vip",
     "msg_prompt": "users.message",
 }

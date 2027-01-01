@@ -204,6 +204,7 @@ async def cb_admin_quick_ban(callback: CallbackQuery, callback_data: AdminCb, st
 
 
 async def _render_admin_user(target, admin_tg_id: int, target_user_id: int) -> None:
+    _GIVE_QUERY.pop(admin_tg_id, None)
     async with get_session() as session:
         user = await session.get(User, target_user_id)
         if user is None:
@@ -467,8 +468,8 @@ async def fsm_admin_coin_delta(message: Message, state: FSMContext) -> None:
     if data.get("owner_tg_id") != message.from_user.id:
         return
     raw = (message.text or "").strip().replace(",", "").replace(" ", "")
-    if not raw.isdigit() or int(raw) <= 0:
-        await message.answer("⚠️ Musbat butun son kiriting.")
+    if not raw.isdigit() or int(raw) <= 0 or len(raw) > 12:
+        await message.answer("⚠️ Musbat butun son kiriting (12 xonagacha).")
         return
     await state.clear()
     delta = int(raw) * int(data["sign"])
@@ -491,25 +492,69 @@ async def fsm_admin_coin_delta(message: Message, state: FSMContext) -> None:
     await _render_admin_user(message, message.from_user.id, uid)
 
 
-@router.callback_query(AdminCb.filter((F.section == "users") & (F.action == "give_pick")))
-async def cb_admin_give_card_pick(callback: CallbackQuery, callback_data: AdminCb) -> None:
+_GIVE_QUERY: dict[int, str] = {}  # admin tg_id -> karta qidiruv so'zi (tugma callback'iga sig'masligi uchun)
+
+
+async def _show_give_pick(target, owner: int, target_id: int, page: int) -> None:
+    query = _GIVE_QUERY.get(owner, "")
     async with get_session() as session:
-        cards, total = await AdminService.get_undropped_cards_paginated(
-            session, page=callback_data.page, page_size=PAGE_SIZE
+        cards, total = await AdminService.get_unowned_cards_paginated(
+            session, page=page, page_size=PAGE_SIZE, query=query
         )
-    txt = (
-        f"➕ <b>FOYDALANUVCHIGA KARTA BERISH</b>\n"
-        f"Hali guruhga tashlanmagan kartalar (<b>{total}</b> ta):"
-        if cards
-        else "📭 Hozircha guruhga tashlanmagan bo‘sh kartalar yo‘q."
-    )
+    pages = max(1, -(-total // PAGE_SIZE))
+    page = min(max(1, page), pages)
+    if cards:
+        txt = (
+            "➕ <b>FOYDALANUVCHIGA KARTA BERISH</b>\n"
+            f"Hech kimda yo‘q kartalar: <b>{total}</b> ta · sahifa {page}/{pages}"
+            + (f"\n🔍 Qidiruv: <b>{esc(query)}</b>" if query else "")
+            + "\n<i>Sahifa raqamini bossangiz istalgan sahifaga o‘tasiz.</i>"
+        )
+    elif query:
+        txt = f"📭 <b>{esc(query)}</b> bo‘yicha egasiz karta topilmadi."
+    else:
+        txt = "📭 Hozircha hech kimda yo‘q (egasiz) karta qolmagan."
     await edit_or_answer(
-        callback,
+        target,
         txt,
         reply_markup=admin_pick_card_for_user_kb(
-            callback.from_user.id, callback_data.target_id, cards, callback_data.page, total, page_size=PAGE_SIZE
+            owner, target_id, cards, page, total, page_size=PAGE_SIZE, query=query
         ),
     )
+
+
+@router.callback_query(AdminCb.filter((F.section == "users") & (F.action == "give_pick")))
+async def cb_admin_give_card_pick(callback: CallbackQuery, callback_data: AdminCb) -> None:
+    await _show_give_pick(callback, callback.from_user.id, callback_data.target_id, callback_data.page)
+
+
+@router.callback_query(AdminCb.filter((F.section == "users") & (F.action == "give_clear")))
+async def cb_admin_give_card_clear(callback: CallbackQuery, callback_data: AdminCb) -> None:
+    _GIVE_QUERY.pop(callback.from_user.id, None)
+    await callback.answer()
+    await _show_give_pick(callback, callback.from_user.id, callback_data.target_id, 1)
+
+
+@router.callback_query(AdminCb.filter((F.section == "users") & (F.action == "give_find")))
+async def cb_admin_give_card_find(callback: CallbackQuery, callback_data: AdminCb, state: FSMContext) -> None:
+    await state.set_state(AdminStates.user_give_search)
+    await state.update_data(owner_tg_id=callback.from_user.id, target_user_id=callback_data.target_id)
+    await callback.answer()
+    await callback.message.answer("🔍 Karta, personaj, asar nomi yoki kodini yozing.\n<i>Bekor: /cancel</i>")
+
+
+@router.message(AdminStates.user_give_search, NotCommandFilter())
+async def fsm_admin_give_card_search(message: Message, state: FSMContext, admin_perms: set | None = None) -> None:
+    data = await state.get_data()
+    if data.get("owner_tg_id") != message.from_user.id:
+        return
+    if not has_admin_perm(message.from_user, admin_perms, "users"):
+        await state.clear()
+        await message.answer("⛔ Bu bo‘limga ruxsatingiz yo‘q.")
+        return
+    await state.clear()
+    _GIVE_QUERY[message.from_user.id] = " ".join((message.text or "").split())[:60]
+    await _show_give_pick(message, message.from_user.id, int(data["target_user_id"]), 1)
 
 
 @router.callback_query(AdminCb.filter((F.section == "users") & (F.action == "give_prev")))

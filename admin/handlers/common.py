@@ -59,6 +59,7 @@ class AdminStates(StatesGroup):
     user_temp_ban_hours = State()
     user_temp_ban_reason = State()
     user_page_jump = State()
+    user_give_search = State()
 
     # Groups & Schedule
     slot_priority_card = State()
