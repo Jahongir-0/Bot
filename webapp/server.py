@@ -1063,25 +1063,32 @@ async def card_detail(request: web.Request) -> web.Response:
         conds = [UserCard.card_id == cid, UserCard.card_state == "OWNED", User.is_banned.is_(False)]
         if hidden:
             conds.append(User.id.not_in(hidden))
+        owner_count, max_lvl = (await session.execute(
+            select(func.count(UserCard.id), func.max(UserCard.level))
+            .join(User, User.id == UserCard.user_id)
+            .where(*conds)
+        )).one()
+        owner_count, max_lvl = int(owner_count or 0), int(max_lvl or 0)
+        order = (UserCard.level.desc(), UserCard.id.asc())
         rows = (await session.execute(
             select(UserCard.id, UserCard.level, UserCard.is_locked, User)
             .join(User, User.id == UserCard.user_id)
             .where(*conds)
-            .order_by(UserCard.level.desc(), UserCard.id.asc())
+            .order_by(*order)
+            .limit(60)
         )).all()
-        max_lvl = max((int(lv or 1) for _uc, lv, _lk, _u in rows), default=0)
         top_owners = [
             f"@{u.username}" if u.username else u.first_name
             for _uc, lv, _lk, u in rows
             if int(lv or 1) == max_lvl and max_lvl > 0
         ][:12]
-        my_uc = next(((uc, lv) for uc, lv, _lk, u in rows if u.id == user.id), None)
-        if my_uc is None:
-            mine_row = (await session.execute(
-                select(UserCard.id, UserCard.level).where(UserCard.card_id == cid, UserCard.user_id == user.id, UserCard.card_state == "OWNED")
-            )).first()
-            if mine_row:
-                my_uc = (mine_row[0], mine_row[1])
+        mine_row = (await session.execute(
+            select(UserCard.id, UserCard.level)
+            .where(UserCard.card_id == cid, UserCard.user_id == user.id, UserCard.card_state == "OWNED")
+            .order_by(*order)
+            .limit(1)
+        )).first()
+        my_uc = (mine_row[0], mine_row[1]) if mine_row else None
         display_lv = max_lvl if max_lvl > 0 else (int(my_uc[1] or 1) if my_uc else 1)
         data = _details(card, display_lv, cfg)
         return web.json_response({
@@ -1095,7 +1102,7 @@ async def card_detail(request: web.Request) -> web.Response:
             "owned": my_uc is not None,
             "my_uc": my_uc[0] if my_uc else None,
             "my_level": int(my_uc[1] or 1) if my_uc else 0,
-            "owner_count": len(rows),
+            "owner_count": owner_count,
             "top_level": max_lvl,
             "top_owners": top_owners,
             "owners": [
@@ -1105,7 +1112,7 @@ async def card_detail(request: web.Request) -> web.Response:
                     "avatar": _avatar(u.telegram_id, token),
                     "me": u.id == user.id,
                 }
-                for uc, lv, lk, u in rows[:60]
+                for uc, lv, lk, u in rows
             ],
         })
 
