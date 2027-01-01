@@ -249,10 +249,10 @@ _PAGEVIEWS = "https://wikimedia.org/api/rest_v1/metrics/pageviews/per-article/en
 
 
 def views_to_score(avg_monthly_views: float) -> int:
-    """Oylik o'rtacha ko'rishlar → 1..100 (logarifmik: 100 ta → ~1, 1 mln+ → 100)."""
+    """Oylik o'rtacha ko'rishlar → 1..100 (logarifmik: 100 ta → ~1, 500 ming+ → 100)."""
     if avg_monthly_views <= 100:
         return 1
-    return max(1, min(100, round(1 + 99 * (math.log10(avg_monthly_views) - 2) / 4)))
+    return max(1, min(100, round(1 + 99 * (math.log10(avg_monthly_views) - 2) / 3.7)))
 
 
 async def popularity_score(name: str) -> Optional[int]:

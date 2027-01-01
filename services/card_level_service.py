@@ -247,7 +247,7 @@ class CardLevelService:
                 raw = int(round(int(override) * grow))
                 return min(raw, limit) if limit else raw
             if is_rankless(getattr(card_or_rarity, "media_type", None)):  # Futbol/Mashina: mashhurlikka qarab
-                base = CardLevelService.popularity_power(card_or_rarity)
+                base = CardLevelService.popularity_power(card_or_rarity, cfg)
             elif CardLevelService.is_event_like(card_or_rarity):  # Event/auksion kartalari qimmat: kuchi kamaytiriladi
                 base = max(1, int(round(base * int(cfg.get("power_event_pct", 35)) / 100.0)))
         raw = base * grow
@@ -256,8 +256,12 @@ class CardLevelService:
         return max(1, int(round(raw)))
 
     @staticmethod
-    def popularity_power(card: Card) -> int:
-        """Futbol/Mashina kuchi: mashhurlik (1..100) bo'yicha 300..9300; ma'lumot bo'lmasa ism bo'yicha barqaror qiymat."""
+    def popularity_power(card: Card, cfg: Optional[Dict[str, Any]] = None) -> int:
+        """Futbol/Mashina kuchi: oddiy ranklar kuchiga nisbatan (ikkinchi eng kuchli rankning 30%..100% i).
+
+        Mashhurlik (1..100) chiziqli tarzda shu oraliqqa tushadi; ma'lumot bo'lmasa ism bo'yicha barqaror o'rtacha qiymat.
+        """
+        cfg = cfg or {}
         md = card.metadata_json if isinstance(getattr(card, "metadata_json", None), dict) else {}
         try:
             pop = int(float(md.get("popularity")))
@@ -265,8 +269,20 @@ class CardLevelService:
             pop = 0
         digest = int(hashlib.sha1(str(card.character_name or "").casefold().encode("utf-8")).hexdigest()[:8], 16)
         if not 1 <= pop <= 100:
-            pop = 20 + digest % 40
-        return int(300 + (pop / 100.0) ** 2 * 9000) + digest % 97
+            pop = 30 + digest % 31
+        values = set()
+        for k, entry in (cfg.get("_rcfg") or {}).items():
+            if not isinstance(entry, dict) or str(k).strip().lower() in ("event", "football", "car"):
+                continue
+            v = int(entry.get("value", 0) or 0)
+            if v > 0:
+                values.add(v)
+        ordered = sorted(values)
+        ref_value = ordered[-2] if len(ordered) > 1 else (ordered[0] if ordered else 10000)
+        per_1000 = max(1, int(cfg.get("power_per_1000", 10) or 10))
+        ref = max(10, ref_value * per_1000 / 1000.0)
+        jitter = 1 + ((digest % 7) - 3) / 100.0
+        return max(1, int(round(ref * (0.3 + 0.7 * pop / 100.0) * jitter)))
 
     @staticmethod
     def is_event_like(card: Card) -> bool:
