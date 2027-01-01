@@ -17,7 +17,7 @@ from services.gameplay_service import GameplayService
 from services.prize_service import CHAMPION_TITLE, PLACES, PrizeService
 from utils.callback_data import AdmV2Cb
 from utils.constants import get_rarity_meta, list_rarities
-from utils.formatting import esc, format_card_block
+from utils.formatting import esc, format_card_block, sfx
 from utils.tg_helpers import edit_or_answer
 from utils.timeutils import fmt_tashkent
 
@@ -124,7 +124,7 @@ async def cb_sprize(callback: CallbackQuery, callback_data: AdmV2Cb, state: FSMC
         b = InlineKeyboardBuilder()
         for c in cards:
             lock = "🔒" if c.card_state == "PRIZE" else "🎴"
-            b.row(_btn(f"{lock}{meta.emoji} {c.character_name[:22]} · {c.anime_name[:16]}", _cb(o, "card", tid=c.id, ext=ext, p=page)))
+            b.row(_btn(f"{lock}{meta.emoji} {c.character_name[:22]}{sfx(c.anime_name[:16])}", _cb(o, "card", tid=c.id, ext=ext, p=page)))
         _pager(b, o, "pick_card", ext, page, total)
         b.row(_btn("⬅️ Orqaga", _cb(o, "pick_rank", ext=target)))
         txt = f"{meta.emoji} <b>{esc(rank)}</b> kartalari — jami {total} ta\n🔒 = allaqachon sovrin ro‘yxatida"

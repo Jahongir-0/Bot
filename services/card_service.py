@@ -1,3 +1,4 @@
+import asyncio
 import hashlib
 import logging
 import random
@@ -49,6 +50,14 @@ class CardService:
         return f"CRD-{max_id + 1:04d}"
 
     @staticmethod
+    def _valid_popularity(value) -> Optional[int]:
+        try:
+            num = int(float(str(value).strip()))
+        except (TypeError, ValueError):
+            return None
+        return num if 1 <= num <= 100 else None
+
+    @staticmethod
     async def create_card(
         session: AsyncSession,
         character_name: str,
@@ -72,6 +81,19 @@ class CardService:
             media_type = rankless_name(media_type)
             rarity, base_value, drop_weight = media_type, 0, 0
             anime_name = ""  # media nomi yo'q
+            metadata_json = dict(metadata_json or {})
+            pop = CardService._valid_popularity(metadata_json.get("popularity"))
+            if pop is None:
+                try:
+                    from services.external_lookup import popularity_score
+
+                    pop = await asyncio.wait_for(popularity_score(character_name), timeout=6)
+                except Exception:
+                    pop = None
+            if pop is not None:
+                metadata_json["popularity"] = pop
+            else:
+                metadata_json.pop("popularity", None)
         meta = get_rarity_meta(rarity)
         code = await CardService.generate_next_card_code(session)
         metadata_json = dict(metadata_json or {})
@@ -135,7 +157,7 @@ class CardService:
                     metadata_json["profile_language"] = str(profile["language"])[:16]
 
         anime_id = _slugify(anime_name, "anm")
-        existing_anime = (
+        existing_anime = None if is_rankless(media_type) else (
             await session.execute(
                 select(Card.anime_name, Card.anime_id)
                 .where(
@@ -148,6 +170,8 @@ class CardService:
         ).first()
         if existing_anime is not None:
             anime_name, anime_id = existing_anime[0], existing_anime[1]
+        if is_rankless(media_type):  # har bir futbolchi/mashina o'zi alohida — umumiy «asar»ga birlashtirilmaydi
+            anime_id = _slugify(f"{media_type} {character_name}", "anm")
 
         character_id = _slugify(character_name, "chr")
         existing_char = (

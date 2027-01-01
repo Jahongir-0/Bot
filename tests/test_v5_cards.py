@@ -88,3 +88,22 @@ async def test_unreleased_rankless_cards_hidden_from_catalog_search(db_session):
     cards, _ = await SearchService.search_catalog_cards(db_session, "character", "Ronaldo")
     ids = {c.id for c in cards}
     assert given.id in ids and hidden.id not in ids
+
+
+@pytest.mark.asyncio
+async def test_rankless_power_follows_popularity_and_cards_not_merged(db_session, monkeypatch):
+    from services.card_level_service import CardLevelService
+    from services.card_service import CardService
+    from services import external_lookup
+
+    async def fake_pop(name):
+        return {"Star Player": 95, "Unknown Guy": 10}.get(name)
+
+    monkeypatch.setattr(external_lookup, "popularity_score", fake_pop)
+    star = await CardService.create_card(db_session, "Star Player", "", "https://x/s.png", "Basic", 0, media_type="Football")
+    minor = await CardService.create_card(db_session, "Unknown Guy", "", "https://x/u.png", "Basic", 0, media_type="Football")
+    cfg = {"power_step": 0.15, "power_max": 10000}
+    assert CardLevelService.power(star, 1, cfg) > CardLevelService.power(minor, 1, cfg)
+    assert star.anime_id != minor.anime_id
+    assert star.metadata_json["popularity"] == 95
+    assert external_lookup.views_to_score(50) == 1 and external_lookup.views_to_score(2_000_000) == 100

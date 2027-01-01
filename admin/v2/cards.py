@@ -38,7 +38,7 @@ from services.gameplay_service import GameplayService
 from utils import admin_nav
 from utils.callback_data import AdmV2Cb, AdminCb
 from utils.constants import MEDIA_GROUPS, MEDIA_TYPES, PAGE_SIZE, is_rankless, media_type_button, get_rarity_meta, get_runtime_ranks
-from utils.formatting import esc, format_card_about, format_card_block
+from utils.formatting import esc, sfx, format_card_about, format_card_block
 from utils.image_check import validate_image_url
 from utils.tg_helpers import NotCommandFilter, edit_or_answer, is_super_admin, safe_delete, send_card_message
 from utils.timeutils import fmt_tashkent
@@ -448,7 +448,8 @@ async def _build_v2_card_detail_text(session, card: Card) -> str:
         return text[:1000]
     except Exception:
         logger.exception("card_det: matn tuzilmadi (card %s)", card.id)
-        return f"🎴 <b>{esc(card.character_name)}</b>\n📺 {esc(card.anime_name)}{power_line}{preset_line}\n🆔 Card DB ID: <code>{card.id}</code>"
+        media_line = f"\n📺 {esc(card.anime_name)}" if card.anime_name else ""
+        return f"🎴 <b>{esc(card.character_name)}</b>{media_line}{power_line}{preset_line}\n🆔 Card DB ID: <code>{card.id}</code>"
 
 
 @router.callback_query(AdmV2Cb.filter((F.sec == "cards") & (F.act == "card_det")))
@@ -1012,7 +1013,7 @@ async def _render_card_search(target, owner: int, q: str, next_act: str, page: i
         meta = get_rarity_meta(c.rarity)
         b.row(
             InlineKeyboardButton(
-                text=f"{meta.emoji} {c.character_name[:22]} · {c.anime_name[:16]} ({c.card_code})"[:60],
+                text=f"{meta.emoji} {c.character_name[:22]}{sfx(c.anime_name[:16])} ({c.card_code})"[:60],
                 callback_data=AdmV2Cb(owner_id=owner, sec="cards", act=next_act, tid=c.id).pack(),
             )
         )

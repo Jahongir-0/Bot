@@ -10,9 +10,12 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import math
 import re
 import time
+from datetime import datetime, timedelta, timezone
 from typing import Any, Optional
+from urllib.parse import quote
 
 import aiohttp
 
@@ -46,7 +49,7 @@ def provider_for_hint(hint: str) -> Optional[str]:
 async def _get_json(url: str, params: Optional[dict[str, Any]] = None) -> Optional[dict[str, Any]]:
     try:
         async with aiohttp.ClientSession(timeout=_TIMEOUT) as session:
-            async with session.get(url, params=params, headers={"Accept": "application/json"}) as response:
+            async with session.get(url, params=params, headers={"Accept": "application/json", "User-Agent": "AniCollectBot/1.0 (card collection bot)"}) as response:
                 if response.status != 200:
                     logger.warning("%s HTTP %s", url, response.status)
                     return None
@@ -240,6 +243,33 @@ def _covers(requested: str, candidate: str) -> bool:
     """So'ralgan ismning hamma so'zi topilgan nomda bor («Messi» ⊂ «Lionel Messi»)."""
     wanted = _tokens(requested)
     return bool(wanted) and wanted <= _tokens(candidate)
+
+
+_PAGEVIEWS = "https://wikimedia.org/api/rest_v1/metrics/pageviews/per-article/en.wikipedia/all-access/user"
+
+
+def views_to_score(avg_monthly_views: float) -> int:
+    """Oylik o'rtacha ko'rishlar → 1..100 (logarifmik: 100 ta → ~1, 1 mln+ → 100)."""
+    if avg_monthly_views <= 100:
+        return 1
+    return max(1, min(100, round(1 + 99 * (math.log10(avg_monthly_views) - 2) / 4)))
+
+
+async def popularity_score(name: str) -> Optional[int]:
+    """Mashhurlik (1..100): Wikipedia sahifasining so'nggi 12 oydagi ko'rishlari bo'yicha (kalit shart emas)."""
+    found = await _get_json(_WIKI, {"action": "query", "format": "json", "list": "search", "srlimit": 3, "srsearch": name})
+    for hit in ((found or {}).get("query") or {}).get("search", []):
+        title = str(hit.get("title") or "")
+        if not _covers(name, title):
+            continue
+        today = datetime.now(timezone.utc)
+        start = (today.replace(day=1) - timedelta(days=330)).strftime("%Y%m01")
+        url = f"{_PAGEVIEWS}/{quote(title.replace(' ', '_'), safe='')}/monthly/{start}/{today:%Y%m}01"
+        views = await _get_json(url)
+        counts = [int(i.get("views") or 0) for i in (views or {}).get("items", [])]
+        if counts:
+            return views_to_score(sum(counts) / len(counts))
+    return None
 
 
 # Tashqi manbadan avtomatik to'ldirish mumkin bo'lgan media turlari

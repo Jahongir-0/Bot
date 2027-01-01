@@ -102,7 +102,7 @@ def build_caption(card: Card, adder_name: Optional[str] = None, adder_title: Opt
     head = [
         "✦━━━━━━━━━━━━━━━━━✦",
         f"🎴 <b>{esc(card.character_name)}</b>",
-        f"📺 {esc(mtype)}: <b>{esc(card.anime_name)}</b>",
+        (f"📺 {esc(mtype)}: <b>{esc(card.anime_name)}</b>" if card.anime_name else ""),
         "",
         f"⭐ Rank: {rank_line}",
         f"💎 Qiymati: <b>{fmt_coins(card.base_value)}</b> 🪙",

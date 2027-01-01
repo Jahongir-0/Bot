@@ -11,6 +11,7 @@
     '    "character_name": "Personajning aniq nomi",',
     '    "anime_name": "Anime/manga/o\'yin/futbol/mashina nomi",',
     '    "media_type": "Anime | Manga | Manhwa | Manhua | Comic | Cartoon | Movie | TV Series | Game | Football | Car | Other",',
+    '    "popularity": "Faqat Football/Car uchun: mashhurligi 1-100 (butun son)",',
     '    "rank": "Basic | Elita | Epic | Legend | Mythic | Divine | Eternal (Football va Car uchun YOZMA)",',
     '    "aliases": "muqobil ismlar, vergul bilan",',
     '    "description": "1-2 qisqa o\'zbekcha gap (tavsif)",',
@@ -886,6 +887,7 @@
       drop_weight: partial.drop_weight ?? (def.drop_weight !== "" ? def.drop_weight : rk.rank_weight),
       aliases: partial.aliases || "",
       description: partial.description || "",
+      popularity: partial.popularity || undefined,
       i18n: partial.i18n && typeof partial.i18n === "object" ? partial.i18n : {},
       event_category_id: partial.event_category_id ?? (def.event_category_id || ""),
       status: "ready", // ready | saving | saved | err
@@ -981,6 +983,7 @@
         rank: String(raw.rank || raw.rarity || "").trim(),
         aliases: Array.isArray(raw.aliases) ? raw.aliases.join(", ") : String(raw.aliases || ""),
         description: String(raw.description || raw.desc || "").trim(),
+        popularity: Number(raw.popularity) || undefined,
         base_value: raw.base_value ?? raw.value,
         drop_limit: raw.drop_limit ?? raw.limit,
         drop_weight: raw.drop_weight ?? raw.weight,
@@ -1000,6 +1003,7 @@
         }
         if (meta.aliases) slot.aliases = meta.aliases;
         if (meta.description) slot.description = meta.description;
+        if (meta.popularity) slot.popularity = meta.popularity;
         if (meta.i18n) slot.i18n = meta.i18n;
         if (meta.base_value !== undefined) slot.base_value = meta.base_value;
         if (meta.drop_limit !== undefined) slot.drop_limit = meta.drop_limit;
@@ -1014,6 +1018,7 @@
           rank: meta.rank || A.studio.defaults.rank,
           aliases: meta.aliases,
           description: meta.description,
+          popularity: meta.popularity,
           i18n: meta.i18n,
           base_value: meta.base_value,
           drop_limit: meta.drop_limit,
@@ -1109,6 +1114,7 @@
           }),
           aliases: (def.aliases || it.aliases).trim(),
           description: (def.description || it.description).trim(),
+          popularity: it.popularity || undefined,
           i18n: it.i18n || {},
           event_category_id: it.event_category_id ? Number(it.event_category_id) : null,
         })),

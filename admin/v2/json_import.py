@@ -49,7 +49,7 @@ router.callback_query.filter(IsAdminFilter())
 
 MAX_RECORDS = 300
 DEBOUNCE_SEC = 1.8
-OPTIONAL_META = ("description", "birthday", "age", "height", "weight", "personality", "history", "abilities")
+OPTIONAL_META = ("popularity", "description", "birthday", "age", "height", "weight", "personality", "history", "abilities")
 
 
 class JsonImportStates(StatesGroup):
@@ -91,8 +91,8 @@ score (umumiy ball) · rank_reason (rank sababi, 1 gap)
 
 MEDIA TURIGA QARAB character_name va media_name
 • Anime / Manga / Manhwa / Manhua / Comic / Cartoon / Movie / TV Series / Game: character_name = personaj ismi, media_name = asar (anime, manga, film, serial, o'yin) nomi.
-• Football: character_name = futbolchining to'liq ismi (Lionel Messi). media_name YOZMA.
-• Car: character_name = marka va model (Toyota Supra). media_name YOZMA.
+• Football: character_name = futbolchining to'liq ismi (Lionel Messi). media_name YOZMA. popularity = mashhurligi 1–100 (butun son; Messi ~100, kam tanilgan futbolchi ~20) — kuchi shunga qarab beriladi.
+• Car: character_name = marka va model (Toyota Supra). media_name YOZMA. popularity = mashhurligi 1–100 (butun son) — kuchi shunga qarab beriladi.
 • Other: character_name = nomi, media_name = mavzu yoki toifa.
 media_type ro'yxatdagi qiymatlardan aynan bittasi bo'lsin. Bir yuborishda turli mavzular aralash kelishi mumkin — har karta uchun o'z turini yoz.
 
@@ -110,7 +110,7 @@ Ballga qarab rank ber (yuqori ranklarni kam, pastkilarni ko'p ber):
 {rank_block}
 
 JAVOB: faqat .json fayl, boshqa matn yo'q. Misol:
-{{"cards": [{{"character_name": "Naruto Uzumaki", "media_type": "Anime", "media_name": "Naruto", "rank_id": 3, "aliases": ["Naruto"], "description": "...", "score": 78, "rank_reason": "..."}}, {{"character_name": "Lionel Messi", "media_type": "Football", "aliases": ["Leo Messi"], "description": "..."}}, {{"character_name": "Toyota Supra", "media_type": "Car", "aliases": ["GR Supra"], "description": "..."}}], "skipped": ["3-rasm: aniqlanmadi"]}}
+{{"cards": [{{"character_name": "Naruto Uzumaki", "media_type": "Anime", "media_name": "Naruto", "rank_id": 3, "aliases": ["Naruto"], "description": "...", "score": 78, "rank_reason": "..."}}, {{"character_name": "Lionel Messi", "media_type": "Football", "popularity": 98, "aliases": ["Leo Messi"], "description": "..."}}, {{"character_name": "Toyota Supra", "media_type": "Car", "popularity": 90, "aliases": ["GR Supra"], "description": "..."}}], "skipped": ["3-rasm: aniqlanmadi"]}}
 """
 
 

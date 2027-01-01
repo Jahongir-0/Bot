@@ -206,7 +206,7 @@ async def cb_char_open(callback: CallbackQuery, callback_data: CollectionCb, db_
     total_copies = sum(v.quantity for v in variants)
     lines = [
         f"🎴 <b>{esc(character_name)}</b>",
-        f"📺 {esc(anime_name)}",
+        f"📺 {esc(anime_name)}" if anime_name else "",
         "",
         f"📦 Jami: <b>{total_copies}</b> ta nusxa · {len(variants)} xil karta\n",
     ]

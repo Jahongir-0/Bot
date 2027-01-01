@@ -26,7 +26,7 @@ from services.admin_staff_service import AdminNotifier, AdminStaffService, is_ow
 from services.community_service import CommunityService
 from sqlalchemy import select
 from utils.callback_data import AdminCb, AdmV2Cb
-from utils.formatting import esc
+from utils.formatting import esc, sfx
 from utils.tg_helpers import edit_or_answer, is_super_admin
 from utils.timeutils import fmt_tashkent
 
@@ -303,7 +303,7 @@ async def _mycards_view(owner: int, tg_id: int, page: int, flt: str):
     b = InlineKeyboardBuilder()
     for c in cards:
         emoji = "🎯" if c.event_category_id else get_rarity_meta(c.rarity).emoji
-        lines.append(f"{emoji} <b>{esc(c.character_name)}</b> · {esc(c.anime_name)} · <code>{esc(c.card_code)}</code> · {fmt_tashkent(c.created_at, '%d.%m.%Y')}")
+        lines.append(f"{emoji} <b>{esc(c.character_name)}</b>{sfx(esc(c.anime_name))} · <code>{esc(c.card_code)}</code> · {fmt_tashkent(c.created_at, '%d.%m.%Y')}")
         b.row(InlineKeyboardButton(text=f"{emoji} {c.character_name[:22]} · {c.card_code}"[:60],
                                    callback_data=AdmV2Cb(owner_id=owner, sec="cards", act="card_det", tid=c.id).pack()))
     if not cards:

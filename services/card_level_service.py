@@ -6,6 +6,7 @@
 """
 from __future__ import annotations
 
+import hashlib
 import logging
 import time
 from dataclasses import dataclass
@@ -19,7 +20,7 @@ from models.card import Card
 from models.user_card import UserCard
 from services.settings_service import SettingsService
 from services.user_service import InsufficientCoinsError, UserService
-from utils.constants import get_rank_name_by_order, get_rarity_aliases, get_rarity_meta
+from utils.constants import get_rank_name_by_order, get_rarity_aliases, get_rarity_meta, is_rankless
 
 logger = logging.getLogger(__name__)
 _POWER_CACHE: Dict[str, Any] = {"ts": 0.0, "rows": []}
@@ -245,12 +246,27 @@ class CardLevelService:
             if override:  # admin qo'lda bergan kuch: faqat qattiq chegara qo'llanadi
                 raw = int(round(int(override) * grow))
                 return min(raw, limit) if limit else raw
-            if CardLevelService.is_event_like(card_or_rarity):  # Event/auksion kartalari qimmat: kuchi kamaytiriladi
+            if is_rankless(getattr(card_or_rarity, "media_type", None)):  # Futbol/Mashina: mashhurlikka qarab
+                base = CardLevelService.popularity_power(card_or_rarity)
+            elif CardLevelService.is_event_like(card_or_rarity):  # Event/auksion kartalari qimmat: kuchi kamaytiriladi
                 base = max(1, int(round(base * int(cfg.get("power_event_pct", 35)) / 100.0)))
         raw = base * grow
         if limit:  # silliq cheklash: kuch limitga yaqinlashadi, lekin hech qachon oshmaydi va tartib saqlanadi
             raw = limit * math.tanh(raw / limit)
         return max(1, int(round(raw)))
+
+    @staticmethod
+    def popularity_power(card: Card) -> int:
+        """Futbol/Mashina kuchi: mashhurlik (1..100) bo'yicha 300..9300; ma'lumot bo'lmasa ism bo'yicha barqaror qiymat."""
+        md = card.metadata_json if isinstance(getattr(card, "metadata_json", None), dict) else {}
+        try:
+            pop = int(float(md.get("popularity")))
+        except (TypeError, ValueError):
+            pop = 0
+        digest = int(hashlib.sha1(str(card.character_name or "").casefold().encode("utf-8")).hexdigest()[:8], 16)
+        if not 1 <= pop <= 100:
+            pop = 20 + digest % 40
+        return int(300 + (pop / 100.0) ** 2 * 9000) + digest % 97
 
     @staticmethod
     def is_event_like(card: Card) -> bool:

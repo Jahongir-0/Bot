@@ -395,6 +395,8 @@ async def _create_one_card(
         md["description"] = desc_text
     if item.get("source"):
         md["source"] = str(item["source"])[:64]
+    if item.get("popularity"):
+        md["popularity"] = item["popularity"]
 
     tok = set_current_admin(admin_tg_id)
     try:

@@ -361,6 +361,12 @@ def upgrade_schema_sync(conn: Connection) -> None:
             )
             conn.execute(
                 text(
+                    "UPDATE cards SET anime_id = 'anm_' || lower(media_type) || '_' || COALESCE(NULLIF(character_id, ''), CAST(id AS TEXT)) "
+                    "WHERE media_type IN ('Football', 'Car') AND (anime_id IS NULL OR anime_id NOT LIKE 'anm_' || lower(media_type) || '_%')"
+                )
+            )
+            conn.execute(
+                text(
                     "UPDATE cards SET rarity = media_type, drop_weight = 0 "
                     "WHERE media_type IN ('Football', 'Car') AND event_category_id IS NULL "
                     "AND (rarity <> media_type OR drop_weight <> 0)"
