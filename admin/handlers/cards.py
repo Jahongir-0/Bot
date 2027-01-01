@@ -241,9 +241,6 @@ async def cb_admin_add_card_start(callback: CallbackQuery, state: FSMContext, ad
         return
     await state.clear()
     await state.set_state(AdminStates.add_card_media_type)
-    kb = InlineKeyboardMarkup(
-        inline_keyboard=[[InlineKeyboardButton(text="❌ Bekor", callback_data=AdmV2Cb(owner_id=callback.from_user.id, sec="cards", act="v").pack())]]
-    )
     await edit_or_answer(
         callback,
         "➕ <b>YANGI KARTA QO‘SHISH</b>\n\n"

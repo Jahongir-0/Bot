@@ -26,7 +26,7 @@ def test_football_and_car_search_parse_api_payloads(monkeypatch):
         return {"Results": [{"Model_Name": "Supra"}, {"Model_Name": "Camry"}]}
 
     monkeypatch.setattr(ext, "_get_json", fake)
-    monkeypatch.setattr(ext, "_makes_cache", (0.0, []))
+    monkeypatch.setattr(ext, "_makes_cache", (0.0, {}))
     players = _run(ext.search_footballers("Messi"))
     assert [p["name"] for p in players] == ["Lionel Messi"] and players[0]["media_type"] == "Football"
     assert players[0]["titles"] == ["Inter Miami"]

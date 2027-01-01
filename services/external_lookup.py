@@ -26,7 +26,7 @@ _CAS = "https://api.cas.chat/check"
 
 _MAKES_TTL = 24 * 3600.0
 _CAS_TTL = 3600.0
-_makes_cache: tuple[float, list[str]] = (0.0, [])
+_makes_cache: tuple[float, dict[str, str]] = (0.0, {})  # kichik harfli nom -> asl nom
 _cas_cache: dict[int, tuple[float, Optional[dict[str, Any]]]] = {}  # user_id -> (amal qilish muddati, natija)
 
 # Tez qo'shishda «Ism | futbol» / «Toyota Supra | mashina» kabi izoh bo'yicha manba tanlanadi
@@ -107,15 +107,15 @@ def _pretty_make(raw: str) -> str:
     return raw if len(raw) <= 3 else raw.title()
 
 
-async def _makes() -> list[str]:
+async def _makes() -> dict[str, str]:
     global _makes_cache
     if _makes_cache[1] and time.monotonic() - _makes_cache[0] < _MAKES_TTL:
         return _makes_cache[1]
     payload = await _get_json(f"{_VPIC}/GetAllMakes", {"format": "json"})
     names = [str(r.get("Make_Name") or "").strip() for r in (payload or {}).get("Results") or []]
-    names = [n for n in names if n]
-    if names:
-        _makes_cache = (time.monotonic(), names)
+    lookup = {n.lower(): n for n in names if n}
+    if lookup:
+        _makes_cache = (time.monotonic(), lookup)
     return _makes_cache[1]
 
 
@@ -124,7 +124,7 @@ async def search_cars(query: str, limit: int = 6) -> list[dict[str, Any]]:
     words = query.lower().split()
     if not words:
         return []
-    lookup = {m.lower(): m for m in await _makes()}
+    lookup = await _makes()
     make = rest = None
     for n in range(min(3, len(words)), 0, -1):
         cand = " ".join(words[:n])
