@@ -438,8 +438,50 @@ def card_image_ref(card) -> str:
     return (getattr(card, "image_file_id", None) or card.image or "").strip()
 
 
+async def send_card_photo_only(bot: Bot, chat_id: int, card, caption: str, reply_markup=None) -> Optional[Message]:
+    """Rasm bilan yuboradi: avval file_id, bo'lmasa asl rasm (local/URL). Rasm yuborilmasa None (matnga o'tmaydi)."""
+    from aiogram.types import FSInputFile
+
+    candidates = []
+    fid = (getattr(card, "image_file_id", None) or "").strip()
+    raw = (card.image or "").strip()
+    if fid:
+        candidates.append(fid)
+    if raw and raw != fid:
+        candidates.append(raw)
+    for ref in candidates:
+        local = _resolve_local_upload(ref)
+        if ref.startswith("local:") and local is None:
+            continue
+        photo = FSInputFile(str(local)) if local is not None else ref
+        try:
+            msg = await bot.send_photo(chat_id=chat_id, photo=photo, caption=caption, reply_markup=reply_markup)
+        except TelegramRetryAfter:
+            raise
+        except Exception as exc:
+            logger.warning("Karta %s rasmi yuborilmadi (%s): %s", getattr(card, "id", "?"), ref[:30], exc)
+            continue
+        try:
+            if msg.photo and ref != fid:
+                from database.session import get_session
+                from models.card import Card as _Card
+
+                async with get_session() as s:
+                    row = await s.get(_Card, card.id)
+                    if row is not None:
+                        row.image_file_id = msg.photo[-1].file_id
+                        await s.commit()
+        except Exception as exc:
+            logger.debug("file_id cache failed: %s", exc)
+        return msg
+    return None
+
+
 async def send_card_message(bot: Bot, chat_id: int, card, caption: str, reply_markup=None) -> Message:
-    msg = await send_card_visual(bot, chat_id, card_image_ref(card), caption, reply_markup)
+    msg = await send_card_photo_only(bot, chat_id, card, caption, reply_markup)
+    if msg is not None:
+        return msg
+    msg = await send_card_visual(bot, chat_id, "", caption, reply_markup)
     try:
         if msg.photo and not getattr(card, "image_file_id", None):
             from database.session import get_session

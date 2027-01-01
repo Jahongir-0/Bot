@@ -34,7 +34,7 @@ from utils.constants import MAX_CARD_PRICE, MEDIA_GROUPS, MIN_CARD_PRICE, PAGE_S
 from utils.constants import get_rank_name_by_order
 from utils.elements import element_label
 from utils.formatting import level_frame, esc, mline, event_tag, fmt_coins, format_card_about, format_collection_summary, par
-from utils.tg_helpers import NotCommandFilter, edit_or_answer, is_private_chat
+from utils.tg_helpers import NotCommandFilter, edit_or_answer, is_private_chat, send_card_photo_only
 
 router = Router(name="collection")
 
@@ -357,12 +357,16 @@ async def cb_card_detail(callback: CallbackQuery, callback_data: CollectionCb, d
         level_label=level_label,
         stars_label=stars_label,
     )
-    if callback.message and card.image and (card.image.startswith("http") or len(card.image) > 20):
+    if callback.message and (card.image or getattr(card, "image_file_id", None)):
         try:
-            await callback.message.delete()
-            await callback.message.answer_photo(photo=card.image, caption=text, reply_markup=kb)
-            await callback.answer()
-            return
+            sent = await send_card_photo_only(callback.bot, callback.message.chat.id, card, text, kb)
+            if sent is not None:
+                try:
+                    await callback.message.delete()
+                except Exception:
+                    pass
+                await callback.answer()
+                return
         except Exception:
             pass
     await edit_or_answer(callback, text, reply_markup=kb)
@@ -429,11 +433,15 @@ async def cb_merge_do(callback: CallbackQuery, callback_data: CollectionCb, db_u
         "✨ Karta kolleksiyangizga qo‘shildi! (+50 XP)"
     )
     kb = back_home_kb(callback.from_user.id, "cards")
-    if callback.message and reward.image and (reward.image.startswith("http") or len(reward.image) > 20):
+    if callback.message and (reward.image or getattr(reward, "image_file_id", None)):
         try:
-            await callback.message.delete()
-            await callback.message.answer_photo(photo=reward.image, caption=text, reply_markup=kb)
-            return
+            sent = await send_card_photo_only(callback.bot, callback.message.chat.id, reward, text, kb)
+            if sent is not None:
+                try:
+                    await callback.message.delete()
+                except Exception:
+                    pass
+                return
         except Exception:
             pass
     await edit_or_answer(callback, text, reply_markup=kb)
