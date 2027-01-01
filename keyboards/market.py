@@ -654,6 +654,12 @@ def incoming_offers_kb(
         )
     builder.row(
         InlineKeyboardButton(
+            text="📤 Yuborgan takliflarim",
+            callback_data=OfferCb(owner_id=owner_id, action="outgoing", page=1).pack(),
+        )
+    )
+    builder.row(
+        InlineKeyboardButton(
             text="⬅️ Orqaga",
             callback_data=NavCb(owner_id=owner_id, target="cards").pack(),
         ),
@@ -661,6 +667,31 @@ def incoming_offers_kb(
             text="🏠 Bosh menu",
             callback_data=NavCb(owner_id=owner_id, target="home").pack(),
         ),
+    )
+    return builder.as_markup()
+
+
+def outgoing_offers_kb(
+    owner_id: int, offers: List[tuple[Offer, Card, User]], given: dict[int, str] | None = None
+) -> InlineKeyboardMarkup:
+    builder = InlineKeyboardBuilder()
+    for off, card, _owner in offers[:8]:
+        what = ("🎴 " + given[off.id]) if given and off.id in given else f"{off.amount:,} 🪙"
+        builder.row(
+            InlineKeyboardButton(
+                text=f"↩️ Bekor qilish: {card.character_name[:22]} ({what})"[:60],
+                callback_data=OfferCb(owner_id=owner_id, action="cancel", offer_id=off.id).pack(),
+            )
+        )
+    builder.row(
+        InlineKeyboardButton(
+            text="📩 Kelgan takliflar",
+            callback_data=OfferCb(owner_id=owner_id, action="incoming", page=1).pack(),
+        )
+    )
+    builder.row(
+        InlineKeyboardButton(text="⬅️ Orqaga", callback_data=NavCb(owner_id=owner_id, target="cards").pack()),
+        InlineKeyboardButton(text="🏠 Bosh menu", callback_data=NavCb(owner_id=owner_id, target="home").pack()),
     )
     return builder.as_markup()
 

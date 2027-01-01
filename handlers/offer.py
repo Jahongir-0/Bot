@@ -10,12 +10,14 @@ from database.session import get_session
 from keyboards.main_menu import back_home_kb
 from keyboards.market import (
     incoming_offers_kb,
+    outgoing_offers_kb,
     offer_confirm_card_kb,
     offer_decision_kb,
     offer_pick_card_kb,
     offer_type_kb,
 )
 from models.card import Card
+from models.market import Offer
 from models.user import User
 from models.user_card import UserCard
 from services.offer_service import OfferService
@@ -246,6 +248,59 @@ async def cb_incoming_offers(callback: CallbackQuery, db_user: User) -> None:
         text,
         reply_markup=incoming_offers_kb(callback.from_user.id, offers, given),
     )
+
+
+@router.callback_query(OfferCb.filter(F.action == "outgoing"))
+async def cb_outgoing_offers(callback: CallbackQuery, db_user: User) -> None:
+    async with get_session() as session:
+        offers = await OfferService.get_outgoing_offers(session, db_user.id)
+        given: dict[int, str] = {}
+        for off, _card, _owner in offers[:8]:
+            if off.offer_type == "card" and off.offered_user_card_id:
+                item = await SearchService.inspect_user_card(session, off.offered_user_card_id)
+                if item is not None:
+                    given[off.id] = item.card.character_name
+        await session.commit()
+
+    if not offers:
+        text = f"{header('📤 <b>YUBORGAN TAKLIFLARIM</b>')}\n📭 Hozircha faol takliflar yo‘q."
+    else:
+        lines = [
+            header("📤 <b>YUBORGAN TAKLIFLARIM</b>"),
+            f"📌 Jami: <b>{len(offers)}</b> ta\n",
+        ]
+        for off, card, owner in offers[:8]:
+            offered = f"🎴 {esc(given[off.id])}" if off.id in given else f"{fmt_coins(off.amount)} 🪙"
+            lines.append(f"• <b>{esc(card.character_name)}</b> ⇄ <b>{offered}</b> | 👤 {esc(owner.display_name)}")
+        lines.append("\n<i>Adashib yuborgan bo‘lsangiz, «Bekor qilish» ni bosing — qiymat qaytariladi.</i>")
+        text = "\n".join(lines)
+
+    await edit_or_answer(
+        callback,
+        text,
+        reply_markup=outgoing_offers_kb(callback.from_user.id, offers, given),
+    )
+
+
+@router.callback_query(OfferCb.filter(F.action == "cancel"))
+async def cb_cancel_offer(callback: CallbackQuery, callback_data: OfferCb, db_user: User) -> None:
+    try:
+        async with get_session() as session:
+            offer = await session.get(Offer, callback_data.offer_id)
+            if offer is None or offer.buyer_id != db_user.id:
+                await callback.answer("❌ Bu taklif sizniki emas.", show_alert=True)
+                return
+            res = await OfferService.reject_offer(session=session, offer_id=callback_data.offer_id, actor_user_id=db_user.id)
+            if res.success:
+                await session.commit()
+            else:
+                await session.rollback()
+    except Exception as exc:
+        logger.exception("Offer cancel failed: %s", exc)
+        await callback.answer("❌ Taklifni bekor qilishda xatolik yuz berdi.", show_alert=True)
+        return
+    await callback.answer(res.message, show_alert=not res.success)
+    await cb_outgoing_offers(callback, db_user)
 
 
 @router.callback_query(OfferCb.filter(F.action == "accept"))

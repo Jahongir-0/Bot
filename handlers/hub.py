@@ -21,7 +21,7 @@ SAVDO_TEXT = (
     "🎯 <b>Event</b> — cheklangan maxsus kartalar\n"
     "🤝 <b>Almashish</b> — kartaga karta\n"
     "🎁 <b>Sovg‘a</b> — karta yoki coin yuborish\n"
-    "📩 <b>Takliflar</b> — kartalaringizga kelgan takliflar\n\n"
+    "📩 <b>Takliflar</b> — kelgan va yuborgan takliflaringiz (adashgan bo‘lsa bekor qilish mumkin)\n\n"
     "💡 <i>Kartangizni sotish uchun: 🎴 Kartalarim bo‘limiga kiring.</i>"
 )
 
