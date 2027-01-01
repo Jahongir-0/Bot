@@ -24,7 +24,7 @@ from models.user import User
 from models.user_card import UserCard
 from services.settings_service import SettingsService
 from utils.card_text import clean_description
-from utils.constants import get_rarity_meta
+from utils.constants import get_rarity_meta, is_rankless
 from utils.formatting import esc, fmt_coins
 
 logger = logging.getLogger(__name__)
@@ -102,13 +102,14 @@ def build_caption(card: Card, adder_name: Optional[str] = None, adder_title: Opt
     head = [
         "✦━━━━━━━━━━━━━━━━━✦",
         f"🎴 <b>{esc(card.character_name)}</b>",
-        (f"📺 {esc(mtype)}: <b>{esc(card.anime_name)}</b>" if card.anime_name else ""),
+        (f"📺 {esc(mtype)}: <b>{esc(card.anime_name)}</b>" if card.anime_name else None),
         "",
         f"⭐ Rank: {rank_line}",
-        f"💎 Qiymati: <b>{fmt_coins(card.base_value)}</b> 🪙",
+        (f"💎 Qiymati: <b>{fmt_coins(card.base_value)}</b> 🪙" if not (is_rankless(mtype) and not getattr(card, "event_category_id", None)) else None),
         drops,
         f"🆔 <code>{esc(card.card_code)}</code>",
     ]
+    head = [x for x in head if x is not None]
     tail: List[str] = []
     if adder_name:
         t = f" · {esc(adder_title)}" if adder_title else ""
@@ -667,15 +668,22 @@ async def run_worker(bot, stop_event: asyncio.Event) -> None:
         batch = [_DIRTY.pop() for _ in range(min(len(_DIRTY), 25))]
         try:
             channels = await get_channels()
-            for cid in sorted(batch):
-                if await sync_card(bot, cid, channels) in ("failed", "partial"):
-                    _RETRIES[cid] = _RETRIES.get(cid, 0) + 1
-                    if _RETRIES[cid] <= 3:
-                        _DIRTY.add(cid)
-                else:
-                    _RETRIES.pop(cid, None)
         except Exception:
+            _DIRTY.update(batch)
             logger.exception("Karta kanali ishchisi xatosi")
+            continue
+        for cid in sorted(batch):
+            try:
+                result = await sync_card(bot, cid, channels)
+            except Exception:
+                result = "failed"
+                logger.exception("Karta %s kanal sinxronlashi xatosi", cid)
+            if result in ("failed", "partial"):
+                _RETRIES[cid] = _RETRIES.get(cid, 0) + 1
+                if _RETRIES[cid] <= 6:
+                    _DIRTY.add(cid)
+            else:
+                _RETRIES.pop(cid, None)
 
 
 async def total_cards() -> int:

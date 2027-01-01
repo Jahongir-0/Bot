@@ -1130,7 +1130,6 @@ async def admin_card_update(request: web.Request) -> web.Response:
                     card.image = ref
                     card.image_file_id = None
             await AdminService.log_action(session, int(tg["id"]), "webapp_edit_card", "card", str(cid), {"code": card.card_code})
-            mark_dirty(cid)
             await session.flush()
             from services.card_i18n_service import refresh_card_names
 
@@ -1138,6 +1137,7 @@ async def admin_card_update(request: web.Request) -> web.Response:
             if "power_override" in body:
                 await CardLevelService.set_card_power(session, cid, raw_power or None)
             await session.commit()
+            mark_dirty(cid)
             await _persist_images_now(request, int(tg["id"]))
             if old_image_ref and old_image_ref != str(card.image or ""):
                 await _cleanup_unused_local_upload(session, old_image_ref)
@@ -1213,8 +1213,8 @@ async def admin_card_delete(request: web.Request) -> web.Response:
         old_ref = str(card.image or "") if card is not None else ""
         affected = await CardService.soft_delete_card(session, cid, migration_mode=mode)
         await AdminService.log_action(session, int(tg["id"]), "webapp_delete_card", "card", str(cid), {"mode": mode, "affected": affected})
-        mark_dirty(cid)
         await session.commit()
+        mark_dirty(cid)
         if mode == "refund":
             await _cleanup_unused_local_upload(session, old_ref)
     return web.json_response({"ok": True, "affected": affected, "message": "Karta o‘chirildi."})
@@ -1228,8 +1228,8 @@ async def admin_card_restore(request: web.Request) -> web.Response:
         if card is None:
             raise web.HTTPNotFound(text="Karta topilmadi.")
         await AdminService.log_action(session, int(tg["id"]), "webapp_restore_card", "card", str(cid), {})
-        mark_dirty(cid)
         await session.commit()
+        mark_dirty(cid)
     return web.json_response({"ok": True, "message": "Karta tiklandi."})
 
 
