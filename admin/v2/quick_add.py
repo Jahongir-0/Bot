@@ -217,7 +217,8 @@ async def cb_quick_pick(callback: CallbackQuery, callback_data: AdmV2Cb, state: 
                "awaiting_desc": not profile["description"]}
     await state.update_data(current=current)
 
-    best = suggest_rank_index(item["favourites"], len(ranks))
+    person_based = item["media_type"] in ("Football", "Car")  # rank rasmga emas, shaxs/modelga qarab
+    best = -1 if person_based else suggest_rank_index(item["favourites"], len(ranks))
     b = InlineKeyboardBuilder()
     for i, rank in enumerate(ranks):
         mark = " 👈" if i == best else ""
@@ -244,6 +245,9 @@ async def cb_quick_pick(callback: CallbackQuery, callback_data: AdmV2Cb, state: 
     )
     if have:
         text += f"\nℹ️ Bazada bor: {esc(', '.join(sorted(set(have))))}"
+    if person_based:
+        hint = {"Football": "futbolchining shuhrati va yutuqlariga", "Car": "modelning mashhurligi va nodirligiga"}
+        text += f"\n<i>Rankni rasm sifatiga emas, {hint[item['media_type']]} qarab tanlang.</i>"
     text += "\n<b>Rankni tanlang:</b>"
     await callback.message.edit_caption(caption=text, reply_markup=b.as_markup())
 
