@@ -112,7 +112,7 @@ async def test_create_card_auto_fills_missing_profile_only_for_anime(db_session,
         "https://x/manual-manga.png",
         "Epic",
         1000,
-        media_type="Manga",
+        media_type="Other",
         auto_fill_profile=True,
     )
 

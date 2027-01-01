@@ -312,9 +312,9 @@ async def _wait_for_rate_limit() -> None:
 
 class AnimeProfileService:
     @staticmethod
-    async def _fetch_media(title: str) -> Optional[dict[str, Any]]:
+    async def _fetch_media(title: str, kind: str = "ANIME") -> Optional[dict[str, Any]]:
         payload = await AnimeProfileService._post_anilist(
-            _LOOKUP_QUERY, {"title": title}
+            _LOOKUP_QUERY.replace("type: ANIME", f"type: {kind}"), {"title": title}
         )
         errors = payload.get("errors")
         if errors:
@@ -323,9 +323,9 @@ class AnimeProfileService:
         return media if isinstance(media, dict) else None
 
     @staticmethod
-    async def _fetch_character(name: str) -> Optional[dict[str, Any]]:
+    async def _fetch_character(name: str, kind: str = "ANIME") -> Optional[dict[str, Any]]:
         payload = await AnimeProfileService._post_anilist(
-            _CHARACTER_QUERY, {"name": name}
+            _CHARACTER_QUERY.replace("type: ANIME", f"type: {kind}"), {"name": name}
         )
         errors = payload.get("errors")
         if errors:
@@ -358,8 +358,8 @@ class AnimeProfileService:
         raise RuntimeError("AniList qayta urinishlar limiti tugadi")
 
     @classmethod
-    async def _characters_for_media(cls, anime_name: str) -> list[dict[str, Any]]:
-        cache_key = _name_key(anime_name)
+    async def _characters_for_media(cls, anime_name: str, kind: str = "ANIME") -> list[dict[str, Any]]:
+        cache_key = _name_key(anime_name) if kind == "ANIME" else f"{kind}:{_name_key(anime_name)}"
         now = time.monotonic()
         cached = _CACHE.get(cache_key)
         if cached and cached[0] > now:
@@ -370,7 +370,7 @@ class AnimeProfileService:
             now = time.monotonic()
             if cached and cached[0] > now:
                 return cached[1] or []
-            media = await cls._fetch_media(anime_name)
+            media = await cls._fetch_media(anime_name, kind)
             characters = []
             if media:
                 nodes = (media.get("characters") or {}).get("nodes") or []
@@ -379,15 +379,17 @@ class AnimeProfileService:
             return characters
 
     @classmethod
-    async def find_profile(cls, anime_name: str, character_name: str) -> Optional[dict[str, Any]]:
-        profile_key = (_name_key(anime_name), _name_key(character_name))
+    async def find_profile(
+        cls, anime_name: str, character_name: str, kind: str = "ANIME"
+    ) -> Optional[dict[str, Any]]:
+        profile_key = (_name_key(anime_name) if kind == "ANIME" else f"{kind}:{_name_key(anime_name)}", _name_key(character_name))
         now = time.monotonic()
         cached_profile = _PROFILE_CACHE.get(profile_key)
         if cached_profile and cached_profile[0] > now:
             return cached_profile[1]
 
         try:
-            characters = await cls._characters_for_media(anime_name)
+            characters = await cls._characters_for_media(anime_name, kind)
         except (aiohttp.ClientError, asyncio.TimeoutError, RuntimeError, ValueError) as exc:
             logger.warning("AniList profil qidiruvi muvaffaqiyatsiz: anime=%r character=%r: %s",
                            anime_name, character_name, exc)
@@ -405,7 +407,7 @@ class AnimeProfileService:
             return profile
 
         try:
-            node = await cls._fetch_character(character_name)
+            node = await cls._fetch_character(character_name, kind)
         except (aiohttp.ClientError, asyncio.TimeoutError, RuntimeError, ValueError) as exc:
             logger.warning(
                 "AniList personaj qidiruvi muvaffaqiyatsiz: anime=%r character=%r: %s",

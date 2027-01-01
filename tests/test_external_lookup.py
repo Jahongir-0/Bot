@@ -70,5 +70,26 @@ def test_find_profile_any_routes_by_media_type(monkeypatch):
     monkeypatch.setattr(ext, "_football_profile", fake_profile)
     assert asyncio.run(ext.find_profile_any("Football", "", "Messi"))["character_name"] == "Lionel Messi"
     assert asyncio.run(ext.find_profile_any("Football", "", "Ronaldo")) is None
-    assert asyncio.run(ext.find_profile_any("Game", "", "X")) is None
-    assert ext.supports_remote_profile("Car") and not ext.supports_remote_profile("Game")
+    assert asyncio.run(ext.find_profile_any("Other", "", "X")) is None
+    assert ext.supports_remote_profile("Car") and not ext.supports_remote_profile("Other")
+
+
+def test_wikipedia_profile_matches_title_and_media(monkeypatch):
+    import asyncio
+
+    from services import external_lookup as ext
+
+    async def fake_get(url, params=None):
+        return {"query": {"pages": {
+            "1": {"index": 2, "title": "Other", "extract": "Nothing", "pageid": 1},
+            "2": {"index": 1, "title": "Darth Vader", "extract": "Darth Vader from Star Wars.", "pageid": 2},
+        }}}
+
+    async def fake_tr(text):
+        return "tarjima", True
+
+    monkeypatch.setattr(ext, "_get_json", fake_get)
+    monkeypatch.setattr(ext, "_translate_to_uzbek", fake_tr)
+    profile = asyncio.run(ext.find_profile_any("Movie", "Star Wars", "Darth Vader"))
+    assert profile["description"] == "tarjima" and profile["source"] == "Wikipedia:2"
+    assert asyncio.run(ext.find_profile_any("Movie", "Matrix", "Darth Vader")) is None

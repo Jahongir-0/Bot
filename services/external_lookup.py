@@ -1,5 +1,6 @@
 """Bepul tashqi API'lar (kalit shart emas):
 
+- Wikipedia — kino, multfilm, o'yin personajlari
 - TheSportsDB — futbolchilar (tez qo'shishda karta ma'lumoti)
 - NHTSA vPIC — mashina marka va modellari
 - CAS (Combot Anti-Spam) — spammer foydalanuvchilarni tekshirish
@@ -172,6 +173,39 @@ async def build_external_profile(item: dict[str, Any]) -> dict[str, Any]:
     return await _football_profile(item["node"])
 
 
+_WIKI = "https://en.wikipedia.org/w/api.php"
+
+
+async def _wikipedia_profile(media_name: str, character_name: str) -> Optional[dict[str, Any]]:
+    """Kino, multfilm, o'yin va manga personajlari uchun Wikipedia (kalit shart emas)."""
+    payload = await _get_json(_WIKI, {
+        "action": "query", "format": "json", "generator": "search", "gsrlimit": 5,
+        "gsrsearch": f"{character_name} {media_name}".strip(), "prop": "extracts|info",
+        "exintro": 1, "explaintext": 1, "exchars": 1200, "inprop": "url",
+    })
+    pages = sorted(((payload or {}).get("query") or {}).get("pages", {}).values(), key=lambda p: p.get("index", 99))
+    media_key = str(media_name or "").casefold()
+    for page in pages:
+        title = str(page.get("title") or "")
+        extract = str(page.get("extract") or "").strip()
+        if not extract or not _covers(character_name, title) or "disambiguation" in extract[:200].casefold():
+            continue
+        if media_key and media_key not in extract.casefold() and media_key not in title.casefold():
+            continue
+        description, translated = await _translate_to_uzbek(extract)
+        name = re.sub(r"\s*\(.*?\)\s*$", "", title).strip() or character_name
+        aliases = list(dict.fromkeys([character_name, name] + ([name.split()[-1]] if len(name.split()) > 1 else [])))
+        return {
+            "character_name": character_name[:128],
+            "description": description if translated else "",
+            "aliases": aliases[:20],
+            "facts": [],
+            "language": "uz" if translated else "original",
+            "source": f"Wikipedia:{page.get('pageid')}",
+        }
+    return None
+
+
 def _tokens(value: str) -> set[str]:
     return set(re.findall(r"\w+", str(value or "").casefold()))
 
@@ -183,7 +217,7 @@ def _covers(requested: str, candidate: str) -> bool:
 
 
 # Tashqi manbadan avtomatik to'ldirish mumkin bo'lgan media turlari
-REMOTE_PROFILE_GROUPS = {"anime", "football", "car"}
+REMOTE_PROFILE_GROUPS = {"anime", "manga", "movie", "cartoon", "game", "football", "car"}
 
 
 def supports_remote_profile(media_type: str) -> bool:
@@ -197,6 +231,13 @@ async def find_profile_any(media_type: str, anime_name: str, character_name: str
         from services.anime_profile_service import AnimeProfileService
 
         return await AnimeProfileService.find_profile(anime_name, character_name)
+    if group == "manga":
+        from services.anime_profile_service import AnimeProfileService
+
+        profile = await AnimeProfileService.find_profile(anime_name, character_name, "MANGA")
+        return profile or await _wikipedia_profile(anime_name, character_name)
+    if group in ("movie", "cartoon", "game"):
+        return await _wikipedia_profile(anime_name, character_name)
     if group == "football":
         for item in await search_footballers(character_name):
             if _covers(character_name, item["name"]):
