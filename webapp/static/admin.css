@@ -521,11 +521,13 @@
 }
 
 .st-savebar {
-  position: fixed;
-  left: 0; right: 0; bottom: 0;
+  position: sticky;
+  bottom: 0;
   z-index: 25;
+  margin-top: 14px;
+  border-radius: 16px;
   display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px;
-  padding: 10px 16px calc(10px + env(safe-area-inset-bottom));
+  padding: 10px 14px;
   background: rgba(16, 12, 38, 0.96);
   border-top: 1px solid var(--adm-line-strong);
   backdrop-filter: blur(18px);
