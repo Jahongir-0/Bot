@@ -8,7 +8,7 @@ from models.card import Card
 from models.market import CardListing
 from models.user import User
 from models.user_card import UserCard
-from utils.constants import LEGACY_RANK_ORDER_ALIASES, MEDIA_GROUPS, get_rarity_aliases, get_runtime_ranks, media_group_types
+from utils.constants import LEGACY_RANK_ORDER_ALIASES, MEDIA_GROUPS, RANKLESS_TYPES, get_rarity_aliases, get_runtime_ranks, media_group_types
 from utils.search_text import normalize, tokenize
 
 
@@ -268,7 +268,13 @@ class SearchService:
             any_owner = exists().where(UserCard.card_id == Card.id)
             base_conds.extend([Card.is_available.is_(True), ~any_owner])
         elif not include_unreleased:
-            base_conds.append((Card.dropped_count > 0) | Card.is_event_card.is_(True) | has_owner)
+            # Football/Car: faqat foydalanuvchiga berilgan bo'lsa ko'rinadi
+            base_conds.append(
+                or_(
+                    and_(Card.media_type.not_in(RANKLESS_TYPES), or_(Card.dropped_count > 0, Card.is_event_card.is_(True))),
+                    has_owner,
+                )
+            )
         if media_type and media_type != "all":
             if media_type.lower() in MEDIA_GROUPS:
                 base_conds.append(Card.media_type.in_(media_group_types(media_type.lower())))

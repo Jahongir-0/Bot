@@ -16,6 +16,7 @@ from models.user import User
 from services.hub_service import HubService
 from services.settings_service import SettingsService
 from services.user_service import UserService
+from utils.constants import RANKLESS_TYPES
 from utils.formatting import esc, fmt_coins
 
 logger = logging.getLogger(__name__)
@@ -241,7 +242,7 @@ class ChannelQuizService:
         async with get_session() as session:
             cards = (
                 await session.execute(
-                    select(Card).where(Card.is_deleted.is_(False), Card.image.is_not(None))
+                    select(Card).where(Card.is_deleted.is_(False), Card.image.is_not(None), Card.media_type.not_in(RANKLESS_TYPES))
                     .order_by(func.random()).limit(max(count * 6, 30))
                 )
             ).scalars().all()

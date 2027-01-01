@@ -245,6 +245,13 @@ body .vipcard .ghost,body.vip .vipcard .ghost{background:#ffffff66;color:#17112b
 .orn.tl{top:-6px;left:-5px}.orn.tr{top:-6px;right:-5px}.orn.bl{bottom:-6px;left:-5px}.orn.br{bottom:-6px;right:-5px}
 .orn.ml{top:50%;left:-6px;transform:translateY(-50%)}.orn.mr{top:50%;right:-6px;transform:translateY(-50%)}
 /* rank xarakteri */
+.rk-football{background:repeating-linear-gradient(90deg,var(--r2) 0 10px,var(--r) 10px 20px),var(--r);box-shadow:0 0 14px -4px var(--r),0 10px 22px -14px #000;border-radius:14px}
+.rk-football .art{box-shadow:inset 0 0 0 2px #fff,inset 0 0 0 4px #0a3d1acc;border-radius:11px}
+.rk-football .rank{color:#eaffef;background:#0a5a26e6}
+.rk-car{background:linear-gradient(135deg,#1b1b22 0 42%,var(--r) 42% 48%,#1b1b22 48% 54%,#fff 54% 58%,#1b1b22 58%);box-shadow:0 0 14px -4px var(--r),0 10px 22px -14px #000;border-radius:10px 22px 10px 22px}
+.rk-car .art{box-shadow:inset 0 0 0 1px #fff3,inset 0 -26px 22px -16px #000c;border-radius:8px 19px 8px 19px}
+.rk-car .rank{color:#fff;background:linear-gradient(135deg,#ff6a2b,#b3230a)}
+.rk-football.max,.rk-car.max{animation:none}
 .rk-elita .art{box-shadow:inset 0 0 0 1px #ffffff40,inset 0 0 20px -6px var(--r2)}
 .rk-epic .art{box-shadow:inset 0 0 0 1px var(--r2),inset 0 0 0 3px #000a}
 .rk-legend{filter:saturate(1.1)}
@@ -353,7 +360,8 @@ document.onvisibilitychange = () => document.body.classList.toggle("hidden-app",
 
 const RANK_STYLE = {   // rank: [asosiy hue, bezak belgisi, har daraja uchun hue siljishi]. Rang o‘z oilasida qoladi
   basic: [215, "•", -2], elita: [205, "◆", 6], epic: [275, "✦", 6], legend: [44, "❖", -3.5],
-  mythic: [352, "✹", 4], divine: [186, "✧", 4], event: [160, "✺", 5], eternal: [275, "◆", 0]};
+  mythic: [352, "✹", 4], divine: [186, "✧", 4], event: [160, "✺", 5], eternal: [275, "◆", 0],
+  football: [132, "⚽", 0], car: [14, "🏁", 0]};
 const ETERNAL_HUES = [0, -30, -60, -90, -120, -150, -180, 30, 60, 0];  // binafsha-oltin → ko‘k → zumrad → pushti → kamalak (10)
 const rankKey = raw => (String(raw).toLowerCase() === "elite" ? "elita" : String(raw).toLowerCase());
 

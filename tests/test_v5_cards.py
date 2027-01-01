@@ -68,3 +68,22 @@ async def test_rankless_media_types_have_no_rank_price_or_drop(db_session):
     fb.media_type = "Other"
     await db_session.flush()
     assert fb.rarity not in ("Football", "Car") and fb.drop_weight > 0
+
+
+@pytest.mark.asyncio
+async def test_unreleased_rankless_cards_hidden_from_catalog_search(db_session):
+    from models.user import User
+    from models.user_card import UserCard
+    from services.card_service import CardService
+    from services.search_service import SearchService
+
+    hidden = await CardService.create_card(db_session, "Ronaldo Hidden", "Club", "https://x/r1.png", "Basic", 0, media_type="Football")
+    given = await CardService.create_card(db_session, "Ronaldo Given", "Club", "https://x/r2.png", "Basic", 0, media_type="Football")
+    user = User(telegram_id=991122, username="own", first_name="Own")
+    db_session.add(user)
+    await db_session.flush()
+    db_session.add(UserCard(user_id=user.id, card_id=given.id, acquired_via="admin_give"))
+    await db_session.flush()
+    cards, _ = await SearchService.search_catalog_cards(db_session, "character", "Ronaldo")
+    ids = {c.id for c in cards}
+    assert given.id in ids and hidden.id not in ids

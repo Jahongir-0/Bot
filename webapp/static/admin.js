@@ -11,7 +11,7 @@
     '    "character_name": "Personajning aniq nomi",',
     '    "anime_name": "Anime/manga/o\'yin/futbol/mashina nomi",',
     '    "media_type": "Anime | Manga | Manhwa | Manhua | Comic | Cartoon | Movie | TV Series | Game | Football | Car | Other",',
-    '    "rank": "Basic | Elita | Epic | Legend | Mythic | Divine | Eternal",',
+    '    "rank": "Basic | Elita | Epic | Legend | Mythic | Divine | Eternal (Football va Car uchun YOZMA)",',
     '    "aliases": "muqobil ismlar, vergul bilan",',
     '    "description": "1-2 qisqa o\'zbekcha gap (tavsif)",',
     '    "i18n": {',
@@ -22,14 +22,16 @@
     "]",
     "Talab: Rasmlar ketma-ketligini qat'iy saqla (1-rasm = 1-obyekt, 2-rasm = 2-obyekt).",
     "Barcha nom va tavsiflarni aniqlik uchun tekshir; ishonchsiz ma'lumotni taxmin qilma.",
-    "Rankni har tomonlama baholab qo'y: rasm sifati/detali, kompozitsiya va fon chiroyi, personaj mashhurligi, estetik joziba va noyobligi."
+    "Football va Car uchun rank, narx va ball YOZMA (ularda rank yo'q). Qolgan turlarda rankni rasm sifati, kompozitsiya, mashhurlik va noyoblikka qarab qo'y."
   ].join("\n");
 
   const MEDIA_TYPES = ["Anime", "Manga", "Manhwa", "Manhua", "Comic", "Cartoon", "Movie", "TV Series", "Game", "Football", "Car", "Other"];
   const RANKLESS = ["football", "car"]; // rank va narxsiz turlar (guruhga tushmaydi)
+  const isRankless = m => RANKLESS.includes(String(m || "").toLowerCase());
   const RANK_COLORS = {
     basic: "#8b92ad", elita: "#38a3ff", epic: "#b05cff",
-    legend: "#ffb02e", mythic: "#ff4d6d", divine: "#4de8ff", eternal: "#fff3c4", event: "#2ee6a8"
+    legend: "#ffb02e", mythic: "#ff4d6d", divine: "#4de8ff", eternal: "#fff3c4", event: "#2ee6a8",
+    football: "#3ddc5a", car: "#ff6a2b"
   };
 
   function rankColor(name) {
@@ -1099,10 +1101,12 @@
           character_name: (sharedName || it.character_name).trim(),
           anime_name: (def.anime_name || it.anime_name || "Unknown").trim(),
           media_type: def.media_type || it.media_type || "Anime",
-          rank: it.rank,
-          base_value: Number(it.base_value || 0) || undefined,
-          drop_limit: Number(it.drop_limit || 0) || undefined,
-          drop_weight: Number(it.drop_weight || 0) || undefined,
+          ...(isRankless(def.media_type || it.media_type) ? {} : {
+            rank: it.rank,
+            base_value: Number(it.base_value || 0) || undefined,
+            drop_limit: Number(it.drop_limit || 0) || undefined,
+            drop_weight: Number(it.drop_weight || 0) || undefined,
+          }),
           aliases: (def.aliases || it.aliases).trim(),
           description: (def.description || it.description).trim(),
           i18n: it.i18n || {},
@@ -1375,7 +1379,7 @@
           dupTag,
           h("div", { class: "st-simple-rank" },
             h("span", {}, "Rank"),
-            RANKLESS.includes(String(it.media_type || "").toLowerCase())
+            isRankless(def.media_type || it.media_type)
               ? h("div", { class: "adm-hint", style: "font-size:12px;opacity:.8" }, "🏷 Rank va narx yo‘q — guruhga tushmaydi")
               : rkSel
           ),
@@ -1414,8 +1418,9 @@
           h("div", { class: "adm-field" }, h("label", { class: "adm-label" }, "Aliaslar"), aliasesInput),
           h("div", { class: "adm-field" }, h("label", { class: "adm-label" }, "Tavsif"), descInput)
         ),
-        h("div", { class: "adm-label" }, "4 · Boshlang‘ich rank"),
-        rankBar
+        isRankless(def.media_type)
+          ? h("div", { class: "adm-hint", style: "padding:8px 0;opacity:.85" }, `🏷 ${def.media_type}: rank va narx yo‘q. Karta guruhga tushmaydi — faqat event, auksion, bot market yoki sovg‘a sifatida beriladi.`)
+          : h("div", {}, h("div", { class: "adm-label" }, "4 · Boshlang‘ich rank"), rankBar)
       ),
       dropzone,
       st.items.length ? h("div", { class: "st-selected-head" },
@@ -1536,7 +1541,9 @@
         const value = `__eventcat_${cat.id}__`;
         return h("option", { value, selected: cm.rank === value }, `${cat.emoji || "🎯"} Event: ${cat.name}`);
       }),
-      ...A.ranks.map(r => h("option", { value: r.name, selected: cm.rank === r.name }, `${r.emoji || ""} ${r.name}`.trim()))
+      ...A.ranks.map(r => h("option", { value: r.name, selected: cm.rank === r.name }, `${r.emoji || ""} ${r.name}`.trim())),
+      h("option", { value: "Football", selected: cm.rank === "Football" }, "⚽ Football"),
+      h("option", { value: "Car", selected: cm.rank === "Car" }, "🏎 Car")
     );
     const mdSel = h("select", { class: "adm-select", onchange: e => { cm.media = e.target.value; cm.page = 1; loadCards(main); } },
       h("option", { value: "" }, "Barcha tur"),
@@ -1734,8 +1741,11 @@
           nameInput.value = "";
         }
       } });
+      const rankBox = [];
+      const rl = fld => { const n = fld; if (isRankless(form.media_type)) n.style.display = "none"; rankBox.push(n); return n; };
       const mediaSelect = h("select", { class: "adm-select", onchange: e => {
         form.media_type = e.target.value;
+        rankBox.forEach(n => { n.style.display = isRankless(form.media_type) ? "none" : ""; });
         form.anime = "";
         form.name = "";
         animeInput.value = "";
@@ -1764,13 +1774,13 @@
           field("Personaj nomi", nameInput),
           field("Anime", animeInput),
           field("Media turi", mediaSelect),
-          field("Rank", h("select", { class: "adm-select", onchange: e => { form.rarity = e.target.value; } },
+          rl(field("Rank", h("select", { class: "adm-select", onchange: e => { form.rarity = e.target.value; } },
             ...A.ranks.map(r => h("option", { value: r.name, selected: form.rarity === r.name }, r.name))
-          )),
+          ))),
           powerField,
-          field("Narx", h("input", { class: "adm-input adm-num", type: "number", value: form.base_value, oninput: e => { form.base_value = Number(e.target.value || 0); } })),
-          field("Drop limit", h("input", { class: "adm-input adm-num", type: "number", value: form.drop_limit, oninput: e => { form.drop_limit = Number(e.target.value || 0); } })),
-          field("Vazn (weight)", h("input", { class: "adm-input adm-num", type: "number", value: form.drop_weight, oninput: e => { form.drop_weight = Number(e.target.value || 0); } })),
+          rl(field("Narx", h("input", { class: "adm-input adm-num", type: "number", value: form.base_value, oninput: e => { form.base_value = Number(e.target.value || 0); } }))),
+          rl(field("Drop limit", h("input", { class: "adm-input adm-num", type: "number", value: form.drop_limit, oninput: e => { form.drop_limit = Number(e.target.value || 0); } }))),
+          rl(field("Vazn (weight)", h("input", { class: "adm-input adm-num", type: "number", value: form.drop_weight, oninput: e => { form.drop_weight = Number(e.target.value || 0); } }))),
           field("Alias", h("input", { class: "adm-input", value: form.aliases, oninput: e => { form.aliases = e.target.value; } })),
           h("div", { style: "grid-column:1/-1" },
             field("Tavsif", h("textarea", { class: "adm-textarea", value: form.description, oninput: e => { form.description = e.target.value; } }))
