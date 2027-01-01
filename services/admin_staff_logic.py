@@ -86,6 +86,53 @@ def profession_perms(key: str) -> List[str]:
     return list(p.perms) if p else []
 
 
+GUARDIAN_GUIDE = (
+    "🏰 <b>GURUH QO‘RIQCHISI — ODDIY QO‘LLANMA</b>\n"
+    "━━━━━━━━━━━━━━━\n"
+    "<b>Sizning vazifangiz:</b> botga qo‘shilgan guruhlar <i>haqiqiy</i> va <i>foydali</i> ekanini tekshirish.\n\n"
+    "<b>1️⃣ Guruhlarni ko‘rish</b>\n"
+    "Admin Panel → 🏘 Guruhlar → «🟢 Faol guruhlar». Har bir guruhda a’zolar soni va haqiqiy odamlar soni yoziladi.\n\n"
+    "<b>2️⃣ Yaxshi guruh qanday bo‘ladi?</b>\n"
+    "✅ Kamida <b>5 ta odam</b> botdan karta ola oladi.\n"
+    "✅ Oddiy a’zolar yoza oladi (faqat adminlar yoza oladigan guruhda odamlar karta ololmaydi).\n"
+    "✅ Faol a’zolar bor (guruhda odamlar yozib turadi).\n\n"
+    "<b>3️⃣ Yomon guruh belgilari</b>\n"
+    "❌ 5 tadan kam odam bor.\n"
+    "❌ A’zolarga yozish taqiqlangan.\n"
+    "❌ Faol odam yo‘q (hamma jim).\n"
+    "❌ Nakrutka: a’zolar ko‘p, lekin ko‘pi soxta yoki bot, yoki bir kishi ko‘p guruh qo‘shgan.\n\n"
+    "<b>4️⃣ Qanday tekshiriladi?</b>\n"
+    "• «🔍 Guruhlarni tekshirish (nakrutka)» tugmasini bosing — bot shubhali guruhlarni ko‘rsatadi.\n"
+    "• Guruhning havolasini oching. Guruh yopiq bo‘lsa, havola orqali qo‘shilib, o‘zingiz ko‘ring: odamlar bormi, yozishadimi?\n\n"
+    "<b>5️⃣ MUHIM: o‘zboshimchalik qilmang!</b>\n"
+    "🚫 Guruhni o‘zingiz chiqarib yubormang. Avval <b>Bosh adminga</b> yozing: qaysi guruh, nima sabab (masalan «3 ta odam bor», «yozish taqiqlangan», «faol odam yo‘q»). Bosh admin «ha» desa — keyin chiqariladi.\n"
+    "🚫 Guruhni darrov bloklamang. Birinchi marta chiqarilgan guruh qayta qo‘shilsa — ogohlantirish. Yana qo‘shsa — shundan keyingina bloklash haqida Bosh adminga ayting.\n\n"
+    "<b>6️⃣ Bitta odam juda ko‘p guruh qo‘shgan bo‘lsa</b>\n"
+    "Bu nakrutka bo‘lishi mumkin. Guruhni Bosh adminga ko‘rsating. Qayta shunday qilsa — o‘sha foydalanuvchini bloklash uchun <b>Adolat Posboni</b> (foydalanuvchilarni ko‘radigan admin) ga ayting: «Bu odamni ban qiling».\n\n"
+    "<b>7️⃣ Guruhga sabab yozish</b>\n"
+    "Guruh chiqarilishidan oldin unga sabab yoziladi, masalan: «Guruhda odam kam», «faol a’zolar yo‘q», «botdan kamida 5 kishi foydalanishi kerak», «a’zolarga yozish taqiqlangan».\n\n"
+    "📌 Yodda tuting: shubha bo‘lsa — <b>avval so‘rang</b>, keyin ish qiling."
+)
+
+GENERIC_GUIDE = (
+    "{emoji} <b>{name} — ODDIY QO‘LLANMA</b>\n━━━━━━━━━━━━━━━\n"
+    "<b>Vazifangiz:</b> {desc}\n\n"
+    "• Admin Panel → kerakli bo‘limni oching. Sizga faqat ruxsat berilgan tugmalar ishlaydi.\n"
+    "• Tushunmagan narsa bo‘lsa — hech narsani bosmasdan Bosh adminga savol bering.\n"
+    "• Har bir harakatingiz jurnalga yoziladi."
+)
+
+
+def profession_guide(key: Optional[str]) -> str:
+    """Kasb uchun sodda, hamma tushunadigan qo'llanma (HTML)."""
+    if key == "group_guardian":
+        return GUARDIAN_GUIDE
+    p = PROFESSIONS.get(key or "")
+    if p is None:
+        return "ℹ️ Sizga hali kasb belgilanmagan. Bosh admindan so‘rang."
+    return GENERIC_GUIDE.format(emoji=p.emoji, name=p.name, desc=p.desc)
+
+
 def profession_label(key: Optional[str]) -> str:
     p = PROFESSIONS.get(key or "")
     return f"{p.emoji} {p.name}" if p else "🏷 Kasb belgilanmagan"

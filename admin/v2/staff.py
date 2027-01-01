@@ -142,6 +142,8 @@ async def _profile_view(session, tg_id: int, viewer: int, viewer_is_super: bool)
     )
     b = InlineKeyboardBuilder()
     if not viewer_is_owner:
+        if me:
+            b.row(_btn("📖 Qo‘llanma (oddiy tushuntirish)", viewer, "guide"))
         b.row(_btn(f"🎴 Qo‘shgan kartalarim ({my_cards})" if me else f"🎴 Qo‘shgan kartalari ({my_cards})", viewer, "mycards", tg_id))
         b.row(
             _btn("📜 Tarixim" if me else "📜 Faoliyat tarixi", viewer, "hist", tg_id),
@@ -330,7 +332,7 @@ async def cb_staff(callback: CallbackQuery, callback_data: AdmV2Cb, state: FSMCo
     act, tid, ext, page = callback_data.act, callback_data.tid or me, callback_data.ext, max(1, callback_data.p)
 
     # Boshqa adminlarga tegishli amallar faqat bosh admin uchun; o'zi uchun hamma ruxsat etilgan
-    own_ok = {"me", "hist", "mycards"}
+    own_ok = {"me", "hist", "mycards", "guide"}
     if act in ("ntf", "ntg", "rankvis") and not is_owner_id(me):
         await callback.answer("⛔ Bu sozlamalarni faqat bosh admin o‘zgartira oladi.", show_alert=True)
         return
@@ -351,6 +353,17 @@ async def cb_staff(callback: CallbackQuery, callback_data: AdmV2Cb, state: FSMCo
             text, kb = await _profile_view(session, tid if act == "det" else me, me, sup)
             await session.commit()
         await edit_or_answer(callback, text, reply_markup=kb)
+        return
+
+    if act == "guide":
+        async with get_session() as session:
+            profile, _ = await AdminStaffService.get_profile(session, me)
+            keys = [k for k in (profile.professions or ([profile.profession] if profile.profession else [])) if k in L.PROFESSIONS]
+            await session.commit()
+        text = "\n\n".join(L.profession_guide(k) for k in keys) or L.profession_guide(None)
+        b = InlineKeyboardBuilder()
+        b.row(_btn("⬅️ Profilim", me, "me"))
+        await edit_or_answer(callback, text[:4000], reply_markup=b.as_markup())
         return
 
     if act == "mycards":
@@ -438,6 +451,11 @@ async def cb_staff(callback: CallbackQuery, callback_data: AdmV2Cb, state: FSMCo
             await session.commit()
         CommunityService.clear_admin_cache()
         AdminNotifier.invalidate()
+        if prof.key in selected:
+            try:
+                await callback.bot.send_message(tid, L.profession_guide(prof.key))
+            except Exception as exc:
+                logger.debug("Qo'llanmani yuborib bo'lmadi (%s): %s", tid, exc)
         await callback.answer(f"✅ Kasblar yangilandi: {prof.name}.", show_alert=True)
         async with get_session() as session:
             text, kb = await _profile_view(session, tid, me, sup)

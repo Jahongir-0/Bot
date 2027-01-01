@@ -262,6 +262,13 @@ async def cb_v2_admins(callback: CallbackQuery, callback_data: AdmV2Cb, state: F
 
         _N.invalidate()
         CommunityService.clear_admin_cache()
+        if data.get("rbac_prof") and not is_sup:
+            try:
+                from services.admin_staff_logic import profession_guide
+
+                await callback.bot.send_message(target_tg_id, profession_guide(str(data["rbac_prof"])))
+            except Exception:
+                pass  # admin botni hali ishga tushirmagan bo'lishi mumkin
         await callback.answer("✅ Admin saqlandi!", show_alert=True)
         await _show_rbac_menu(callback, owner_id, is_sup_caller)
         return
