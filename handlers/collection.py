@@ -33,7 +33,7 @@ from utils.callback_data import CollectionCb, NavCb
 from utils.constants import MAX_CARD_PRICE, MEDIA_GROUPS, MIN_CARD_PRICE, PAGE_SIZE, get_rarity_meta, sync_runtime_ranks
 from utils.constants import get_rank_name_by_order
 from utils.elements import element_label
-from utils.formatting import level_frame, esc, event_tag, fmt_coins, format_card_about, format_collection_summary
+from utils.formatting import level_frame, esc, mline, event_tag, fmt_coins, format_card_about, format_collection_summary, par
 from utils.tg_helpers import NotCommandFilter, edit_or_answer, is_private_chat
 
 router = Router(name="collection")
@@ -261,7 +261,7 @@ async def cb_char_list(callback: CallbackQuery, callback_data: CollectionCb, db_
         lines = [f"🎴 <b>KOLLEKSIYA RO‘YXATI</b> (Jami: {total} xil karta)\n"]
         for st in stacks:
             fav = "❤️ " if st.is_favorite else ""
-            lines.append(f"{fav}• {event_tag(st.card)}<b>{esc(st.card.character_name)}</b> × {st.quantity} ({esc(st.card.anime_name)})")
+            lines.append(f"{fav}• {event_tag(st.card)}<b>{esc(st.card.character_name)}</b> × {st.quantity}{par(esc(st.card.anime_name))}")
         text = "\n".join(lines)
 
     await edit_or_answer(
@@ -332,7 +332,7 @@ async def cb_card_detail(callback: CallbackQuery, callback_data: CollectionCb, d
     lines = [
         frame[0] if frame else "",
         f"🎴 <b>{esc(card.character_name)}</b>",
-        f"📺 {esc(card.anime_name)} · {esc(card.media_type or 'Anime')}",
+        (f"📺 {esc(card.anime_name)} · {esc(card.media_type or 'Anime')}" if card.anime_name else None),
         "",
         f"{rank_line}  ·  {element_label(card)}",
         f"⭐ Daraja <b>{level}/{max_level}</b> · {CardLevelService.title_text(level)}",
@@ -345,7 +345,7 @@ async def cb_card_detail(callback: CallbackQuery, callback_data: CollectionCb, d
         f"<code>{esc(card.card_code)}</code>" + (f" · #{serial}" if serial else "") + f" · nusxa {target_uc_id}",
         frame[1] if frame else "",
     ]
-    text = "\n".join(lines).strip()
+    text = "\n".join(x for x in lines if x is not None).strip()
     kb = card_detail_kb(
         owner_id=callback.from_user.id,
         user_card_id=target_uc_id,
@@ -425,7 +425,7 @@ async def cb_merge_do(callback: CallbackQuery, callback_data: CollectionCb, db_u
         "🔮 <b>BIRLASHTIRISH MUVAFFAQIYATLI!</b>\n"
         "━━━━━━━━━━━━━━━\n"
         f"🎴 <b>{esc(reward.character_name)}</b>\n"
-        f"📺 {esc(reward.anime_name)} · {meta.emoji} {esc(meta.name)}\n\n"
+        f"{mline(reward.anime_name, meta.emoji + ' ' + esc(meta.name))}\n\n"
         "✨ Karta kolleksiyangizga qo‘shildi! (+50 XP)"
     )
     kb = back_home_kb(callback.from_user.id, "cards")
@@ -672,7 +672,7 @@ async def cb_collection_bot_sell_ask(
     text = (
         "🤖 <b>BOTGA SOTISH</b>\n"
         "━━━━━━━━━━━━━━━\n"
-        f"{meta.emoji} <b>{esc(q.card.character_name)}</b> ({esc(q.card.anime_name)})\n"
+        f"{meta.emoji} <b>{esc(q.card.character_name)}</b>{par(esc(q.card.anime_name))}\n"
         f"💎 Rank narxi: <b>{fmt_coins(q.base_rank_value)} 🪙</b>"
         f"{bonus_line}\n"
         f"💰 <b>Jami to‘lov: {fmt_coins(q.total_price)} 🪙</b>"

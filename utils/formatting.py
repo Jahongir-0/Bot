@@ -9,6 +9,25 @@ from utils.timeutils import fmt_tashkent
 from utils.constants import PROFILE_BACKGROUNDS, get_rarity_meta
 
 
+def dot(*parts: object) -> str:
+    """Bo'sh bo'lmagan qismlarni « · » bilan ulaydi (Futbol/Mashinada media nomi bo'sh)."""
+    return " · ".join(str(p) for p in parts if p)
+
+
+def sfx(value: object) -> str:
+    return f" · {value}" if value else ""
+
+
+def par(value: object) -> str:
+    return f" ({value})" if value else ""
+
+
+def mline(anime: object, tail: str = "", icon: str = "📺 ") -> str:
+    """«📺 Media · tail» qatori; media nomi bo'lmasa faqat tail (ikonkasiz)."""
+    name = esc(anime) if anime else ""
+    return f"{icon}{dot(name, tail)}" if name else tail
+
+
 def esc(value: object) -> str:
     return "" if value is None else html.escape(str(value))
 
@@ -107,7 +126,7 @@ def format_card_block(
     serial_str = f"#{serial_number}" if serial_number else "—"
     lines = [
         f"🎴 <b>{esc(card.character_name)}</b>",
-        f"📺 {esc(mtype)}: <b>{esc(card.anime_name)}</b>",
+        (f"📺 {esc(mtype)}: <b>{esc(card.anime_name)}</b>" if card.anime_name else None),
         (f"🎯 Event: {esc(_event_label(card))}" if getattr(card, "event_category_id", None) else f"⭐ Rank: {meta.emoji} <b>{esc(meta.name)}</b>"),
         f"💎 Qiymati: <b>{fmt_coins(card.base_value)}</b> 🪙",
         f"🧬 Tur: <b>{_element_label(card)}</b>",
@@ -124,7 +143,7 @@ def format_card_block(
         lines.append(f"📌 Holat: {status_text} · tushish og‘irligi: {card.drop_weight}")
         if not card.is_event_card:
             lines.append(f"🔁 Guruhlarga tashlangan: <b>{card.dropped_count}/{card.drop_limit}</b>")
-    return "\n".join(lines)
+    return "\n".join(x for x in lines if x is not None)
 
 
 def _element_label(card) -> str:
@@ -187,7 +206,7 @@ def format_v25_card_caption(
     lines = [
         th["top"],
         name_line,
-        f"📺 {esc(card.anime_name)} · <i>{esc(mtype)}</i>",
+        (f"📺 {esc(card.anime_name)} · <i>{esc(mtype)}</i>" if card.anime_name else None),
         "",
         (f"🎯 <b>EVENT · {esc(_event_label(card))}</b>　•　{price_part}" if getattr(card, "event_category_id", None)
          else f"{meta.emoji} <b>{esc(rank_upper)}</b>　•　{price_part}"),
@@ -206,7 +225,7 @@ def format_v25_card_caption(
         lines.extend(["", th["badge"]])
     lines.append(th["bottom"])
 
-    out = "\n".join(lines).strip()
+    out = "\n".join(x for x in lines if x is not None).strip()
     if len(out) > 1018:
         out = out[:1015] + "..."
     return out
@@ -216,7 +235,7 @@ def format_card_about(card: Card) -> str:
     meta_dict = getattr(card, "metadata_json", None) or {}
     lines = [
         f"📖 <b>{esc(card.character_name)}</b> — batafsil ma’lumot",
-        f"📺 {esc(getattr(card, 'media_type', 'Anime'))}: {esc(card.anime_name)}",
+        (f"📺 {esc(getattr(card, 'media_type', 'Anime'))}: {esc(card.anime_name)}" if card.anime_name else None),
         "━━━━━━━━━━━━━━━",
     ]
     field_labels = [
@@ -259,8 +278,8 @@ def format_drop_message(
         "🎴 <b>YANGI KARTA TASHLANDI!</b>",
         "",
         "<blockquote>"
-        f"📺 {esc(mtype)}: <b>{esc(card.anime_name)}</b>\n"
-        f"⭐ Rank: {meta.emoji} <b>{esc(meta.name)}</b>\n"
+        + (f"📺 {esc(mtype)}: <b>{esc(card.anime_name)}</b>\n" if card.anime_name else "")
+        + f"⭐ Rank: {meta.emoji} <b>{esc(meta.name)}</b>\n"
         f"🔢 Nusxa: <b>{card.dropped_count}/{card.drop_limit}</b>"
         "</blockquote>",
         "",
@@ -284,8 +303,8 @@ def format_drop_claimed_message(card: Card, winner: User, reward_coins: int = 0)
     return (
         f"{meta.emoji}━━━━━━━━━━━━━━{meta.emoji}\n"
         f"🎴 <b>{esc(card.character_name)}</b>\n"
-        f"📺 {esc(card.anime_name)} · <i>{esc(mtype)}</i>\n"
-        f"{meta.emoji} <b>{esc(meta.name)}</b>\n\n"
+        + (f"📺 {esc(card.anime_name)} · <i>{esc(mtype)}</i>\n" if card.anime_name else "")
+        + f"{meta.emoji} <b>{esc(meta.name)}</b>\n\n"
         f"🏆 <b>{esc(winner.display_name)}</b> to‘g‘ri topib kartani oldi!{coin_txt}\n"
         f"{meta.emoji}━━━━━━━━━━━━━━{meta.emoji}"
     )
@@ -474,7 +493,7 @@ def format_event_message(card: Card, event, tz_name: str = "Asia/Tashkent", stat
         title,
         "━━━━━━━━━━━━━━━",
         f"🎴 <b>{esc(card.character_name)}</b>",
-        f"📺 {esc(card.anime_name)}",
+        (f"📺 {esc(card.anime_name)}" if card.anime_name else None),
         f"⭐ Rank: {meta.emoji} <b>{esc(meta.name)}</b>",
     ]
     if ev_lvl > 1:
@@ -494,7 +513,7 @@ def format_event_message(card: Card, event, tz_name: str = "Asia/Tashkent", stat
     else:
         lines.append(f"🏁 Sotilgan: <b>{event.sold_count}/{event.total_copies}</b>")
         lines.append("━━━━━━━━━━━━━━━")
-    return "\n".join(lines)
+    return "\n".join(x for x in lines if x is not None)
 
 
 def format_card_with_owners(
@@ -517,7 +536,9 @@ def format_card_with_owners(
     meta = get_rarity_meta(card.rarity)
     rank_upper = str(meta.name or card.rarity or "BASIC").upper()
     mtype = getattr(card, "media_type", "Anime") or "Anime"
-    media_part = f"{card.anime_name} · {mtype}" if mtype and mtype != "Anime" else card.anime_name
+    media_part = (
+        "" if not card.anime_name else f"{card.anime_name} · {mtype}" if mtype and mtype != "Anime" else card.anime_name
+    )
     shown_coins = int(rank_price_coins or 0) or int(card.base_value or 0)
 
     owners_sorted = sorted(owners, key=lambda o: (-int(o[1] or 1), str(o[0]).lower()))
@@ -538,7 +559,7 @@ def format_card_with_owners(
 
     lines = [
         f"{frame_top}🎴 <b>{esc(card.character_name)}</b>",
-        f"{esc(media_part)}",
+        (esc(media_part) if media_part else None),
         "",
         f"{meta.emoji} <b>{esc(rank_upper)}</b>　💎 {fmt_coins(shown_coins)} 🪙",
         f"🧬 Tur　{_element_label(card)}",
@@ -559,7 +580,7 @@ def format_card_with_owners(
         lines.append(f"📊 {dist_txt}")
         lines.append("")
         lines.append(f"👥 <b>Egalari ({len(owners_sorted)} ta):</b>")
-        head = "\n".join(lines)
+        head = "\n".join(x for x in lines if x is not None)
         tail = [f"🆔 <code>{esc(card.card_code or f'CRD-{card.id:04d}')}</code>"]
         if card.is_event_card:
             total = f"{card.limited_copies} ta" if card.limited_copies else "cheklangan"
@@ -591,7 +612,7 @@ def format_card_with_owners(
         if status_line:
             lines.append(status_line)
 
-    out = ("\n".join(lines) + frame_bottom).strip()
+    out = ("\n".join(x for x in lines if x is not None) + frame_bottom).strip()
     if len(out) > 1020:
         out = out[:1017] + "..."
     return out

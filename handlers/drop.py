@@ -18,7 +18,7 @@ from services.drop_service import DropService
 from utils.callback_data import DropCb
 from utils.constants import get_rarity_meta
 from utils.fair_claim import claim_window
-from utils.formatting import esc, format_drop_claimed_message
+from utils.formatting import esc, format_drop_claimed_message, mline
 from utils.tg_helpers import card_image_ref, safe_delete, schedule_delete
 
 logger = logging.getLogger(__name__)
@@ -82,7 +82,7 @@ def _claim_success_text(result) -> str:
     head = f"✅ <b>{esc(result.winner.display_name)}</b>, to‘g‘ri topdingiz!\n"
     card_line = (
         f"🎴 <b>{esc(result.card.character_name)}</b>\n"
-        f"📺 {esc(result.card.anime_name)} · {meta.emoji} {esc(meta.name)}\n"
+        f"{mline(result.card.anime_name, meta.emoji + ' ' + esc(meta.name))}\n"
     )
     if result.is_duplicate:
         if result.maxed:

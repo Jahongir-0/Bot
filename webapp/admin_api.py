@@ -328,7 +328,9 @@ async def _create_one_card(
 ) -> Card:
     name = normalize_name(str(item.get("name") or item.get("character_name") or ""))[:128]
     anime = normalize_name(str(item.get("anime") or item.get("anime_name") or ""))[:128]
-    if not name or not anime:
+    if is_rankless(item.get("media_type")):
+        anime = ""  # Futbol/Mashina: media nomi yo'q
+    if not name or (not anime and not is_rankless(item.get("media_type"))):
         raise ValueError("Personaj va anime nomi majburiy.")
 
     img_ref = str(item.get("image_ref") or item.get("image") or "").strip()
@@ -668,7 +670,7 @@ async def admin_meta_suggest(request: web.Request) -> web.Response:
                     break
             return web.json_response({"items": out})
         # anime list
-        conds = [Card.is_deleted.is_(False)]
+        conds = [Card.is_deleted.is_(False), Card.anime_name != ""]
         if q:
             conds.append(func.lower(Card.anime_name).contains(q.lower(), autoescape=True))
         rows = (

@@ -26,7 +26,7 @@ from models.transaction import CoinTransaction
 from models.user import User
 from models.user_card import UserCard
 from services.settings_service import SettingsService
-from utils.formatting import esc, fmt_coins, get_rarity_meta
+from utils.formatting import esc, fmt_coins, get_rarity_meta, mline
 
 logger = logging.getLogger(__name__)
 
@@ -333,7 +333,7 @@ class HubService:
             f"{meta.emoji}━━━━━━━━━━━━━━{meta.emoji}\n"
             "🎁 <b>YANGI EVENT!</b>\n\n"
             f"🎴 <b>{esc(card.character_name)}</b>\n"
-            f"📺 {esc(card.anime_name)} · {meta.emoji} <b>{esc(meta.name)}</b>\n\n"
+            f"{mline(card.anime_name, meta.emoji + ' <b>' + esc(meta.name) + '</b>')}\n\n"
             "<blockquote>"
             f"💎 Narx: {' · '.join(price) or '—'}\n"
             f"📦 Nusxalar: <b>{ev.total_copies}</b> ta (cheklangan!)\n"
@@ -383,7 +383,7 @@ class HubService:
             f"{meta.emoji}━━━━━━━━━━━━━━{meta.emoji}\n"
             "🔨 <b>YANGI AUKSION!</b>\n\n"
             f"🎴 <b>{esc(card.character_name)}</b> · Lvl {auc.card_level}\n"
-            f"📺 {esc(card.anime_name)} · {meta.emoji} <b>{esc(meta.name)}</b>\n\n"
+            f"{mline(card.anime_name, meta.emoji + ' <b>' + esc(meta.name) + '</b>')}\n\n"
             "<blockquote>"
             f"💰 Boshlang‘ich narx: <b>{fmt_coins(auc.start_price)}</b> 🪙\n"
             f"📈 Minimal qadam: <b>{fmt_coins(auc.min_step)}</b> 🪙\n"

@@ -314,6 +314,18 @@ async def fsm_add_card_char(message: Message, state: FSMContext) -> None:
 async def cb_admin_add_card_mtype(callback: CallbackQuery, callback_data: AdminCb, state: FSMContext) -> None:
     mtype = callback_data.extra if callback_data.extra in MEDIA_TYPES else "Anime"
     await state.update_data(media_type=mtype)
+    if is_rankless(mtype):  # Futbol/Mashina: media nomi yo'q — to'g'ridan-to'g'ri personaj ismi
+        await state.update_data(
+            anime_name="", has_description=False, has_aliases=False, desc_done=False, alias_done=False,
+            metadata_json={}, aliases=[],
+        )
+        await state.set_state(AdminStates.add_card_character)
+        await edit_or_answer(
+            callback,
+            f"✅ Tur: <b>{esc(mtype)}</b> · rank, narx va media nomi yo‘q\n\n"
+            f"3/6: <b>{'Futbolchi' if mtype == 'Football' else 'Mashina'} nomini</b> yozing:",
+        )
+        return
     await state.set_state(AdminStates.add_card_anime)
     await edit_or_answer(
         callback,
@@ -448,7 +460,7 @@ async def _proceed_to_rarity_pick(target, state: FSMContext, owner_id: int) -> N
         InlineKeyboardButton(text="❌ BEKOR", callback_data=AdmV2Cb(owner_id=owner_id, sec="cards", act="v").pack())
     )
     text = (
-        f"✅ {esc(char_name)} · {esc(anime)} ({esc(data.get('media_type', 'Anime'))})\n{hint}\n"
+        f"✅ {esc(char_name)}{' · ' + esc(anime) if anime else ''} ({esc(data.get('media_type', 'Anime'))})\n{hint}\n"
         "Oxirgi qadamlar: <b>Rankni</b> tanlang (yoki 🎯 EVENT), keyin rasm yuboring:"
     )
     if isinstance(target, CallbackQuery):

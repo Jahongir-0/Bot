@@ -19,7 +19,7 @@ from models.user import User
 from services.auction_wishlist_service import AuctionWishlistService
 from utils.callback_data import SuggestCb, WishCb
 from utils.constants import get_rarity_meta
-from utils.formatting import esc, header
+from utils.formatting import esc, header, sfx, par
 from utils.tg_helpers import NotCommandFilter, edit_or_answer
 
 logger = logging.getLogger(__name__)
@@ -92,7 +92,7 @@ async def cb_wishlist_top(callback: CallbackQuery, callback_data: WishCb) -> Non
     start_idx = (page - 1) * WISH_PAGE_SIZE + 1
     for idx, (c, cnt) in enumerate(top, start=start_idx):
         meta = get_rarity_meta(c.rarity)
-        lines.append(f"{idx}. {meta.emoji} <b>{esc(c.character_name)}</b> ({esc(c.anime_name)}) — 💖 {cnt} ta")
+        lines.append(f"{idx}. {meta.emoji} <b>{esc(c.character_name)}</b>{par(esc(c.anime_name))} — 💖 {cnt} ta")
     if not top:
         lines.append("📭 Hozircha bo‘sh.")
     await edit_or_answer(
@@ -135,7 +135,7 @@ async def _finalize_suggestion(bot, db_user: User, owner_tg_id: int, media_type:
             pass
     return (
         f"✅ <b>Karta taklifingiz adminga yuborildi (#{sug.id})!</b>\n"
-        f"🎬 {esc(sug.media_type)} · {esc(sug.anime_name)}\n"
+        f"🎬 {esc(sug.media_type)}{sfx(esc(sug.anime_name))}\n"
         f"🦸 {esc(sug.character_name)}\n\n"
         "Ko‘rib chiqilgach xabar beramiz."
     )

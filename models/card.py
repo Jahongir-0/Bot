@@ -99,6 +99,8 @@ def _enforce_rankless(mapper, connection, target) -> None:
     """Futbol/Mashina: rank o'rniga tur nomi, guruh dropiga hech qachon tushmaydi."""
     from utils.constants import RANKLESS_META, get_runtime_ranks, is_rankless, rankless_name
 
+    if is_rankless(target.media_type):
+        target.anime_name = ""
     if getattr(target, "event_category_id", None) is None and is_rankless(target.media_type):
         target.rarity = rankless_name(target.media_type)
         target.drop_weight = 0

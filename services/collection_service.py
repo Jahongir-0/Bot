@@ -63,7 +63,7 @@ class CollectionService:
                     func.count(UserCard.id),
                 )
                 .join(Card, Card.id == UserCard.card_id)
-                .where(UserCard.user_id == user_id)
+                .where(UserCard.user_id == user_id, Card.anime_name != "")
                 .group_by(anime_key())
                 .order_by(func.count(UserCard.id).desc(), func.min(Card.anime_name).asc())
             )
@@ -257,7 +257,7 @@ class CollectionService:
             await session.execute(
                 select(func.min(Card.anime_name), func.count(UserCard.id).label("cnt"))
                 .join(Card, Card.id == UserCard.card_id)
-                .where(UserCard.user_id == user_id)
+                .where(UserCard.user_id == user_id, Card.anime_name != "")
                 .group_by(anime_key())
                 .order_by(func.count(UserCard.id).desc())
             )
@@ -377,7 +377,7 @@ class CollectionService:
             await session.execute(
                 select(Card.anime_name, Card.anime_id)
                 .join(Card, Card.id == UserCard.card_id)
-                .where(UserCard.user_id == user_id)
+                .where(UserCard.user_id == user_id, Card.anime_name != "")
                 .group_by(Card.anime_name, Card.anime_id)
                 .order_by(func.count(UserCard.id).desc())
             )

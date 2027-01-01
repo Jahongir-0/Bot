@@ -62,6 +62,7 @@ async def test_rankless_media_types_have_no_rank_price_or_drop(db_session):
     )
     anime = await CardService.create_card(db_session, "Naruto", "Naruto", "https://x/n.png", "Epic", 1000)
     assert (car.media_type, car.rarity, car.base_value, car.drop_weight) == ("Car", "Car", 0, 0)
+    assert car.anime_name == "" and fb.anime_name == "" and anime.anime_name == "Naruto"
     assert (fb.rarity, fb.base_value, fb.drop_weight) == ("Football", 0, 0)
     assert anime.rarity == "Epic" and anime.drop_weight > 0
     assert get_rarity_meta("Car").name == "Car" and get_rarity_meta("football").emoji == "⚽"

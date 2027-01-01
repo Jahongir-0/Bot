@@ -31,7 +31,7 @@ from services.gameplay_service import GameplayService
 from services.settings_service import SettingsService
 from utils.callback_data import AdminCb
 from utils.constants import EVENT_DURATION_HOURS, get_rarity_meta
-from utils.formatting import esc
+from utils.formatting import esc, sfx
 from utils.tg_helpers import show_card_with_prompt, NotCommandFilter, edit_or_answer
 from utils.timeutils import to_tashkent
 
@@ -543,7 +543,7 @@ async def cb_admin_evt(callback: CallbackQuery, callback_data: AdminCb, state: F
         await edit_or_answer(
             callback,
             f"🎁 <b>Event #{ev.id}</b> — {_EVT_STATUS.get(ev.status, ev.status)}\n\n"
-            f"🎴 {esc(card.character_name)} ({esc(get_rarity_meta(card.rarity).name)}) · {esc(card.anime_name)}\n"
+            f"🎴 {esc(card.character_name)} ({esc(get_rarity_meta(card.rarity).name)}){sfx(esc(card.anime_name))}\n"
             f"📦 Sotilgan: <b>{ev.sold_count}/{ev.total_copies}</b>\n"
             f"💳 Narx: {'  /  '.join(prices)}\n"
             f"⏳ Tugash: {_local_dt(ev.ends_at):%d.%m %H:%M}\n"

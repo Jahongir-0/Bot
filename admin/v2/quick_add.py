@@ -196,8 +196,8 @@ async def cb_quick_pick(callback: CallbackQuery, callback_data: AdmV2Cb, state: 
         profile = await build_profile(item["node"], item["name"])
     async with get_session() as session:
         ranks = await _ranks(session)
-        anime = item["titles"][0]
-        for title in item["titles"]:  # bazadagi mavjud asar nomi ustun
+        anime = "" if is_rankless(item["media_type"]) else item["titles"][0]  # Futbol/Mashinada media nomi yo'q
+        for title in ([] if not anime else item["titles"]):  # bazadagi mavjud asar nomi ustun
             row = (await session.execute(
                 select(Card.anime_name).where(func.lower(Card.anime_name) == title.lower()).limit(1)
             )).first()
@@ -245,7 +245,7 @@ async def cb_quick_pick(callback: CallbackQuery, callback_data: AdmV2Cb, state: 
     )
     text = (
         f"🎴 <b>{esc(profile['character_name'])}</b>\n"
-        f"🎬 {esc(anime)} · {esc(item['media_type'])}\n"
+        f"🎬 {esc(item['media_type']) if not anime else esc(anime) + ' · ' + esc(item['media_type'])}\n"
         + (f"🌐 {esc(profile['source'])}" if item.get("provider") else f"❤️ AniList: {item['favourites']:,}")
         + f" · aliaslar: {len(profile['aliases'])}\n\n"
         f"{esc(desc[:550])}\n"

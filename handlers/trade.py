@@ -22,7 +22,7 @@ from services.community_service import CommunityService
 from services.user_service import UserService
 from utils.callback_data import NavCb, TradeCb
 from utils.constants import PAGE_SIZE, get_rarity_meta
-from utils.formatting import esc, header
+from utils.formatting import esc, header, par
 from utils.tg_helpers import NotCommandFilter, edit_or_answer, is_private_chat, send_card_message
 
 logger = logging.getLogger(__name__)
@@ -233,7 +233,7 @@ async def cb_trade_pick(callback: CallbackQuery, callback_data: TradeCb, db_user
                     card_init,
                     f"🤝 <b>{esc(db_user.display_name)}</b> sizga karta almashishni taklif qildi!\n\n"
                     f"🎴 Taklif qilingan karta: {meta.emoji} <b>{esc(card_init.character_name)}</b> "
-                    f"({esc(card_init.anime_name)}) · Lvl {lv}\n\n"
+                    f"{par(esc(card_init.anime_name))} · Lvl {lv}\n\n"
                     "Almashtirmoqchi bo‘lgan kartangizni tanlang:",
                     reply_markup=kb,
                 )

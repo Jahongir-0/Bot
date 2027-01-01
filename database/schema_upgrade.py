@@ -357,6 +357,9 @@ def upgrade_schema_sync(conn: Connection) -> None:
                 )
             )
             conn.execute(
+                text("UPDATE cards SET anime_name = '' WHERE media_type IN ('Football', 'Car') AND anime_name <> ''")
+            )
+            conn.execute(
                 text(
                     "UPDATE cards SET rarity = media_type, drop_weight = 0 "
                     "WHERE media_type IN ('Football', 'Car') AND event_category_id IS NULL "

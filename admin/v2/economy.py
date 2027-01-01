@@ -20,7 +20,7 @@ from services.community_service import CommunityService
 from services.settings_service import SettingsService
 from utils.callback_data import AdmV2Cb, BotStoreCb, SuggestCb
 from utils.constants import get_rarity_meta
-from utils.formatting import esc
+from utils.formatting import esc, sfx
 from utils.tg_helpers import show_card_with_prompt, NotCommandFilter, edit_or_answer
 
 logger = logging.getLogger(__name__)
@@ -151,7 +151,7 @@ async def cb_admin_bot_store(
             meta = get_rarity_meta(c.rarity)
             b.row(
                 InlineKeyboardButton(
-                    text=f"{meta.emoji} {c.character_name[:24]} · {c.anime_name[:16]}"[:60],
+                    text=f"{meta.emoji} {c.character_name[:24]}{sfx(c.anime_name[:16])}"[:60],
                     callback_data=BotStoreCb(owner_id=owner_id, act="adm_pick", lid=c.id, p=page).pack(),
                 )
             )
@@ -446,9 +446,9 @@ async def cb_admin_suggestions(
         if user:
             target_tg_id = user.telegram_id
             msg_body = (
-                f"🎉 Siz taklif qilgan karta (<b>{esc(sug.character_name)}</b> · {esc(sug.anime_name)}) admin tomonidan tasdiqlandi!"
+                f"🎉 Siz taklif qilgan karta (<b>{esc(sug.character_name)}</b>{sfx(esc(sug.anime_name))}) admin tomonidan tasdiqlandi!"
                 if new_status == "accepted"
-                else f"ℹ️ Siz taklif qilgan karta (<b>{esc(sug.character_name)}</b> · {esc(sug.anime_name)}) hozircha rad etildi."
+                else f"ℹ️ Siz taklif qilgan karta (<b>{esc(sug.character_name)}</b>{sfx(esc(sug.anime_name))}) hozircha rad etildi."
             )
             await CommunityService.notify_user(session, user.id, "suggestion", "💡 Karta taklifi javobi", msg_body)
         await CommunityService.log_audit(session, owner_id, f"suggestion_{new_status}", "suggestion", str(sug.id))

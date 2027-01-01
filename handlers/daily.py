@@ -12,7 +12,7 @@ from models.user import User
 from services.daily_service import DailyService
 from utils.callback_data import NavCb
 from utils.constants import get_rarity_meta
-from utils.formatting import esc, fmt_coins, header
+from utils.formatting import esc, fmt_coins, header, sfx
 from utils.tg_helpers import edit_or_answer, safe_delete, send_card_message
 
 router = Router(name="daily")
@@ -99,14 +99,14 @@ async def _handle_daily(target, owner_id: int, db_user: User) -> None:
         meta = get_rarity_meta(res.card_awarded.rarity)
         card_line = (
             f"\n🎴 <b>Tasodifiy karta:</b>\n"
-            f"{meta.emoji} <b>{esc(res.card_awarded.character_name)}</b> · {esc(res.card_awarded.anime_name)}\n"
+            f"{meta.emoji} <b>{esc(res.card_awarded.character_name)}</b>{sfx(esc(res.card_awarded.anime_name))}\n"
         )
     streak_line = ""
     if getattr(res, "streak_card", None) is not None:
         sm = get_rarity_meta(res.streak_card.rarity)
         streak_line = (
             f"\n🎉 <b>{res.streak} kun ketma-ket kirdingiz — MAXSUS BONUS KARTA!</b>\n"
-            f"{sm.emoji} <b>{esc(res.streak_card.character_name)}</b> · {esc(res.streak_card.anime_name)}\n"
+            f"{sm.emoji} <b>{esc(res.streak_card.character_name)}</b>{sfx(esc(res.streak_card.anime_name))}\n"
         )
     note = "" if streak_line else await _streak_card_note()
     text = (

@@ -71,6 +71,7 @@ class CardService:
         if is_rankless(media_type):  # Futbol/Mashina: rank va narx yo'q, guruhga tushmaydi
             media_type = rankless_name(media_type)
             rarity, base_value, drop_weight = media_type, 0, 0
+            anime_name = ""  # media nomi yo'q
         meta = get_rarity_meta(rarity)
         code = await CardService.generate_next_card_code(session)
         metadata_json = dict(metadata_json or {})

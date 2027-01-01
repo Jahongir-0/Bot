@@ -33,7 +33,7 @@ from services.user_service import UserService
 from utils.admin_cmd_parser import AdminCmd, parse_admin_text
 from utils.callback_data import GAdmCb
 from utils.constants import get_rarity_aliases, get_rarity_meta, list_rarities
-from utils.formatting import esc, fmt_coins
+from utils.formatting import esc, fmt_coins, sfx
 from utils.tg_helpers import is_super_admin
 from utils.timeutils import fmt_tashkent
 
@@ -310,7 +310,7 @@ def _levels_kb(owner: int, t: int, card_id: int, max_level: int, back: str) -> I
 
 def _card_btn(owner: int, t: int, c: Card) -> List[InlineKeyboardButton]:
     emoji = get_rarity_meta(c.rarity).emoji
-    label = f"{emoji} {c.character_name[:24]} · {c.anime_name[:16]}"
+    label = f"{emoji} {c.character_name[:24]}{sfx(c.anime_name[:16])}"
     return [_btn(label, owner, t, "cp", str(c.id))]
 
 
@@ -502,8 +502,8 @@ async def on_admin_cb(callback: CallbackQuery, callback_data: GAdmCb) -> None:
                 target = await session.get(User, t)
             text = (
                 f"🎴 <b>{esc(card.character_name)}</b>\n"
-                f"📺 {esc(card.media_type or 'Anime')}: <b>{esc(card.anime_name)}</b>\n"
-                f"⭐ Rank: {rank_line}\n"
+                + (f"📺 {esc(card.media_type or 'Anime')}: <b>{esc(card.anime_name)}</b>\n" if card.anime_name else "")
+                + f"⭐ Rank: {rank_line}\n"
                 f"💎 Qiymati: <b>{fmt_coins(card.base_value)}</b> 🪙\n"
                 f"🆔 <code>{esc(card.card_code)}</code> · 📦 {esc(str(card.card_state))}\n"
                 f"━━━━━━━━━━━━━━━\n"

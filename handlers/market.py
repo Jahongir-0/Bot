@@ -18,7 +18,7 @@ from services.user_service import InsufficientCoinsError
 from utils.callback_data import MarketCb, NavCb
 from utils.constants import PAGE_SIZE
 from utils.constants import get_rarity_meta
-from utils.formatting import LINE, header, esc, fmt_coins
+from utils.formatting import LINE, header, esc, fmt_coins, par
 from utils.tg_helpers import edit_or_answer, show_card_with_prompt
 
 logger = logging.getLogger(__name__)
@@ -311,7 +311,7 @@ async def cb_market_bot_ask(callback: CallbackQuery, callback_data: MarketCb, db
     )
     txt = (
         f"{header('🤖 <b>BOTGA SOTISHNI TASDIQLANG</b>')}\n"
-        f"{meta.emoji} <b>{esc(q.card.character_name)}</b> ({esc(q.card.anime_name)})\n"
+        f"{meta.emoji} <b>{esc(q.card.character_name)}</b>{par(esc(q.card.anime_name))}\n"
         f"🏷 Rank: <b>{esc(meta.name)}</b> · 🆔 <code>{esc(q.card.card_code)}</code>\n"
         f"{LINE}\n"
         f"💎 Rank narxi: <b>{fmt_coins(q.base_rank_value)} 🪙</b>"

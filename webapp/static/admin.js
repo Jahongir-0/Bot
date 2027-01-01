@@ -932,7 +932,7 @@
         .map(it => ({
           lid: it.lid,
           name: (sharedName || it.character_name).trim(),
-          anime: (A.studio.defaults.anime_name || it.anime_name).trim(),
+          anime: isRankless(A.studio.defaults.media_type) ? "" : (A.studio.defaults.anime_name || it.anime_name).trim(),
           ref: it.ref,
         }));
       if (!payload.length) return;
@@ -1099,7 +1099,7 @@
         cards: chunk.map(it => ({
           image: it.ref,
           character_name: (sharedName || it.character_name).trim(),
-          anime_name: (def.anime_name || it.anime_name || "Unknown").trim(),
+          anime_name: isRankless(def.media_type || it.media_type) ? "" : (def.anime_name || it.anime_name || "Unknown").trim(),
           media_type: def.media_type || it.media_type || "Anime",
           ...(isRankless(def.media_type || it.media_type) ? {} : {
             rank: it.rank,
@@ -1411,8 +1411,8 @@
       h("div", { class: "adm-panel st-simple-form" },
         h("div", { class: "st-simple-grid" },
           h("div", { class: "adm-field" }, h("label", { class: "adm-label" }, "1 · Media turi"), mediaSel),
-          h("div", { class: "adm-field" }, h("label", { class: "adm-label" }, "2 · Media nomi"), animeWrap),
-          h("div", { class: "adm-field" }, h("label", { class: "adm-label" }, "3 · Personaj ismi"), charWrap)
+          ...(isRankless(def.media_type) ? [] : [h("div", { class: "adm-field" }, h("label", { class: "adm-label" }, "2 · Media nomi"), animeWrap)]),
+          h("div", { class: "adm-field" }, h("label", { class: "adm-label" }, isRankless(def.media_type) ? "2 · Nomi" : "3 · Personaj ismi"), charWrap)
         ),
         h("div", { class: "st-simple-grid st-simple-meta" },
           h("div", { class: "adm-field" }, h("label", { class: "adm-label" }, "Aliaslar"), aliasesInput),
@@ -1642,7 +1642,7 @@
           h("div", { class: "cm-rk" }, c.rarity),
           h("div", { class: "cm-info" },
             h("b", {}, c.name || c.character_name),
-            h("small", {}, `${c.anime || c.anime_name} · ${c.owners_count ?? c.owner_count ?? 0} egasi`)
+            h("small", {}, `${(c.anime || c.anime_name) ? (c.anime || c.anime_name) + " · " : ""}${c.owners_count ?? c.owner_count ?? 0} egasi`)
           )
         ));
       });
@@ -1772,7 +1772,7 @@
         ),
         h("div", { class: "adm-form-grid", style: "align-content:start" },
           field("Personaj nomi", nameInput),
-          field("Anime", animeInput),
+          rl(field("Anime", animeInput)),
           field("Media turi", mediaSelect),
           rl(field("Rank", h("select", { class: "adm-select", onchange: e => { form.rarity = e.target.value; } },
             ...A.ranks.map(r => h("option", { value: r.name, selected: form.rarity === r.name }, r.name))

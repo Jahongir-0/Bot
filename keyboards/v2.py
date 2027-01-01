@@ -1,4 +1,5 @@
 import math
+from utils.formatting import sfx
 from typing import Dict, List, Set, Tuple
 
 from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
@@ -165,7 +166,7 @@ def admin_v2_view_cards_kb(
         st = "🗑" if c.is_deleted else ("🎯" if c.is_event_card else ("🟢" if c.is_available else "🔴"))
         b.row(
             InlineKeyboardButton(
-                text=f"{st} {meta.emoji} {c.character_name[:22]} · {c.anime_name[:18]}"[:60],
+                text=f"{st} {meta.emoji} {c.character_name[:22]}{sfx(c.anime_name[:18])}"[:60],
                 callback_data=AdmV2Cb(owner_id=owner_id, sec="cards", act="card_det", tid=c.id, ext=tab, p=page).pack(),
             )
         )
@@ -272,7 +273,7 @@ def admin_v2_cards_action_list_kb(
         target_act = "edit_pick" if mode == "edit_list" else "del_one"
         b.row(
             InlineKeyboardButton(
-                text=f"{prefix} {meta.emoji} {c.character_name[:22]} · {c.anime_name[:16]} ({c.card_code})"[:60],
+                text=f"{prefix} {meta.emoji} {c.character_name[:22]}{sfx(c.anime_name[:16])} ({c.card_code})"[:60],
                 callback_data=AdmV2Cb(owner_id=owner_id, sec="cards", act=target_act, tid=c.id, p=page).pack(),
             )
         )
@@ -485,7 +486,7 @@ def admin_undropped_cards_kb(
         meta = get_rarity_meta(c.rarity)
         b.row(
             InlineKeyboardButton(
-                text=f"🎴 {meta.emoji} {c.character_name[:24]} · {c.anime_name[:16]}"[:60],
+                text=f"🎴 {meta.emoji} {c.character_name[:24]}{sfx(c.anime_name[:16])}"[:60],
                 callback_data=AdmV2Cb(owner_id=owner_id, sec=sec, act=pick_act, tid=c.id, ext=str(target_ctx_id), p=page).pack(),
             )
         )

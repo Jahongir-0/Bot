@@ -22,7 +22,7 @@ from services.settings_service import SettingsService
 from services.user_service import InsufficientCoinsError
 from utils.callback_data import BotStoreCb
 from utils.constants import PAGE_SIZE, get_rarity_meta
-from utils.formatting import LINE, esc, fmt_coins, format_v25_card_caption, header
+from utils.formatting import LINE, esc, fmt_coins, format_v25_card_caption, header, par
 from utils.tg_helpers import edit_or_answer, safe_delete, send_card_message
 
 logger = logging.getLogger(__name__)
@@ -233,7 +233,7 @@ async def cb_bot_store_sell_detail(callback: CallbackQuery, callback_data: BotSt
     )
     txt = (
         f"{header('🤖 <b>BOTGA SOTISHNI TASDIQLANG</b>')}\n"
-        f"{meta.emoji} <b>{esc(q.card.character_name)}</b> ({esc(q.card.anime_name)})\n"
+        f"{meta.emoji} <b>{esc(q.card.character_name)}</b>{par(esc(q.card.anime_name))}\n"
         f"🏷 Rank: <b>{esc(meta.name)}</b> · 🆔 <code>{esc(q.card.card_code)}</code>\n"
         f"{LINE}\n"
         f"💎 Rank narxi: <b>{fmt_coins(q.base_rank_value)} 🪙</b>"

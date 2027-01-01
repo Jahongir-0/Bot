@@ -16,7 +16,7 @@ from services import puzzle_logic as PL
 from services.puzzle_service import PuzzleService
 from utils.callback_data import NavCb, PuzCb
 from utils.constants import get_rarity_meta
-from utils.formatting import esc
+from utils.formatting import dot, esc
 from utils.tg_helpers import card_image_ref, edit_or_answer
 from utils.timeutils import fmt_tashkent
 
@@ -101,7 +101,7 @@ async def _detail_view(owner: int, db_user: User, pid: int, note: str = ""):
     lines = []
     if note:
         lines += [note, ""]
-    lines += [f"🧩 <b>{esc(card.character_name)}</b> · {esc(card.anime_name)}", f"⭐ {_rank_label(card)}",
+    lines += [dot(f"🧩 <b>{esc(card.character_name)}</b>", esc(card.anime_name)), f"⭐ {_rank_label(card)}",
               f"{PL.board(claimed, len(st), ready)}  <b>{len(claimed)}/{len(st)}</b> bo‘lak", "━━━━━━━━━━━━━━━"]
     b = InlineKeyboardBuilder()
     for s in st:

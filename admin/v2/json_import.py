@@ -85,14 +85,14 @@ Har bir rasmni internetdan tekshirib aniqla va aynan o'sha ekaniga amin bo'l. Ag
 Ism va nomlar rasmiy inglizcha (lotin) yozuvida bo'lsin. Ixtiyoriy maydonlarni faqat ishonchli bo'lsa to'ldir.
 
 HAR KARTA MAYDONLARI
-character_name (majburiy) · media_type (majburiy: {media}) · media_name (majburiy) · rank_id (majburiy, son; faqat Football va Car uchun YOZMA — ularda rank ham narx ham yo'q)
+character_name (majburiy) · media_type (majburiy: {media}) · media_name (majburiy; Football va Car uchun YOZMA) · rank_id (majburiy, son; Football va Car uchun YOZMA — ularda rank, narx va media nomi yo'q)
 aliases (boshqa ismlari va taxalluslari, faqat to'g'rilari; qancha bo'lsa hammasini ro'yxat qilib yoz) · description (1–2 gap, o'zbekcha) · birthday · age · height · weight · personality · abilities · history
 score (umumiy ball) · rank_reason (rank sababi, 1 gap)
 
 MEDIA TURIGA QARAB character_name va media_name
 • Anime / Manga / Manhwa / Manhua / Comic / Cartoon / Movie / TV Series / Game: character_name = personaj ismi, media_name = asar (anime, manga, film, serial, o'yin) nomi.
-• Football: character_name = futbolchining to'liq ismi (Lionel Messi), media_name = hozirgi klubi (klubsiz bo'lsa milliy jamoa).
-• Car: character_name = marka va model (Toyota Supra), media_name = marka (Toyota).
+• Football: character_name = futbolchining to'liq ismi (Lionel Messi). media_name YOZMA.
+• Car: character_name = marka va model (Toyota Supra). media_name YOZMA.
 • Other: character_name = nomi, media_name = mavzu yoki toifa.
 media_type ro'yxatdagi qiymatlardan aynan bittasi bo'lsin. Bir yuborishda turli mavzular aralash kelishi mumkin — har karta uchun o'z turini yoz.
 
@@ -110,7 +110,7 @@ Ballga qarab rank ber (yuqori ranklarni kam, pastkilarni ko'p ber):
 {rank_block}
 
 JAVOB: faqat .json fayl, boshqa matn yo'q. Misol:
-{{"cards": [{{"character_name": "Naruto Uzumaki", "media_type": "Anime", "media_name": "Naruto", "rank_id": 3, "aliases": ["Naruto"], "description": "...", "score": 78, "rank_reason": "..."}}, {{"character_name": "Lionel Messi", "media_type": "Football", "media_name": "Inter Miami", "aliases": ["Leo Messi"], "description": "..."}}, {{"character_name": "Toyota Supra", "media_type": "Car", "media_name": "Toyota", "aliases": ["GR Supra"], "description": "..."}}], "skipped": ["3-rasm: aniqlanmadi"]}}
+{{"cards": [{{"character_name": "Naruto Uzumaki", "media_type": "Anime", "media_name": "Naruto", "rank_id": 3, "aliases": ["Naruto"], "description": "...", "score": 78, "rank_reason": "..."}}, {{"character_name": "Lionel Messi", "media_type": "Football", "aliases": ["Leo Messi"], "description": "..."}}, {{"character_name": "Toyota Supra", "media_type": "Car", "aliases": ["GR Supra"], "description": "..."}}], "skipped": ["3-rasm: aniqlanmadi"]}}
 """
 
 
@@ -196,7 +196,7 @@ def _numbered_lines(records: List[dict], slots: List[Optional[str]], skipped: se
             mark = "⏭"
         else:
             mark = "⬜"
-        lines.append(f"{mark} <b>{i + 1}.</b> {esc(r['character_name'])} — {esc(r['media_name'])} · {esc(r['rarity'])}")
+        lines.append(f"{mark} <b>{i + 1}.</b> {esc(r['character_name'])}{' — ' + esc(r['media_name']) if r['media_name'] else ''} · {esc(r['rarity'])}")
     return lines
 
 
@@ -337,14 +337,15 @@ async def fsm_jsonq_input(message: Message, state: FSMContext) -> None:
         if not name or name.upper() == "UNKNOWN":
             problems.append(f"#{idx}: personaj aniqlanmagan ({esc(str(rec.get('note', ''))[:60])})")
             continue
-        if not media:
-            problems.append(f"#{idx} {name}: media_name yo‘q")
-            continue
         if not mtype:
             problems.append(f"#{idx} {name}: noma’lum media_type «{raw_type}»")
             continue
-        if is_rankless(mtype):  # Futbol/Mashina: rank va narx yo'q
+        if is_rankless(mtype):  # Futbol/Mashina: rank, narx va media nomi yo'q
             rarity = rankless_name(mtype)
+            media = ""
+        elif not media:
+            problems.append(f"#{idx} {name}: media_name yo‘q")
+            continue
         if not rarity:
             problems.append(f"#{idx} {name}: rank_id noto‘g‘ri «{_pick(rec, 'rank_id')}»")
             continue

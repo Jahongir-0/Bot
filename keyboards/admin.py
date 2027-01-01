@@ -1,4 +1,5 @@
 import math
+from utils.formatting import sfx
 from typing import Optional, List, Tuple
 
 from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
@@ -306,7 +307,7 @@ def admin_pick_card_for_user_kb(
         meta = get_rarity_meta(c.rarity)
         builder.row(
             InlineKeyboardButton(
-                text=f"➕ {meta.emoji} {c.character_name[:24]} · {c.anime_name[:16]}"[:60],
+                text=f"➕ {meta.emoji} {c.character_name[:24]}{sfx(c.anime_name[:16])}"[:60],
                 callback_data=AdminCb(
                     owner_id=owner_id,
                     section="users",

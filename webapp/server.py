@@ -5,6 +5,7 @@ import logging
 import os
 import re
 import time
+from utils.formatting import sfx
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Optional
@@ -320,7 +321,7 @@ async def albums(request: web.Request) -> web.Response:
         have = func.count(case((Card.id.in_(owned), Card.id)))
         rows = (await session.execute(
             select(Card.anime_name, have, func.count(Card.id))
-            .where(Card.is_deleted.is_(False), Card.is_event_card.is_(False))
+            .where(Card.is_deleted.is_(False), Card.is_event_card.is_(False), Card.anime_name != "")
             .group_by(Card.anime_name)
             .order_by(have.desc(), func.count(Card.id).desc(), Card.anime_name)
             .limit(PAGE)
@@ -878,7 +879,7 @@ async def event_buy(request: web.Request) -> web.Response:
             return web.json_response({"ok": True, "message": f"🎉 {res.card.character_name}"})
         card, ev = res.card, res.event
         link = await request.app[BOT].create_invoice_link(
-            title=f"🎯 {card.character_name}"[:32], description=f"Limitli event kartasi — {card.anime_name}. Bir kishi — bitta nusxa."[:255],
+            title=f"🎯 {card.character_name}"[:32], description=f"Limitli event kartasi{sfx(card.anime_name)}. Bir kishi — bitta nusxa."[:255],
             payload=payload, provider_token="", currency="XTR",
             prices=[LabeledPrice(label=card.character_name[:32], amount=int(ev.price_stars))])
         return web.json_response({"ok": True, "url": link})

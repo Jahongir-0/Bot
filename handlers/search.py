@@ -39,12 +39,14 @@ from services.settings_service import SettingsService
 from utils.callback_data import NavCb, SearchCb, safe_callback_text
 from utils.constants import PAGE_SIZE, get_rarity_meta, sync_runtime_ranks
 from utils.formatting import (
+    dot,
     esc,
     event_tag,
     fmt_coins,
     format_card_with_owners,
     format_v25_card_caption,
     header,
+    mline,
 )
 from utils.tg_helpers import NotCommandFilter, edit_or_answer, safe_delete, send_card_message
 
@@ -139,7 +141,7 @@ async def _render_results(
             )
             lines.append(
                 f"🎴 {event_tag(item.card)}<b>{esc(item.card.character_name)}</b>\n"
-                f"📺 {esc(item.card.anime_name)} · {meta.emoji} {esc(meta.name)}\n"
+                f"{mline(item.card.anime_name, meta.emoji + ' ' + esc(meta.name))}\n"
                 f"👤 Egasi: {esc(item.owner.display_name)} · {status_line}\n"
             )
         kb = search_results_kb(
@@ -179,7 +181,7 @@ async def _render_results(
             meta = get_rarity_meta(card.rarity)
             lines.append(
                 f"🎴 {event_tag(card)}<b>{esc(card.character_name)}</b> — {meta.emoji} {esc(meta.name)}\n"
-                f"📺 {esc(card.anime_name)} · 💰 {fmt_coins(card.base_value)} 🪙 · <code>{esc(card.card_code)}</code>\n"
+                f"{mline(card.anime_name, '💰 ' + fmt_coins(card.base_value) + ' 🪙 · <code>' + esc(card.card_code) + '</code>')}\n"
                 f"{_owners_brief(owners_map.get(card.id, []))}\n"
             )
         await edit_or_answer(
@@ -542,7 +544,7 @@ async def _collection_inline(inline_query: InlineQuery, owner_tg_id: int, offset
         meta = get_rarity_meta(card.rarity)
         results.append(
             _inline_card_result(
-                card, caption, f"{meta.emoji} {card.character_name} · Lvl {lv}", f"{card.anime_name} · {meta.name}", kb, f"col_{uc.id}"
+                card, caption, f"{meta.emoji} {card.character_name} · Lvl {lv}", dot(card.anime_name, meta.name), kb, f"col_{uc.id}"
             )
         )
     nxt = str(offset + INLINE_PAGE) if offset + len(rows) < total else ""
@@ -566,7 +568,7 @@ async def _market_inline(inline_query: InlineQuery, query: str, offset: int) -> 
         rank_val = CardLevelService.rank_value_for_card(card, rcfg)
         caption = (
             f"🛒 <b>{esc(card.character_name)}</b> · {meta.emoji} {esc(meta.name)}\n"
-            f"📺 {esc(card.anime_name)} · <code>{esc(card.card_code)}</code>\n"
+            f"{mline(card.anime_name, '<code>' + esc(card.card_code) + '</code>')}\n"
             f"💰 Narx: <b>{fmt_coins(lst.price)}</b> 🪙 (rank qiymati {fmt_coins(rank_val)})\n"
             f"👤 Sotuvchi: {esc(v.seller.display_name)}"
         )
@@ -581,7 +583,7 @@ async def _market_inline(inline_query: InlineQuery, query: str, offset: int) -> 
                 card,
                 caption,
                 f"{meta.emoji} {card.character_name} — {lst.price:,} 🪙",
-                f"{card.anime_name} · {meta.name} · {v.seller.display_name}",
+                dot(card.anime_name, meta.name, v.seller.display_name),
                 kb,
                 f"mkt_{lst.id}",
             )
@@ -716,7 +718,7 @@ async def _admin_inline(inline_query: InlineQuery, rest: str) -> bool:
                     sent = "tushgan" if c.dropped_count else "tushmagan"
                     caption = (
                         f"🛠 <b>{esc(c.character_name)}</b> · {meta.emoji} {esc(meta.name)}\n"
-                        f"📺 {esc(c.anime_name)} · <code>{esc(c.card_code)}</code>\n"
+                        f"{mline(c.anime_name, '<code>' + esc(c.card_code) + '</code>')}\n"
                         f"{state} · {sent} · drop {c.dropped_count}/{c.drop_limit} · 👥 {len(owners)} ega"
                     )
                     kb = InlineKeyboardMarkup(
@@ -727,7 +729,7 @@ async def _admin_inline(inline_query: InlineQuery, rest: str) -> bool:
                             c,
                             caption,
                             f"🛠 {meta.emoji} {c.character_name} · {c.card_code}",
-                            f"{c.anime_name} · {meta.name} · {state} · {sent} · 👥 {len(owners)}",
+                            dot(c.anime_name, meta.name, state, sent, f"👥 {len(owners)}"),
                             kb,
                             f"adm_c_{c.id}",
                         )
@@ -818,7 +820,7 @@ async def inline_card_search(inline_query: InlineQuery) -> None:
         top = max((int(lv or 1) for _n, lv in owners), default=0)
         top_names = ", ".join(n for n, lv in owners if int(lv or 1) == top)[:40]
         owners_desc = f"👥 {len(owners)} ta egasi · 🏅 Lvl {top}: {top_names}" if owners else "👤 Egasi yo‘q"
-        desc = f"{card.anime_name} · {meta.name} · {rank_val:,} 🪙 | {owners_desc}"[:250]
+        desc = f"{dot(card.anime_name, meta.name, f'{rank_val:,} 🪙')} | {owners_desc}"[:250]
         title = f"{meta.emoji} {card.character_name} · {card.card_code}" + (f" 🏅Lvl {top}" if top else "")
         kb = InlineKeyboardMarkup(
             inline_keyboard=[
