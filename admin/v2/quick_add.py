@@ -19,6 +19,7 @@ from services.admin_service import AdminService
 from services.anilist_search import build_profile, parse_caption, search_characters, suggest_rank_index
 from services.auction_wishlist_service import AuctionWishlistService
 from services.card_service import CardService
+from services.external_lookup import build_external_profile, provider_for_hint, search_external, search_footballers
 from services.gameplay_service import GameplayService
 from services.settings_service import SettingsService
 from utils.callback_data import AdmV2Cb
@@ -70,7 +71,9 @@ async def cb_quick_start(callback: CallbackQuery, state: FSMContext, admin_perms
         "⚡ <b>TEZ QO‘SHISH</b>\n\n"
         "Rasm yuboring, izohiga personaj ismini yozing:\n"
         "<code>Gojo Satoru</code>\n"
-        "yoki aniqroq: <code>Gojo Satoru | Jujutsu Kaisen</code>\n\n"
+        "yoki aniqroq: <code>Gojo Satoru | Jujutsu Kaisen</code>\n"
+        "⚽ Futbolchi: <code>Lionel Messi | futbol</code>\n"
+        "🏎 Mashina: <code>Toyota Supra | mashina</code>\n\n"
         "Bir nechta rasmni birdan yuborsangiz, navbat bilan so‘raladi.",
         reply_markup=_wait_kb(callback.from_user.id),
     )
@@ -97,7 +100,13 @@ async def _search(message: Message, owner: int, state: FSMContext, name: str, an
     current = (await state.get_data()).get("current")
     if not current:
         return
-    found = await search_characters(name, anime)
+    provider = provider_for_hint(anime)
+    if provider:
+        found = await search_external(provider, name)
+    else:
+        found = await search_characters(name, anime)
+        if not found and not anime:
+            found = await search_footballers(name)  # AniList'da yo'q ism futbolchi bo'lishi mumkin
     # Kutish paytida rasm o'tkazib yuborilgan yoki rejim yopilgan bo'lishi mumkin
     data = await state.get_data()
     if (data.get("current") or {}).get("seq") != current["seq"]:
@@ -107,7 +116,8 @@ async def _search(message: Message, owner: int, state: FSMContext, name: str, an
     if not found:
         await message.answer(
             f"🔍 <b>{esc(name)}</b> topilmadi. Ismni boshqacha yozing: <code>Ism | Anime</code>\n"
-            "AniList’da yo‘q bo‘lsa, «Qo‘lda qo‘shish»dan foydalaning.",
+            "Futbolchi: <code>Ism | futbol</code>, mashina: <code>Toyota Supra | mashina</code>.\n"
+            "Topilmasa, «Qo‘lda qo‘shish»dan foydalaning.",
             reply_markup=_wait_kb(owner, True),
         )
         return
@@ -173,7 +183,10 @@ async def cb_quick_pick(callback: CallbackQuery, callback_data: AdmV2Cb, state: 
         return
     await callback.answer("⏳ Ma’lumot olinmoqda...")
     item = current["found"][index]
-    profile = await build_profile(item["node"], item["name"])
+    if item.get("provider"):
+        profile = await build_external_profile(item)
+    else:
+        profile = await build_profile(item["node"], item["name"])
     async with get_session() as session:
         ranks = await _ranks(session)
         anime = item["titles"][0]
@@ -214,7 +227,8 @@ async def cb_quick_pick(callback: CallbackQuery, callback_data: AdmV2Cb, state: 
     text = (
         f"🎴 <b>{esc(profile['character_name'])}</b>\n"
         f"🎬 {esc(anime)} · {esc(item['media_type'])}\n"
-        f"❤️ AniList: {item['favourites']:,} · aliaslar: {len(profile['aliases'])}\n\n"
+        + (f"🌐 {esc(profile['source'])}" if item.get("provider") else f"❤️ AniList: {item['favourites']:,}")
+        + f" · aliaslar: {len(profile['aliases'])}\n\n"
         f"{esc(desc[:550])}\n"
     )
     if have:

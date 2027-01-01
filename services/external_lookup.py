@@ -1,0 +1,200 @@
+"""Bepul tashqi API'lar (kalit shart emas):
+
+- TheSportsDB — futbolchilar (tez qo'shishda karta ma'lumoti)
+- NHTSA vPIC — mashina marka va modellari
+- CAS (Combot Anti-Spam) — spammer foydalanuvchilarni tekshirish
+Tarmoq xatosida hech qachon istisno ko'tarilmaydi: bo'sh natija qaytadi.
+"""
+from __future__ import annotations
+
+import asyncio
+import logging
+import re
+import time
+from typing import Any, Optional
+
+import aiohttp
+
+from services.anime_profile_service import _translate_to_uzbek
+
+logger = logging.getLogger(__name__)
+
+_TIMEOUT = aiohttp.ClientTimeout(total=8)
+_SPORTSDB = "https://www.thesportsdb.com/api/v1/json/3/searchplayers.php"
+_VPIC = "https://vpic.nhtsa.dot.gov/api/vehicles"
+_CAS = "https://api.cas.chat/check"
+
+_MAKES_TTL = 24 * 3600.0
+_CAS_TTL = 3600.0
+_makes_cache: tuple[float, list[str]] = (0.0, [])
+_cas_cache: dict[int, tuple[float, Optional[dict[str, Any]]]] = {}  # user_id -> (amal qilish muddati, natija)
+
+# Tez qo'shishda «Ism | futbol» / «Toyota Supra | mashina» kabi izoh bo'yicha manba tanlanadi
+PROVIDER_HINTS = {
+    "football": {"futbol", "football", "soccer"},
+    "car": {"mashina", "avto", "auto", "car", "cars"},
+}
+
+
+def provider_for_hint(hint: str) -> Optional[str]:
+    key = " ".join(str(hint or "").lower().split())
+    return next((name for name, words in PROVIDER_HINTS.items() if key in words), None)
+
+
+async def _get_json(url: str, params: Optional[dict[str, Any]] = None) -> Optional[dict[str, Any]]:
+    try:
+        async with aiohttp.ClientSession(timeout=_TIMEOUT) as session:
+            async with session.get(url, params=params, headers={"Accept": "application/json"}) as response:
+                if response.status != 200:
+                    logger.warning("%s HTTP %s", url, response.status)
+                    return None
+                payload = await response.json(content_type=None)
+                return payload if isinstance(payload, dict) else None
+    except (aiohttp.ClientError, asyncio.TimeoutError, ValueError) as exc:
+        logger.warning("%s so'rovi muvaffaqiyatsiz: %s", url, exc)
+        return None
+
+
+def _item(provider: str, name: str, title: str, media_type: str, node: dict[str, Any]) -> dict[str, Any]:
+    return {"provider": provider, "node": node, "name": name, "titles": [title], "media_type": media_type, "favourites": 0}
+
+
+# ------------------------------------------------------------------ futbol
+async def search_footballers(name: str, limit: int = 6) -> list[dict[str, Any]]:
+    payload = await _get_json(_SPORTSDB, {"p": name})
+    players = (payload or {}).get("player") or []
+    found = []
+    for p in players:
+        full = str(p.get("strPlayer") or "").strip()
+        if not full or str(p.get("strSport") or "").lower() != "soccer":
+            continue
+        club = str(p.get("strTeam") or "").strip()
+        title = club if club and not club.startswith("_") else str(p.get("strNationality") or "Futbol")
+        found.append(_item("football", full, title, "Football", {
+            "id": p.get("idPlayer"), "name": full, "alt": p.get("strPlayerAlternate"),
+            "description": p.get("strDescriptionEN"), "born": p.get("dateBorn"),
+            "nationality": p.get("strNationality"), "team": club, "position": p.get("strPosition"),
+            "height": p.get("strHeight"),
+        }))
+    return found[:limit]
+
+
+async def _football_profile(node: dict[str, Any]) -> dict[str, Any]:
+    description, translated = await _translate_to_uzbek(str(node.get("description") or "")[:1200])
+    facts = [
+        {"label": label, "value": str(node[key]).strip()}
+        for key, label in (("born", "Tug‘ilgan sanasi"), ("nationality", "Millati"), ("team", "Klub"),
+                           ("position", "Pozitsiya"), ("height", "Bo‘yi"))
+        if node.get(key) and not str(node[key]).startswith("_")
+    ]
+    name = str(node["name"])
+    aliases = [name] + [a.strip() for a in re.split(r"[,;]", str(node.get("alt") or "")) if a.strip()]
+    if len(name.split()) > 1:
+        aliases.append(name.split()[-1])
+    return {
+        "character_name": name[:128],
+        "description": description if translated else "",
+        "aliases": list(dict.fromkeys(aliases))[:20],
+        "facts": facts,
+        "language": "uz" if translated else "original",
+        "source": f"TheSportsDB:{node.get('id')}" if node.get("id") else "TheSportsDB",
+    }
+
+
+# ------------------------------------------------------------------ mashina
+def _pretty_make(raw: str) -> str:
+    raw = raw.strip()
+    return raw if len(raw) <= 3 else raw.title()
+
+
+async def _makes() -> list[str]:
+    global _makes_cache
+    if _makes_cache[1] and time.monotonic() - _makes_cache[0] < _MAKES_TTL:
+        return _makes_cache[1]
+    payload = await _get_json(f"{_VPIC}/GetAllMakes", {"format": "json"})
+    names = [str(r.get("Make_Name") or "").strip() for r in (payload or {}).get("Results") or []]
+    names = [n for n in names if n]
+    if names:
+        _makes_cache = (time.monotonic(), names)
+    return _makes_cache[1]
+
+
+async def search_cars(query: str, limit: int = 6) -> list[dict[str, Any]]:
+    """«Toyota Supra» -> marka (eng uzun mos) + model bo'yicha filtr."""
+    words = query.lower().split()
+    if not words:
+        return []
+    lookup = {m.lower(): m for m in await _makes()}
+    make = rest = None
+    for n in range(min(3, len(words)), 0, -1):
+        cand = " ".join(words[:n])
+        if cand in lookup:
+            make, rest = lookup[cand], words[n:]
+            break
+    if make is None:
+        return []
+    payload = await _get_json(f"{_VPIC}/GetModelsForMake/{make}", {"format": "json"})
+    models = sorted({str(r.get("Model_Name") or "").strip() for r in (payload or {}).get("Results") or []} - {""})
+    if rest:
+        models = [m for m in models if all(w in m.lower() for w in rest)]
+    pretty = _pretty_make(make)
+    return [
+        _item("car", f"{pretty} {model}", pretty, "Car", {"make": pretty, "model": model})
+        for model in models[:limit]
+    ]
+
+
+def _car_profile(node: dict[str, Any]) -> dict[str, Any]:
+    name = f"{node['make']} {node['model']}"
+    return {
+        "character_name": name[:128],
+        "description": f"{name} — {node['make']} avtomobil markasining modeli.",
+        "aliases": list(dict.fromkeys([name, str(node["model"])])),
+        "facts": [{"label": "Marka", "value": str(node["make"])}, {"label": "Model", "value": str(node["model"])}],
+        "language": "uz",
+        "source": "NHTSA vPIC",
+    }
+
+
+# ------------------------------------------------------------------ umumiy kirish
+async def search_external(provider: str, name: str) -> list[dict[str, Any]]:
+    if provider == "football":
+        return await search_footballers(name)
+    if provider == "car":
+        return await search_cars(name)
+    return []
+
+
+async def build_external_profile(item: dict[str, Any]) -> dict[str, Any]:
+    if item.get("provider") == "car":
+        return _car_profile(item["node"])
+    return await _football_profile(item["node"])
+
+
+# ------------------------------------------------------------------ CAS
+async def check_cas(user_id: int) -> Optional[dict[str, Any]]:
+    """{"banned": bool, "offenses": int}; tekshirib bo'lmasa None."""
+    now = time.monotonic()
+    hit = _cas_cache.get(int(user_id))
+    if hit and now < hit[0]:
+        return hit[1]
+    try:  # admin oynasi kutib qolmasin
+        payload = await asyncio.wait_for(_get_json(_CAS, {"user_id": int(user_id)}), timeout=3)
+    except asyncio.TimeoutError:
+        payload = None
+    if len(_cas_cache) > 2000:
+        _cas_cache.clear()
+    if payload is None:
+        _cas_cache[int(user_id)] = (now + 120, None)  # ishlamayotgan API har safar kuttirmasin
+        return None
+    result = {"banned": bool(payload.get("ok")), "offenses": int(((payload.get("result") or {}).get("offenses")) or 0)}
+    _cas_cache[int(user_id)] = (now + _CAS_TTL, result)
+    return result
+
+
+def cas_line(result: Optional[dict[str, Any]]) -> str:
+    if result is None:
+        return "🛡 CAS: tekshirib bo‘lmadi"
+    if result["banned"]:
+        return f"🚨 CAS: spammerlar bazasida ({result['offenses']} ta shikoyat)"
+    return "🛡 CAS: toza"

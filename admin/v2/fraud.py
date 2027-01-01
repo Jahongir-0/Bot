@@ -14,6 +14,7 @@ from database.session import get_session
 from models.base import utcnow
 from models.group import Group
 from models.user import User
+from services.external_lookup import cas_line, check_cas
 from services.fraud_guard_service import FraudGuardService
 from services.group_policy_service import GroupPolicyService
 from services.security_backup_service import SecurityBackupService
@@ -108,6 +109,7 @@ async def cb_fraud(callback: CallbackQuery, callback_data: AdmV2Cb, state: FSMCo
         if group is None:
             await callback.answer("Guruh topilmadi.", show_alert=True)
             return
+        cas = await check_cas(adder.telegram_id) if adder else None
         fl = flags.get(str(tid), {})
         lines = [
             f"🚩 <b>{esc(group.title)}</b>\n━━━━━━━━━━━━━━━",
@@ -116,6 +118,8 @@ async def cb_fraud(callback: CallbackQuery, callback_data: AdmV2Cb, state: FSMCo
             f"📌 Holat: <b>{STATUS_LBL.get(fl.get('status'), 'belgilanmagan')}</b> · ball: {fl.get('score', '—')}",
             f"🎁 Mukofot berilganmi: {'ha' if group.add_reward_claimed else 'yo‘q'}",
         ]
+        if adder:
+            lines.append(cas_line(cas))
         for r in fl.get("reasons", []):
             lines.append(f"• {esc(r)}")
         b = InlineKeyboardBuilder()

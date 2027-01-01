@@ -28,6 +28,7 @@ from models.transaction import CoinTransaction
 from models.user import User
 from services.admin_service import AdminService
 from services.community_service import CommunityService
+from services.external_lookup import cas_line, check_cas
 from services.security_backup_service import SecurityBackupService
 from utils.callback_data import AdminCb
 from utils.constants import PAGE_SIZE, get_rarity_meta
@@ -223,6 +224,7 @@ async def _render_admin_user(target, admin_tg_id: int, target_user_id: int) -> N
             )
         ).scalars().all()
 
+    cas_str = cas_line(await check_cas(user.telegram_id))
     if user.is_banned:
         if user.ban_until:
             ban_str = f"⏱ Vaqtli ban ({fmt_tashkent(user.ban_until)} gacha (Toshkent vaqti))"
@@ -250,7 +252,7 @@ async def _render_admin_user(target, admin_tg_id: int, target_user_id: int) -> N
     text = (
         "👤 <b>USER BOSHQARUVI</b>\n\n"
         f"<b>{esc(user.display_name)}</b> · <code>{user.telegram_id}</code>\n"
-        f"{ban_str} · {vip_str}\n\n"
+        f"{ban_str} · {vip_str}\n{cas_str}\n\n"
         "<blockquote>"
         f"🪙 Coin: <b>{fmt_coins(user.coins)}</b> · band: {fmt_coins(user.locked_coins)}\n"
         f"🎴 Karta: <b>{user.total_cards}</b> · xil: <b>{user.unique_cards}</b>\n"
