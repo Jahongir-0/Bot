@@ -6,7 +6,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from models.card import Card
 from models.user_card import UserCard
-from utils.constants import get_rarity_aliases, get_rarity_meta, list_rarities
+from utils.constants import MEDIA_GROUPS, get_rarity_aliases, get_rarity_meta, list_rarities, media_group_types
 from utils.grouping import anime_key, character_key, get_anime_key_of, get_character_key_of, get_group_reps
 
 
@@ -441,16 +441,8 @@ class CollectionService:
             .join(Card, Card.id == UserCard.card_id)
             .where(UserCard.user_id == user_id)
         )
-        if filter_tab == "anime":
-            cond = Card.media_type == "Anime"
-        elif filter_tab == "manga":
-            cond = Card.media_type.in_(["Manga", "Manhwa", "Manhua"])
-        elif filter_tab == "movie":
-            cond = Card.media_type.in_(["Movie", "TV Series"])
-        elif filter_tab == "cartoon":
-            cond = Card.media_type.in_(["Cartoon", "Comic"])
-        elif filter_tab == "other":
-            cond = Card.media_type == "Other"
+        if filter_tab in MEDIA_GROUPS:
+            cond = Card.media_type.in_(media_group_types(filter_tab))
         elif filter_tab in ("event", "limited"):
             cond = Card.is_event_card.is_(True)
         elif filter_tab == "favorites":

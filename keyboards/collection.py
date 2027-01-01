@@ -8,7 +8,7 @@ from models.card import Card
 from models.user_card import UserCard
 from services.collection_service import AnimeSection, CardVariant, CharacterSection, CharacterStack
 from utils.callback_data import AucCb, CollectionCb, NavCb, OfferCb, WishCb, GiveCb
-from utils.constants import get_rarity_meta, list_rarities
+from utils.constants import MEDIA_GROUPS, get_rarity_meta, list_rarities, media_group_button
 from utils.formatting import level_badge, event_tag
 
 # Callback data 64 baytdan oshmasligi va ':' belgisini o'z ichiga olmasligi shart,
@@ -87,13 +87,10 @@ def v2_collection_list_kb(
     builder = InlineKeyboardBuilder()
     tabs = [
         ("all", "Hammasi"),
-        ("anime", "Anime"),
-        ("manga", "Manga"),
-        ("movie", "Kino"),
-        ("cartoon", "Multfilm"),
-        ("event", "Event"),
-        ("limited", "Limitli"),
+        ("event", "🎯 Event"),
+        ("limited", "💎 Limitli"),
         ("favorites", "❤️ Sevimli"),
+        *[(key, media_group_button(key)) for key in MEDIA_GROUPS],
     ]
     for i in range(0, len(tabs), 4):
         builder.row(

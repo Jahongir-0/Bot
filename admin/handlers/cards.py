@@ -27,7 +27,7 @@ from services.settings_service import SettingsService
 from utils import admin_nav
 from utils.card_text import same_character
 from utils.callback_data import AdmV2Cb, AdminCb
-from utils.constants import MEDIA_TYPES
+from utils.constants import MEDIA_TYPES, media_type_button
 from utils.formatting import esc, format_card_block, format_drop_message
 from utils.image_check import ERR_FORMAT, validate_image_url
 from utils.tg_helpers import NotCommandFilter, edit_or_answer, get_bot_username, send_card_message
@@ -222,7 +222,7 @@ def _media_type_pick_kb(owner_id: int) -> InlineKeyboardMarkup:
         builder.row(
             *[
                 InlineKeyboardButton(
-                    text=mt,
+                    text=media_type_button(mt),
                     callback_data=AdminCb(owner_id=owner_id, section="cards", action="add_mtype", extra=mt).pack(),
                 )
                 for mt in MEDIA_TYPES[i : i + 3]

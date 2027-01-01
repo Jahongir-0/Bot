@@ -26,7 +26,7 @@ from utils.callback_data import (
     WishCb,
 )
 from keyboards.panel import ROOT_CATEGORIES, panel_kb, visible_items
-from utils.constants import ADMIN_PERMISSION_SECTIONS, MEDIA_TYPES, PROFILE_BACKGROUNDS, PROFILE_FRAMES, get_pack_configs, get_rarity_meta, get_runtime_ranks
+from utils.constants import ADMIN_PERMISSION_SECTIONS, MEDIA_GROUPS, MEDIA_TYPES, media_group_button, media_type_button, PROFILE_BACKGROUNDS, PROFILE_FRAMES, get_pack_configs, get_rarity_meta, get_runtime_ranks
 
 
 def admin_v2_home_kb(owner_id: int, allowed_sections: Set[str]) -> InlineKeyboardMarkup:
@@ -91,18 +91,15 @@ def _view_tabs_rows(builder: InlineKeyboardBuilder, owner_id: int, active_tab: s
     tabs = [
         ("sent_group", "Tushganlar"),
         ("not_sent", "Tushmaganlar"),
-        ("anime", "Anime"),
-        ("manga", "Manga"),
-        ("movie", "Kino"),
-        ("cartoon", "Multfilm"),
-        ("event", "Event"),
-        ("other", "Boshqa"),
+        *[(key, media_group_button(key)) for key in MEDIA_GROUPS if key != "other"],
+        ("event", "🎯 Event"),
+        ("other", "📦 Boshqa"),
         ("all", "Barchasi"),
     ]
     for i in range(0, len(tabs), 3):
         row_btns = []
         for k, lbl in tabs[i : i + 3]:
-            if k in ("anime", "manga", "movie", "cartoon"):
+            if k in MEDIA_GROUPS and k != "other":
                 cb = AdmV2Cb(owner_id=owner_id, sec="cards", act="titles", ext=k, p=1).pack()
             else:
                 cb = AdmV2Cb(owner_id=owner_id, sec="cards", act="view_tabs", ext=k, p=1).pack()
@@ -143,8 +140,9 @@ def admin_v2_view_cards_kb(
         for prefix, label in (("pm", "🎬 Tur"), ("pr", "⭐ Rank"), ("pe", "🎯 Event turi"))
     ])
     if tab.startswith("pm."):
-        for i in range(0, 5, 3):
-            options = [("anime", "Anime"), ("manga", "Manga"), ("movie", "Kino"), ("cartoon", "Multfilm"), ("other", "Boshqa")][i:i + 3]
+        media_options = [(key, media_group_button(key)) for key in MEDIA_GROUPS]
+        for i in range(0, len(media_options), 3):
+            options = media_options[i:i + 3]
             b.row(*[InlineKeyboardButton(
                 text=label,
                 callback_data=AdmV2Cb(owner_id=owner_id, sec="cards", act="view_tabs", ext=key, p=1).pack(),
@@ -1243,7 +1241,7 @@ def support_ticket_detail_kb(owner_id: int, ticket: SupportTicket) -> InlineKeyb
 def suggest_media_kb(owner_id: int) -> InlineKeyboardMarkup:
     b = InlineKeyboardBuilder()
     btns = [
-        InlineKeyboardButton(text=m, callback_data=SuggestCb(owner_id=owner_id, act="med", ext=m[:16]).pack())
+        InlineKeyboardButton(text=media_type_button(m), callback_data=SuggestCb(owner_id=owner_id, act="med", ext=m[:16]).pack())
         for m in MEDIA_TYPES
     ]
     for i in range(0, len(btns), 3):

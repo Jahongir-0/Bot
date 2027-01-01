@@ -76,7 +76,7 @@ def build_ai_prompt() -> str:
         ranges = [f"{round(i * step)}–{round((i + 1) * step) - (0 if i == n - 1 else 1)}" for i in range(n)]
     rank_block = "\n".join(f"{rid} = {name}  →  {rng} ball" for (rid, name), rng in zip(table, ranges))
     media = ", ".join(MEDIA_TYPES)
-    return f"""Sen anime/manga karta kolleksiyasi kuratorisan. Men sanga personaj rasmlarini yuboraman.
+    return f"""Sen anime, manga, kino, o'yin, futbol, mashina va boshqa mavzulardagi karta kolleksiyasi kuratorisan. Men sanga personaj rasmlarini yuboraman.
 Internetda (Google) qidirib har bir personajni aniq top va karta ma'lumotlari bilan JSON fayl tuzib ber.
 
 QOIDALAR
@@ -96,7 +96,7 @@ Rasmning hamma narsasiga e'tibor ber, to'liq o'rganib chiq: rasm sifati va tiniq
 • Dizayn, poza, personajning ko'rinishi — 20
 • Fon va kompozitsiyaning yoqimliligi — 15
 • Personajning mashhurligi va sevilishi — 20
-• Asar (anime/manga) mashhurligi — 15
+• Asar/mavzu (anime, futbol, mashina va h.k.) mashhurligi — 15
 • Odamlarga yoqishi va noyobligi (kolleksiya qiymati) — 5
 Ballga qarab rank ber (yuqori ranklarni kam, pastkilarni ko'p ber):
 {rank_block}

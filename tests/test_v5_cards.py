@@ -12,3 +12,14 @@ def test_uzbek_detection():
     assert _looks_uzbek("U anime qahramoni bo‘lib, do‘stlari bilan yashaydi.")
     assert _looks_uzbek("Satoru kuchli sehrgar va maktabda o'qituvchi, uning kuchi cheksiz.")
     assert not _looks_uzbek("He is a sorcerer and the teacher of the school.")
+
+
+def test_media_groups_cover_all_types_and_new_topics():
+    from services.card_import_utils import _MEDIA_LOOKUP
+    from utils.constants import MEDIA_GROUPS, MEDIA_TYPES, media_group_of
+
+    assert len(MEDIA_TYPES) == len(set(MEDIA_TYPES))
+    assert all(media_group_of(t) in MEDIA_GROUPS for t in MEDIA_TYPES)
+    assert media_group_of("Football") == "football" and media_group_of("Car") == "car"
+    assert media_group_of("Manhwa") == "manga"
+    assert _MEDIA_LOOKUP["futbol"] == "Football" and _MEDIA_LOOKUP["mashina"] == "Car"

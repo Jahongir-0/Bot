@@ -37,7 +37,7 @@ from services.event_service import EventService
 from services.gameplay_service import GameplayService
 from utils import admin_nav
 from utils.callback_data import AdmV2Cb, AdminCb
-from utils.constants import MEDIA_TYPES, PAGE_SIZE, get_rarity_meta, get_runtime_ranks
+from utils.constants import MEDIA_GROUPS, MEDIA_TYPES, PAGE_SIZE, media_type_button, get_rarity_meta, get_runtime_ranks
 from utils.formatting import esc, format_card_about, format_card_block
 from utils.image_check import validate_image_url
 from utils.tg_helpers import NotCommandFilter, edit_or_answer, is_super_admin, safe_delete, send_card_message
@@ -85,12 +85,8 @@ _TAB_TITLES = {
     "not_sent": "HALI TUSHMAGANLAR (guruhga tashlanmagan)",
     "owned": "FOYDALANUVCHILARDA BOR KARTALAR",
     "in_auction": "AUKSIONDA TURGAN KARTALAR",
-    "anime": "ANIME KARTALARI",
-    "manga": "MANGA / MANHWA / MANHUA",
-    "movie": "KINO / SERIAL",
-    "cartoon": "MULTFILM / KOMIKS",
+    **{key: f"{g.label.upper()} KARTALARI" for key, g in MEDIA_GROUPS.items()},
     "event": "EVENT KARTALARI",
-    "other": "BOSHQA KARTALAR",
     "deleted": "O‘CHIRILGAN KARTALAR",
     "all": "BARCHA KARTALAR",
     "unowned": "HECH KIMDA YO‘Q KARTALAR (egasiz)",
@@ -1111,7 +1107,7 @@ async def cb_v2_edit_field_start(callback: CallbackQuery, callback_data: AdmV2Cb
     if field == "mtype":
         b = InlineKeyboardBuilder()
         for i in range(0, len(MEDIA_TYPES), 3):
-            b.row(*[InlineKeyboardButton(text=m, callback_data=AdmV2Cb(owner_id=callback.from_user.id, sec="cards", act="set_mtype", tid=cid, ext=m).pack()) for m in MEDIA_TYPES[i : i + 3]])
+            b.row(*[InlineKeyboardButton(text=media_type_button(m), callback_data=AdmV2Cb(owner_id=callback.from_user.id, sec="cards", act="set_mtype", tid=cid, ext=m).pack()) for m in MEDIA_TYPES[i : i + 3]])
         b.row(InlineKeyboardButton(text="⬅️ Orqaga", callback_data=AdmV2Cb(owner_id=callback.from_user.id, sec="cards", act="edit_pick", tid=cid).pack()))
         await edit_or_answer(callback, "🎬 Yangi Media Type tanlang:", reply_markup=b.as_markup())
         return

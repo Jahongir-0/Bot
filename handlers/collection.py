@@ -30,7 +30,7 @@ from services.market_service import MarketService
 from services.settings_service import SettingsService
 from services.user_service import UserService
 from utils.callback_data import CollectionCb, NavCb
-from utils.constants import MAX_CARD_PRICE, MIN_CARD_PRICE, PAGE_SIZE, get_rarity_meta, sync_runtime_ranks
+from utils.constants import MAX_CARD_PRICE, MEDIA_GROUPS, MIN_CARD_PRICE, PAGE_SIZE, get_rarity_meta, sync_runtime_ranks
 from utils.constants import get_rank_name_by_order
 from utils.elements import element_label
 from utils.formatting import level_frame, esc, event_tag, fmt_coins, format_card_about, format_collection_summary
@@ -95,7 +95,10 @@ async def cb_v2_collection_list(callback: CallbackQuery, callback_data: Collecti
             rows, total = await CollectionService.get_filtered_user_cards(
                 session, db_user.id, filter_tab=filter_tab, sort_by=sort_by, page=1, page_size=PAGE_SIZE
             )
-    tab_names = {"all": "Hammasi", "anime": "Anime", "manga": "Manga", "movie": "Kino", "cartoon": "Multfilm", "event": "Event", "limited": "Limitli", "favorites": "Sevimlilar"}
+    tab_names = {
+        "all": "Hammasi", "event": "Event", "limited": "Limitli", "favorites": "Sevimlilar",
+        **{key: g.label for key, g in MEDIA_GROUPS.items()},
+    }
     pages = max(1, (total + PAGE_SIZE - 1) // PAGE_SIZE)
     lines = [
         f"🗂 <b>KARTALARIM · {tab_names.get(filter_tab, filter_tab.title())}</b>",

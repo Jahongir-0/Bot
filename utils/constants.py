@@ -13,19 +13,57 @@ class Rarity(str, Enum):
     ETERNAL = "Eternal"
 
 
-MEDIA_TYPES: List[str] = [
-    "Anime",
-    "Manga",
-    "Manhwa",
-    "Manhua",
-    "Comic",
-    "Cartoon",
-    "Movie",
-    "TV Series",
-    "Other",
-]
+@dataclass(frozen=True)
+class MediaGroup:
+    key: str
+    label: str
+    emoji: str
+    types: Tuple[str, ...]
 
-MANGA_UNIFIED_TYPES: Tuple[str, ...] = ("Manga", "Manhwa", "Manhua")
+
+# Media turlarining YAGONA manbasi: yangi tur/bo'lim shu yerga qo'shiladi, qolgan hamma joy (filtrlar, tugmalar,
+# admin paneli, JSON import, webapp) shu ro'yxatdan olinadi.
+MEDIA_GROUPS: Dict[str, MediaGroup] = {
+    g.key: g
+    for g in (
+        MediaGroup("anime", "Anime", "🎌", ("Anime",)),
+        MediaGroup("manga", "Manga", "📖", ("Manga", "Manhwa", "Manhua")),
+        MediaGroup("movie", "Kino", "🎬", ("Movie", "TV Series")),
+        MediaGroup("cartoon", "Multfilm", "🧸", ("Cartoon", "Comic")),
+        MediaGroup("game", "O‘yin", "🎮", ("Game",)),
+        MediaGroup("football", "Futbol", "⚽", ("Football",)),
+        MediaGroup("car", "Mashina", "🏎", ("Car",)),
+        MediaGroup("sport", "Sport", "🏅", ("Sport",)),
+        MediaGroup("music", "Musiqa", "🎵", ("Music",)),
+        MediaGroup("celebrity", "Mashhurlar", "🌟", ("Celebrity",)),
+        MediaGroup("other", "Boshqa", "📦", ("Other",)),
+    )
+}
+
+MEDIA_TYPES: List[str] = [t for g in MEDIA_GROUPS.values() for t in g.types]
+
+MANGA_UNIFIED_TYPES: Tuple[str, ...] = MEDIA_GROUPS["manga"].types
+
+_MEDIA_TYPE_GROUP: Dict[str, str] = {t: g.key for g in MEDIA_GROUPS.values() for t in g.types}
+
+
+def media_group_types(group: str) -> List[str]:
+    g = MEDIA_GROUPS.get(group)
+    return list(g.types) if g else []
+
+
+def media_group_of(media_type: str) -> str:
+    return _MEDIA_TYPE_GROUP.get(media_type, "other")
+
+
+def media_group_button(group: str) -> str:
+    g = MEDIA_GROUPS[group]
+    return f"{g.emoji} {g.label}"
+
+
+def media_type_button(media_type: str) -> str:
+    return f"{MEDIA_GROUPS[media_group_of(media_type)].emoji} {media_type}"
+
 
 CARD_STATES: List[str] = [
     "UNRELEASED",

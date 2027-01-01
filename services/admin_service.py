@@ -15,7 +15,7 @@ from models.user import User
 from models.user_card import UserCard
 from services.user_service import InsufficientCoinsError, UserService
 from utils.grouping import anime_key, character_key, get_anime_key_of, get_character_key_of, get_group_reps
-from utils.constants import list_rarities
+from utils.constants import MEDIA_GROUPS, list_rarities, media_group_types
 
 
 class AdminService:
@@ -712,13 +712,7 @@ class AdminService:
         ).all()
         return list(rows)
 
-    _MEDIA_GROUPS = {
-        "anime": ["Anime"],
-        "manga": ["Manga", "Manhwa", "Manhua"],
-        "movie": ["Movie", "TV Series"],
-        "cartoon": ["Cartoon", "Comic"],
-        "other": ["Other"],
-    }
+    _MEDIA_GROUPS = {key: list(g.types) for key, g in MEDIA_GROUPS.items()}
 
     @staticmethod
     async def _card_tab_conds(session: AsyncSession, tab: str) -> list:
@@ -952,14 +946,8 @@ class AdminService:
     ) -> Tuple[List[Tuple[int, str, int]], int]:
         """Media nomlari card soni bo'yicha kamayish tartibida: [(rep_id, title, count)]."""
         conds = [Card.is_deleted.is_(False)]
-        if media_group == "manga":
-            conds.append(Card.media_type.in_(["Manga", "Manhwa", "Manhua"]))
-        elif media_group == "anime":
-            conds.append(Card.media_type == "Anime")
-        elif media_group == "movie":
-            conds.append(Card.media_type.in_(["Movie", "TV Series"]))
-        elif media_group == "cartoon":
-            conds.append(Card.media_type.in_(["Cartoon", "Comic"]))
+        if media_group in MEDIA_GROUPS:
+            conds.append(Card.media_type.in_(media_group_types(media_group)))
 
         rows = (
             await session.execute(
@@ -985,14 +973,8 @@ class AdminService:
         if a_key is None:
             return "", [], 0
         conds = [Card.is_deleted.is_(False), anime_key() == a_key]
-        if media_group == "manga":
-            conds.append(Card.media_type.in_(["Manga", "Manhwa", "Manhua"]))
-        elif media_group == "anime":
-            conds.append(Card.media_type == "Anime")
-        elif media_group == "movie":
-            conds.append(Card.media_type.in_(["Movie", "TV Series"]))
-        elif media_group == "cartoon":
-            conds.append(Card.media_type.in_(["Cartoon", "Comic"]))
+        if media_group in MEDIA_GROUPS:
+            conds.append(Card.media_type.in_(media_group_types(media_group)))
 
         total = int((await session.execute(select(func.count(Card.id)).where(*conds))).scalar_one() or 0)
         offset = (max(1, page) - 1) * page_size

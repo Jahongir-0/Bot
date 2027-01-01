@@ -20,7 +20,16 @@ FIELD_ALIASES: Dict[str, Tuple[str, ...]] = {
 }
 
 _MEDIA_LOOKUP = {m.lower(): m for m in MEDIA_TYPES}
-_MEDIA_LOOKUP.update({"tv": "TV Series", "series": "TV Series", "tvseries": "TV Series", "film": "Movie", "kino": "Movie", "comics": "Comic"})
+_MEDIA_LOOKUP.update({
+    "tv": "TV Series", "series": "TV Series", "tvseries": "TV Series", "serial": "TV Series",
+    "film": "Movie", "kino": "Movie", "comics": "Comic", "multfilm": "Cartoon",
+    "futbol": "Football", "soccer": "Football", "footballer": "Football",
+    "mashina": "Car", "avto": "Car", "auto": "Car", "cars": "Car", "automobile": "Car",
+    "oyin": "Game", "games": "Game", "videogame": "Game",
+    "musiqa": "Music", "singer": "Music", "artist": "Music",
+    "mashhur": "Celebrity", "mashhurlar": "Celebrity", "celebrities": "Celebrity", "star": "Celebrity",
+    "boshqa": "Other",
+})
 
 
 def rank_table() -> List[Tuple[int, str]]:
