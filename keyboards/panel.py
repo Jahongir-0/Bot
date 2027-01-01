@@ -11,6 +11,7 @@ from typing import Callable, Dict, List, Optional, Set, Tuple
 from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
 
 from admin.permissions import perm_ok, required_perm
+from services.admin_staff_logic import PROFESSIONS
 from aiogram.utils.keyboard import InlineKeyboardBuilder
 
 from utils.callback_data import AdminCb, AdmV2Cb, NavCb, SuggestCb
@@ -37,10 +38,7 @@ def _suggest() -> CbFn:
 
 # Har bir tugma faqat BITTA bo‘limda turadi; uchinchi qiymat — ko‘rish huquqlari (bittasi yetarli).
 PANEL: Dict[str, dict] = {
-    "cards_evt": {
-        "title": "🎴 KARTALAR",
-        "desc": "➕ qo‘shish · 📋 ro‘yxat va 🔍 qidirish (karta ichida tahrirlash, o‘chirish)\n⭐ ranklar · 📈 daraja va narx · 💪 kuch · 🔮 birlashtirish",
-        "parent": None,
+    "card_master": {
         "items": [
             ("➕ Karta qo‘shish", _v2("cards", "add_menu"), ("cards.add",)),
             ("📋 Kartalar ro‘yxati", _v2("cards", "view_start", ext="sent_group", p=1), ("cards.view",)),
@@ -55,10 +53,7 @@ PANEL: Dict[str, dict] = {
             ("🔮 Birlashtirish", _v2("crules", ext="merge"), ("cards.level",)),
         ],
     },
-    "drop": {
-        "title": "📡 DROP VA EVENT",
-        "desc": "Kartalar guruhlarga qachon, qaysi rankda va qancha tushishi.",
-        "parent": None,
+    "drop_architect": {
         "items": [
             ("📡 Drop qoidalari", _old("settings", "drop_rules"), ("settings.drop_rules",)),
             ("🎲 Rank bo‘yicha tushish", _v2("crules", ext="drop"), ("cards.drop",)),
@@ -68,28 +63,30 @@ PANEL: Dict[str, dict] = {
             ("🎉 Event", _old("evt", "menu"), ("events",)),
         ],
     },
-    "coin": {
-        "title": "💰 IQTISOD",
-        "desc": "Coin kirim-chiqimi: komissiya, bonuslar, savdo, VIP va Stars.",
-        "parent": None,
+    "group_guardian": {
         "items": [
-            ("💸 Komissiya", _v2("econ", "comm"), ("settings.commission",)),
-            ("🏛 Bot Market", _v2("econ", "bs"), ("settings.botmarket",)),
-            ("🔨 Auksion", _v2("auction"), ("auction",)),
-            ("🤝 Coin yuborish", _old("settings", "cg_menu"), ("settings.coin_gift",)),
-            ("💰 Ko‘pchilikka coin", _v2("bulkcoin"), ("users.balance",)),
-            ("🎁 Kunlik bonus", _old("settings", "daily_menu"), ("settings.daily",)),
-            ("💤 Passiv daromad", _v2("passive"), ("settings.passive",)),
-            ("🤝 Bonus va mukofotlar", _old("settings", "rewards_menu"), ("settings.rewards",)),
-            ("📦 Paket limiti", _old("settings", "pack_limit"), ("settings.pack",)),
-            ("💎 VIP", _old("settings", "vip_menu"), ("settings.vip",)),
-            ("⭐ Stars", _old("stars", "list"), ("stars",)),
+            ("🏘 Guruhlar", _v2("grp"), ("groups.drop_settings", "groups.message", "groups.block", "groups.remove")),
+            ("📣 Majburiy obuna", _v2("channels"), ("channels",)),
+            ("📢 Kanal va jamoa markazi", _v2("chub"), ("channels",)),
+            ("🔗 Referal", _v2("ref"), ("users.referral",)),
+            ("👋 Kirish matni", _old("settings", "welcome_edit"), ("settings.welcome",)),
         ],
     },
-    "gameplay": {
-        "title": "🎮 O‘YINLAR",
-        "desc": "Viktorina, mini-o‘yinlar, jang va mavsum sovrinlari.",
-        "parent": None,
+    "user_warden": {
+        "items": [
+            ("👤 Foydalanuvchilar", _old("users", "menu"), ("users.view", "users.balance", "users.ban", "users.cards", "users.vip", "users.message")),
+            ("🔐 Xavfsizlik", _v2("security"), ("security.ban", "security.maintenance", "security.resolve", "security.audit")),
+            ("🚩 Soxta guruh himoyasi", _v2("fraud"), ("security.fraud",)),
+        ],
+    },
+    "support_envoy": {
+        "items": [
+            ("💬 Murojaatlar", _v2("support"), ("support",)),
+            ("📢 Xabar yuborish", _v2("message"), ("message",)),
+            ("📣 Reklama", _v2("reklama"), ("reklama",)),
+        ],
+    },
+    "quiz_master": {
         "items": [
             ("🧠 Viktorina", _v2("quiz"), ("quiz",)),
             ("🎮 Mini-o‘yinlar", _v2("games"), ("games",)),
@@ -98,66 +95,41 @@ PANEL: Dict[str, dict] = {
             ("🎴 Mavsum sovrin kartalari", _v2("sprize"), ("season.prizes",)),
         ],
     },
-    "community": {
-        "title": "👥 FOYDALANUVCHILAR",
-        "desc": "Foydalanuvchi va guruhlarni boshqarish, majburiy obuna va referal.",
-        "parent": None,
+    "economist": {
         "items": [
-            ("👤 Foydalanuvchilar", _old("users", "menu"), ("users.view", "users.balance", "users.ban", "users.cards", "users.vip", "users.message")),
-            ("🏘 Guruhlar", _v2("grp"), ("groups.drop_settings", "groups.message", "groups.block", "groups.remove")),
-            ("📣 Majburiy obuna", _v2("channels"), ("channels",)),
-            ("📢 Kanal va jamoa markazi", _v2("chub"), ("channels",)),
-            ("🔗 Referal", _v2("ref"), ("users.referral",)),
-            ("👋 Kirish matni", _old("settings", "welcome_edit"), ("settings.welcome",)),
+            ("💸 Komissiya", _v2("econ", "comm"), ("settings.commission",)),
+            ("🤝 Coin yuborish", _old("settings", "cg_menu"), ("settings.coin_gift",)),
+            ("💰 Ko‘pchilikka coin", _v2("bulkcoin"), ("users.balance",)),
+            ("🎁 Kunlik bonus", _old("settings", "daily_menu"), ("settings.daily",)),
+            ("🤝 Bonus va mukofotlar", _old("settings", "rewards_menu"), ("settings.rewards",)),
+            ("💤 Passiv daromad", _v2("passive"), ("settings.passive",)),
+            ("📦 Paket limiti", _old("settings", "pack_limit"), ("settings.pack",)),
+            ("💎 VIP", _old("settings", "vip_menu"), ("settings.vip",)),
+            ("⭐ Stars", _old("stars", "list"), ("stars",)),
+            ("🏛 Bot Market", _v2("econ", "bs"), ("settings.botmarket",)),
+            ("🔨 Auksion", _v2("auction"), ("auction",)),
         ],
     },
-    "comms": {
-        "title": "📣 ALOQA",
-        "desc": "Murojaatlarga javob, hammaga xabar va reklama.",
-        "parent": None,
-        "items": [
-            ("💬 Murojaatlar", _v2("support"), ("support",)),
-            ("📢 Xabar yuborish", _v2("message"), ("message",)),
-            ("📣 Reklama", _v2("reklama"), ("reklama",)),
-        ],
-    },
-    "history": {
-        "title": "📊 HISOBOTLAR",
-        "desc": "Kim nima qilgani, savdolar va statistika.",
-        "parent": None,
+    "co_admin": {
         "items": [
             ("📜 Tarix va savdolar", _v2("hist"), ("history",)),
             ("📊 Statistika", _v2("hist", "stat"), ("stats",)),
             ("📈 Faollik", _v2("report"), ("report",)),
             ("📋 Admin jurnali", _v2("logs"), ("logs",)),
-        ],
-    },
-    "system": {
-        "title": "⚙️ TIZIM",
-        "desc": "Texnik rejim, adminlar ko‘rinishi, himoya va zaxira nusxa.",
-        "parent": None,
-        "items": [
             ("⚙️ Tizim sozlamalari", _v2("sys"), ("settings.maintenance", "settings.ranking")),
             ("👁 Adminlar ko‘rinishi", _v2("vis"), ("admins",)),
-            ("🔐 Xavfsizlik", _v2("security"), ("security.ban", "security.maintenance", "security.resolve", "security.audit")),
-            ("🚩 Soxta guruh himoyasi", _v2("fraud"), ("security.fraud",)),
             ("💾 Zaxira nusxa", _v2("memory"), ("memory",)),
         ],
     },
 }
 
-# Bosh admin ekranidagi toifalar: (kalit, sarlavha, kamida bittasi kerak bo‘lgan ruxsatlar)
+# Bo‘lim nomi va izohi kasb ta’rifidan olinadi (bitta manba)
+for _key, _menu in PANEL.items():
+    _p = PROFESSIONS[_key]
+    _menu["title"] = f"{_p.emoji} {_p.name.upper()}"
+    _menu["parent"] = None
 
-ROOT_CATEGORIES: List[Tuple[str, str]] = [
-    ("cards_evt", "🎴 Kartalar"),
-    ("drop", "📡 Drop va event"),
-    ("coin", "💰 Iqtisod"),
-    ("gameplay", "🎮 O‘yinlar"),
-    ("community", "👥 Foydalanuvchilar"),
-    ("comms", "📣 Aloqa"),
-    ("history", "📊 Hisobotlar"),
-    ("system", "⚙️ Tizim"),
-]
+ROOT_CATEGORIES: List[Tuple[str, str]] = [(key, f"{PROFESSIONS[key].emoji} {PROFESSIONS[key].name}") for key in PANEL]
 
 
 def visible_items(key: str, allowed: Optional[Set[str]]) -> list:
@@ -187,11 +159,10 @@ def button_allowed(data: str, allowed: Set[str]) -> bool:
 
 
 def panel_text(key: str, stats: Optional[List[str]] = None) -> str:
-    m = PANEL[key]
-    lines = [f"<b>{m['title']}</b>", "━━━━━━━━━━━━━━━"]
+    lines = [f"<b>{PANEL[key]['title']}</b>", "━━━━━━━━━━━━━━━"]
     if stats:
         lines += ["<blockquote>" + "\n".join(stats) + "</blockquote>"]
-    lines += [f"<i>{m['desc']}</i>", "", "👇 Tanlang:"]
+    lines += [f"<i>{PROFESSIONS[key].desc}</i>", "", "👇 Tanlang:"]
     return "\n".join(lines)
 
 

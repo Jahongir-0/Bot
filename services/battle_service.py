@@ -42,6 +42,24 @@ DEFAULT_CFG: Dict[str, Any] = {
 TEAM_SIZE = 3
 
 
+def today_key() -> str:
+    """Toshkent kuni: kunlik limit soat 00:00 da yangilanadi (avval 05:00 da yangilanardi)."""
+    from datetime import timedelta as _td, timezone as _tz
+
+    return utcnow().astimezone(_tz(_td(hours=5))).date().isoformat()
+
+
+def rank_fighters(rows) -> list:
+    """rows: [(user, jang holati)]. Jang qilganlar: reyting, keyin g'alaba ko'p, mag'lubiyat kam."""
+    fought = [
+        (int(b.get("rating") or 0), int(b.get("wins") or 0), int(b.get("losses") or 0), user)
+        for user, b in rows
+        if isinstance(b, dict) and int(b.get("wins") or 0) + int(b.get("losses") or 0) > 0
+    ]
+    fought.sort(key=lambda x: (-x[0], -x[1], x[2], x[3].id))
+    return fought
+
+
 def week_key() -> str:
     """Toshkent vaqti bo'yicha hafta belgisi (haftalik turnir uchun)."""
     from datetime import timedelta as _td, timezone as _tz
@@ -78,7 +96,7 @@ class BattleService:
     def state(user: User) -> Dict[str, Any]:
         st = user.stats if isinstance(user.stats, dict) else {}
         b = dict(st.get("battle") or {})
-        today = utcnow().date().isoformat()
+        today = today_key()
         if b.get("day") != today:
             b = {**b, "day": today, "fights": 0, "uses": {}}
         if b.get("week") != week_key():  # yangi hafta: haftalik g'alabalar nolga tushadi
@@ -97,6 +115,18 @@ class BattleService:
         st = dict(user.stats) if isinstance(user.stats, dict) else {}
         st["battle"] = b
         user.stats = st
+
+    @staticmethod
+    async def leaderboard(session: AsyncSession) -> list:
+        """Bot va WebApp uchun bitta reyting: [(reyting, g'alaba, mag'lubiyat, User)]."""
+        from services.admin_service import AdminService
+
+        conds = [User.is_banned.is_(False), User.stats.is_not(None)]
+        excluded = await AdminService.get_excluded_admin_user_ids(session)
+        if excluded:
+            conds.append(User.id.not_in(excluded))
+        users = (await session.execute(select(User).where(*conds))).scalars().all()
+        return rank_fighters((u, u.stats.get("battle")) for u in users if isinstance(u.stats, dict))
 
     # ------------------------------------------------------------------ kartalar
     @staticmethod

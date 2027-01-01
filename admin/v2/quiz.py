@@ -19,6 +19,7 @@ from database.session import get_session
 from models.group import Group
 from models.user import User
 from models.v2_features import Quiz
+from services.channel_quiz_service import ChannelQuizService
 from services.gameplay_service import GameplayService
 from services.quiz_announce import build_quiz_announcement
 from utils.callback_data import AdmV2Cb
@@ -68,15 +69,19 @@ async def _dispatch_quiz_announcement(bot, session, quiz: Quiz) -> None:
 async def _show_quiz_home(target, owner_id: int) -> None:
     async with get_session() as session:
         quizzes = await GameplayService.list_all_quizzes(session, limit=15)
-    lines = ["🧠 <b>QUIZ BOSHQARUVI</b>\n"]
+    running = await ChannelQuizService.get_running()
+    lines = ["🧠 <b>VIKTORINA</b>\n"]
     b = InlineKeyboardBuilder()
-    b.row(InlineKeyboardButton(text="➕ Yangi Quiz yaratish", callback_data=AdmV2Cb(owner_id=owner_id, sec="quiz", act="new").pack()))
+    b.row(InlineKeyboardButton(text="➕ Viktorina qo‘shish", callback_data=AdmV2Cb(owner_id=owner_id, sec="quiz", act="add").pack()))
+    if running is not None:
+        lines.append("📢 <b>Kanal viktorinasi davom etmoqda.</b>\n")
+        b.row(InlineKeyboardButton(text="⛔ Kanal viktorinasini to‘xtatish", callback_data=AdmV2Cb(owner_id=owner_id, sec="chub", act="quiz_stop").pack()))
     for q in quizzes:
         st = "⏰" if q.status == "scheduled" else ("🟢" if q.is_active else "⚪")
         lines.append(f"{st} <b>#{q.id} {esc(q.title)}</b> — {q.question_count} savol · {q.reward_coins:,} 🪙")
         b.row(InlineKeyboardButton(text=f"{st} #{q.id} {q.title[:26]}", callback_data=AdmV2Cb(owner_id=owner_id, sec="quiz", act="det", tid=q.id).pack()))
     if not quizzes:
-        lines.append("📭 Hozircha quizlar yo‘q.")
+        lines.append("📭 Hozircha oddiy viktorinalar yo‘q.")
     b.row(_back_home_btn(owner_id, "quiz"))
     await edit_or_answer(target, "\n".join(lines), reply_markup=b.as_markup())
 
@@ -91,6 +96,23 @@ async def cb_v2_quiz(callback: CallbackQuery, callback_data: AdmV2Cb, state: FSM
     if act == "v":
         await state.clear()
         await _show_quiz_home(callback, owner_id)
+        return
+
+    if act == "add":
+        await state.clear()
+        await edit_or_answer(
+            callback,
+            "➕ <b>VIKTORINA QO‘SHISH</b>\n\n"
+            "🧠 <b>Oddiy</b> — guruh va foydalanuvchilarga, hozir yoki belgilangan vaqtda.\n"
+            "📢 <b>Kanal</b> — savollarni o‘zingiz yozasiz, rasmiy kanalda o‘tadi.\n"
+            "🎴 <b>Avto</b> — bot kartalardan «Rasmdagi personaj kim?» savollarini o‘zi tuzadi (kanalda).",
+            reply_markup=InlineKeyboardMarkup(inline_keyboard=[
+                [InlineKeyboardButton(text="🧠 Oddiy viktorina", callback_data=AdmV2Cb(owner_id=owner_id, sec="quiz", act="new").pack())],
+                [InlineKeyboardButton(text="📢 Kanal viktorinasi", callback_data=AdmV2Cb(owner_id=owner_id, sec="chub", act="quiz_manual").pack())],
+                [InlineKeyboardButton(text="🎴 Avto viktorina", callback_data=AdmV2Cb(owner_id=owner_id, sec="chub", act="quiz_auto").pack())],
+                [InlineKeyboardButton(text="⬅️ Orqaga", callback_data=AdmV2Cb(owner_id=owner_id, sec="quiz", act="v").pack())],
+            ]),
+        )
         return
 
     if act == "new":

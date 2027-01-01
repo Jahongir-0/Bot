@@ -94,12 +94,13 @@ class AdminV2States(StatesGroup):
 
 # Bo'lim -> u kiradigan admin panel toifasi (orqaga tugmasi shu toifaga qaytaradi)
 SECTION_PARENT = {
-    "quiz": "game_master", "games": "game_master", "season": "game_master",
-    "support": "support_envoy",
-    "message": "community_manager", "reklama": "community_manager", "channels": "community_manager",
-    "security": "user_warden", "memory": "boss", "admins": "boss",
-    "report": "analyst", "logs": "analyst", "hist": "analyst",
-    "auction": "merchant", "econ": "economist", "ranks": "card_master", "sprize": "event_director",
+    "quiz": "quiz_master", "games": "quiz_master", "season": "quiz_master", "sprize": "quiz_master",
+    "support": "support_envoy", "message": "support_envoy", "reklama": "support_envoy",
+    "channels": "group_guardian",
+    "security": "user_warden",
+    "memory": "co_admin", "admins": "co_admin", "report": "co_admin", "logs": "co_admin", "hist": "co_admin",
+    "auction": "economist", "econ": "economist",
+    "ranks": "card_master",
 }
 
 

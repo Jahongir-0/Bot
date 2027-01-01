@@ -79,7 +79,7 @@ async def _show_auctions_home(target, owner_id: int) -> None:
     if not items:
         lines.append("📭 Hozircha faol auksionlar yo‘q.")
     b.row(
-        InlineKeyboardButton(text="⬅️ Orqaga", callback_data=AdmV2Cb(owner_id=owner_id, sec="hub", act="v", ext="coin").pack()),
+        InlineKeyboardButton(text="⬅️ Orqaga", callback_data=AdmV2Cb(owner_id=owner_id, sec="hub", act="v", ext="economist").pack()),
         _back_home_btn(owner_id),
     )
     await edit_or_answer(target, "\n".join(lines), reply_markup=b.as_markup())

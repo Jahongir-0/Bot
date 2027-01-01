@@ -86,7 +86,7 @@ def admin_evt_menu_kb(owner_id: int, events: List[Tuple[LimitedEvent, Card]]) ->
             callback_data=AdminCb(owner_id=owner_id, section="evt", action="hist", page=1).pack(),
         )
     )
-    _back_row(builder, owner_id, AdmV2Cb(owner_id=owner_id, sec="hub", act="v", ext="event_director").pack())
+    _back_row(builder, owner_id, AdmV2Cb(owner_id=owner_id, sec="hub", act="v", ext="drop_architect").pack())
     return builder.as_markup()
 
 

@@ -230,6 +230,8 @@ def required_perm(callback_data: Optional[str]) -> Optional[str]:
         return "cards.add"
     if prefix == "av2" and len(parts) > 3:
         sec, act = parts[2], parts[3]
+        if sec == "chub" and act.startswith("quiz"):
+            return "quiz"  # kanal viktorinasi ham «Viktorina» huquqi bilan boshqariladi
         if sec == "crules":
             ext = parts[5] if len(parts) > 5 else ""
             return {"power": "cards.power", "drop": "cards.drop"}.get(ext, "cards.level")

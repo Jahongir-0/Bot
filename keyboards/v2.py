@@ -73,7 +73,7 @@ def admin_v2_home_kb(owner_id: int, allowed_sections: Set[str]) -> InlineKeyboar
 
 def admin_v2_cards_menu_kb(owner_id: int) -> InlineKeyboardMarkup:
     """Kartalar menyusi bitta joyda ta'riflanadi: keyboards/panel.py (tahrirlash/o'chirish karta oynasida)."""
-    return panel_kb(owner_id, "cards_evt", None)
+    return panel_kb(owner_id, "card_master", None)
 
 
 def admin_v2_add_choice_kb(owner_id: int) -> InlineKeyboardMarkup:

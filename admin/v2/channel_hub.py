@@ -65,6 +65,14 @@ def _back_row(b: InlineKeyboardBuilder, o: int, to: str = "v") -> None:
     )
 
 
+def _quiz_home_cb(o: int) -> str:
+    return AdmV2Cb(owner_id=o, sec="quiz", act="v").pack()
+
+
+def _quiz_cancel_kb(o: int) -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="❌ Bekor qilish", callback_data=_quiz_home_cb(o))]])
+
+
 # ====================================================================== bosh menyu
 @router.callback_query(AdmV2Cb.filter((F.sec == SEC) & (F.act == "v")))
 async def cb_hub_home(callback: CallbackQuery, state: FSMContext, admin_perms: set | None = None) -> None:
@@ -81,7 +89,6 @@ async def cb_hub_home(callback: CallbackQuery, state: FSMContext, admin_perms: s
     )
     b.row(
         InlineKeyboardButton(text="✍️ Post yuborish", callback_data=_cb(o, "post")),
-        InlineKeyboardButton(text="🧠 Kanal viktorinasi", callback_data=_cb(o, "quiz")),
     )
     b.row(
         InlineKeyboardButton(text="🗳 So‘rovnoma", callback_data=_cb(o, "poll")),
@@ -96,7 +103,7 @@ async def cb_hub_home(callback: CallbackQuery, state: FSMContext, admin_perms: s
         InlineKeyboardButton(text="🏆 Turnirni hozir hisoblash", callback_data=_cb(o, "tour_now")),
     )
     b.row(
-        InlineKeyboardButton(text="⬅️ Orqaga", callback_data=AdmV2Cb(owner_id=o, sec="hub", act="v", ext="community_manager").pack()),
+        InlineKeyboardButton(text="⬅️ Orqaga", callback_data=AdmV2Cb(owner_id=o, sec="hub", act="v", ext="group_guardian").pack()),
         InlineKeyboardButton(text="🏠 Bosh menu", callback_data=NavCb(owner_id=o, target="home").pack()),
     )
     await edit_or_answer(
@@ -107,7 +114,7 @@ async def cb_hub_home(callback: CallbackQuery, state: FSMContext, admin_perms: s
         "• Kun oxirida top-10 foydalanuvchi va top-10 guruh\n"
         "• Kanal a’zolariga passiv daromad bonusi (faqat a’zo bo‘lgan vaqt uchun)\n"
         "• Rasmiy guruhda kunlik bonus ustamasi va alohida rank kartalari\n"
-        "• Post, viktorina, so‘rovnoma, haftalik jang turniri, manba statistikasi",
+        "• Post, so‘rovnoma, haftalik jang turniri, manba statistikasi",
         reply_markup=b.as_markup(),
     )
 
@@ -195,7 +202,6 @@ CYCLES = {
     "daily_top_time": ("🕘 Kunlik top vaqti", ("21:00", "22:00", "23:00", "23:30", "23:55"), lambda v: f"{v} (Toshkent)"),
     "sub_bonus_pct": ("📈 Kanal a’zosi passiv bonusi", (5, 10, 15, 20), lambda v: f"+{v}%"),
     "group_daily_bonus_pct": ("🎁 Rasmiy guruh kunlik bonus ustamasi", (10, 20, 30, 50), lambda v: f"+{v}%"),
-    "quiz_reward": ("🧠 Kanal viktorinasi mukofoti", (100, 300, 500, 1000), lambda v: f"{v} 🪙"),
 }
 PRIZE_PRESETS = ([500, 250, 100], [1000, 500, 250], [2000, 1000, 500])
 
@@ -489,7 +495,7 @@ async def _show_quiz_review(target, state: FSMContext, owner_id: int) -> None:
     data = await state.get_data()
     questions = list(data.get("quiz_questions") or [])
     if not questions:
-        await edit_or_answer(target, "⚠️ Kamida bitta savol kerak.", reply_markup=_cancel_kb(owner_id))
+        await edit_or_answer(target, "⚠️ Kamida bitta savol kerak.", reply_markup=_quiz_cancel_kb(owner_id))
         return
     b = InlineKeyboardBuilder()
     for idx in range(len(questions)):
@@ -504,7 +510,7 @@ async def _show_quiz_review(target, state: FSMContext, owner_id: int) -> None:
         InlineKeyboardButton(text="➕ Savol qo‘shish", callback_data=_cb(owner_id, "quiz_add")),
         InlineKeyboardButton(text="✅ Tasdiqlash va boshlash", callback_data=_cb(owner_id, "quiz_confirm")),
     )
-    b.row(InlineKeyboardButton(text="❌ Bekor qilish", callback_data=_cb(owner_id, "v")))
+    b.row(InlineKeyboardButton(text="❌ Bekor qilish", callback_data=_quiz_home_cb(owner_id)))
     await edit_or_answer(target, _quiz_review_text(questions), reply_markup=b.as_markup())
 
 
@@ -515,7 +521,7 @@ async def _show_quiz_question_actions(target, state: FSMContext, owner_id: int) 
     if len(questions) < 20:
         b.row(InlineKeyboardButton(text="➕ Savol qo‘shish", callback_data=_cb(owner_id, "quiz_add")))
     b.row(InlineKeyboardButton(text="✅ Tugatish", callback_data=_cb(owner_id, "quiz_finish")))
-    b.row(InlineKeyboardButton(text="❌ Bekor qilish", callback_data=_cb(owner_id, "v")))
+    b.row(InlineKeyboardButton(text="❌ Bekor qilish", callback_data=_quiz_home_cb(owner_id)))
     await edit_or_answer(
         target,
         f"✅ Savol #{len(questions)} saqlandi!\n"
@@ -524,20 +530,20 @@ async def _show_quiz_question_actions(target, state: FSMContext, owner_id: int) 
     )
 
 
-@router.callback_query(AdmV2Cb.filter((F.sec == SEC) & (F.act.in_({"quiz", "quiz_manual", "quiz_auto"}))))
+@router.callback_query(AdmV2Cb.filter((F.sec == SEC) & (F.act.in_({"quiz_manual", "quiz_auto"}))))
 async def cb_hub_quiz(callback: CallbackQuery, callback_data: AdmV2Cb, state: FSMContext, admin_perms: set | None = None) -> None:
-    if await _deny_if_no_perm(callback, admin_perms, PERM):
+    if await _deny_if_no_perm(callback, admin_perms, "quiz"):
         return
     async with get_session() as session:
         cfg = await HubService.get_config(session)
     if not cfg["channels"]:
-        await callback.answer("Avval kanal qo‘shing.", show_alert=True)
+        await callback.answer("Avval kanal qo‘shing: Guruh Qo‘riqchisi → Kanal va jamoa markazi.", show_alert=True)
         return
     running = await ChannelQuizService.get_running()
     if running is not None:
         b = InlineKeyboardBuilder()
         b.row(InlineKeyboardButton(text="⛔ To‘xtatish", callback_data=_cb(callback.from_user.id, "quiz_stop")))
-        b.row(InlineKeyboardButton(text="⬅️ Orqaga", callback_data=_cb(callback.from_user.id, "v")))
+        b.row(InlineKeyboardButton(text="⬅️ Orqaga", callback_data=_quiz_home_cb(callback.from_user.id)))
         await edit_or_answer(
             callback,
             "⛔ <b>Boshqa viktorina hali running holatida.</b>\nYangi viktorina boshlash uchun avval uni to‘xtating.",
@@ -548,23 +554,6 @@ async def cb_hub_quiz(callback: CallbackQuery, callback_data: AdmV2Cb, state: FS
     if not comments_ready:
         await callback.answer(f"💬 {reason}"[:190], show_alert=True)
         return
-    if callback_data.act == "quiz":
-        o = callback.from_user.id
-        b = InlineKeyboardBuilder()
-        b.row(InlineKeyboardButton(text="🎴 Avto: «Rasmdagi personaj kim?»", callback_data=_cb(o, "quiz_auto")))
-        b.row(InlineKeyboardButton(text="✍️ Qo‘lda savollar yozish", callback_data=_cb(o, "quiz_manual")))
-        b.row(InlineKeyboardButton(text="⬅️ Orqaga", callback_data=_cb(o, "v")))
-        await edit_or_answer(
-            callback,
-            "🧠 <b>KANAL VIKTORINASI</b>\n━━━━━━━━━━━━━━━\n"
-            "🎴 <b>Avto rejim</b> — bot katalogdan tasodifiy kartalarni tanlab, rasm bilan savol yaratadi. "
-            "Hech narsa yozish shart emas, savollar har safar yangi.\n\n"
-            "✍️ <b>Qo‘lda</b> — savol va javoblarni o‘zingiz yozasiz.\n\n"
-            "✨ Ikkalasida ham: <b>eng birinchi</b> yozgan yutadi (adolatli tartib), yarim vaqtda <b>maslahat</b>, "
-            "ketma-ket yutganga <b>🔥 bonus</b>, oxirida reyting.",
-            reply_markup=b.as_markup(),
-        )
-        return
     auto = callback_data.act == "quiz_auto"
     await state.set_state(HubStates.quiz_reward)
     await state.update_data(owner_tg_id=callback.from_user.id, quiz_questions=[], quiz_reward=0, quiz_auto=auto)
@@ -573,7 +562,7 @@ async def cb_hub_quiz(callback: CallbackQuery, callback_data: AdmV2Cb, state: FS
         "🧠 <b>KANAL VIKTORINASI</b>\n\n"
         "Har bir to‘g‘ri javob uchun necha coin berilsin?\n"
         "<i>Musbat butun son, 1..10_000_000.</i>\n<i>Bekor: /cancel</i>",
-        reply_markup=_cancel_kb(callback.from_user.id),
+        reply_markup=_quiz_cancel_kb(callback.from_user.id),
     )
 
 
@@ -592,13 +581,13 @@ async def fsm_hub_quiz_reward(message: Message, state: FSMContext) -> None:
         o = message.from_user.id
         b = InlineKeyboardBuilder()
         b.row(*[InlineKeyboardButton(text=f"{n} ta", callback_data=_cb(o, "quiz_acnt", tid=n)) for n in (3, 5, 10, 15)])
-        b.row(InlineKeyboardButton(text="❌ Bekor qilish", callback_data=_cb(o, "v")))
+        b.row(InlineKeyboardButton(text="❌ Bekor qilish", callback_data=_quiz_home_cb(o)))
         await message.answer("🎴 <b>Nechta savol bo‘lsin?</b>", reply_markup=b.as_markup())
         return
     await state.set_state(HubStates.quiz_collect_question)
     await message.answer(
         "❓ <b>Savolni yozing</b> (matn yoki rasm + caption):",
-        reply_markup=_cancel_kb(message.from_user.id),
+        reply_markup=_quiz_cancel_kb(message.from_user.id),
     )
 
 
@@ -618,7 +607,7 @@ async def fsm_hub_quiz_question(message: Message, state: FSMContext) -> None:
         "🔤 <b>To‘g‘ri javob(lar)ni yozing.</b>\n"
         "Vergul, nuqta-vergul yoki yangi qator bilan ajrating:\n"
         "<code>Naruto, Naruto Uzumaki</code>",
-        reply_markup=_cancel_kb(message.from_user.id),
+        reply_markup=_quiz_cancel_kb(message.from_user.id),
     )
 
 
@@ -646,7 +635,7 @@ async def fsm_hub_quiz_answers(message: Message, state: FSMContext) -> None:
 
 @router.callback_query(AdmV2Cb.filter((F.sec == SEC) & (F.act == "quiz_acnt")))
 async def cb_hub_quiz_auto_count(callback: CallbackQuery, callback_data: AdmV2Cb, state: FSMContext, admin_perms: set | None = None) -> None:
-    if await _deny_if_no_perm(callback, admin_perms, PERM):
+    if await _deny_if_no_perm(callback, admin_perms, "quiz"):
         return
     owner_id = callback.from_user.id
     data = await state.get_data()
@@ -670,7 +659,7 @@ async def cb_hub_quiz_flow(
     state: FSMContext,
     admin_perms: set | None = None,
 ) -> None:
-    if await _deny_if_no_perm(callback, admin_perms, PERM):
+    if await _deny_if_no_perm(callback, admin_perms, "quiz"):
         return
     owner_id = callback.from_user.id
     data = await state.get_data()
@@ -682,7 +671,7 @@ async def cb_hub_quiz_flow(
             await callback.answer("Maksimum 20 savol.", show_alert=True)
             return
         await state.set_state(HubStates.quiz_collect_question)
-        await edit_or_answer(callback, "❓ <b>Yangi savolni yozing</b> (matn yoki rasm + caption):", reply_markup=_cancel_kb(owner_id))
+        await edit_or_answer(callback, "❓ <b>Yangi savolni yozing</b> (matn yoki rasm + caption):", reply_markup=_quiz_cancel_kb(owner_id))
         return
     if callback_data.act == "quiz_finish":
         await _show_quiz_review(callback, state, owner_id)
@@ -707,7 +696,10 @@ async def cb_hub_quiz_flow(
         await callback.answer("Boshqa viktorina running holatida.", show_alert=True)
         return
     await callback.answer("✅ Viktorina boshlandi!", show_alert=True)
-    await edit_or_answer(callback, "✅ <b>Viktorina boshlandi!</b>", reply_markup=_cancel_kb(owner_id))
+    await edit_or_answer(
+        callback, "✅ <b>Viktorina boshlandi!</b>",
+        reply_markup=InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="⬅️ Viktorina bo‘limi", callback_data=_quiz_home_cb(owner_id))]]),
+    )
 
 
 @router.callback_query(AdmV2Cb.filter((F.sec == SEC) & (F.act == "quiz_stop")))
@@ -716,7 +708,7 @@ async def cb_hub_quiz_stop(
     state: FSMContext,
     admin_perms: set | None = None,
 ) -> None:
-    if await _deny_if_no_perm(callback, admin_perms, PERM):
+    if await _deny_if_no_perm(callback, admin_perms, "quiz"):
         return
     stopped = await ChannelQuizService.stop()
     await state.clear()
@@ -730,7 +722,7 @@ async def cb_hub_quiz_edit(
     state: FSMContext,
     admin_perms: set | None = None,
 ) -> None:
-    if await _deny_if_no_perm(callback, admin_perms, PERM):
+    if await _deny_if_no_perm(callback, admin_perms, "quiz"):
         return
     owner_id = callback.from_user.id
     data = await state.get_data()
@@ -759,7 +751,7 @@ async def cb_hub_quiz_edit_field(
     state: FSMContext,
     admin_perms: set | None = None,
 ) -> None:
-    if await _deny_if_no_perm(callback, admin_perms, PERM):
+    if await _deny_if_no_perm(callback, admin_perms, "quiz"):
         return
     owner_id = callback.from_user.id
     data = await state.get_data()
@@ -767,10 +759,10 @@ async def cb_hub_quiz_edit_field(
         return
     if callback_data.act == "quiz_edit_text":
         await state.set_state(HubStates.quiz_edit_text)
-        await edit_or_answer(callback, "✏️ <b>Yangi savol matnini</b> yozing:", reply_markup=_cancel_kb(owner_id))
+        await edit_or_answer(callback, "✏️ <b>Yangi savol matnini</b> yozing:", reply_markup=_quiz_cancel_kb(owner_id))
     else:
         await state.set_state(HubStates.quiz_edit_answers)
-        await edit_or_answer(callback, "🔤 <b>Yangi javoblarni</b> yozing:", reply_markup=_cancel_kb(owner_id))
+        await edit_or_answer(callback, "🔤 <b>Yangi javoblarni</b> yozing:", reply_markup=_quiz_cancel_kb(owner_id))
 
 
 @router.message(HubStates.quiz_edit_text, NotCommandFilter())
@@ -817,7 +809,7 @@ async def cb_hub_quiz_edit_action(
     state: FSMContext,
     admin_perms: set | None = None,
 ) -> None:
-    if await _deny_if_no_perm(callback, admin_perms, PERM):
+    if await _deny_if_no_perm(callback, admin_perms, "quiz"):
         return
     owner_id = callback.from_user.id
     data = await state.get_data()

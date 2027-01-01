@@ -44,59 +44,36 @@ async def _collect(session: AsyncSession, key: str, today: datetime) -> list[str
     if key == "card_master":
         total = await _count(session, Card.id, Card.is_deleted.is_(False))
         new = await _count(session, Card.id, Card.is_deleted.is_(False), Card.created_at >= today)
-        removed = await _count(session, Card.id, Card.is_deleted.is_(True))
         ideas = await _count(session, CardSuggestion.id, CardSuggestion.status == "pending")
-        return [f"🎴 Jami: <b>{total:,}</b> · bugun qo‘shildi: <b>{new:,}</b>",
-                f"♻️ O‘chirilgan: <b>{removed:,}</b> · 💡 kutayotgan taklif: <b>{ideas:,}</b>"]
+        return [f"🎴 Jami: <b>{total:,}</b> · bugun qo‘shildi: <b>{new:,}</b>", f"💡 Kutayotgan taklif: <b>{ideas:,}</b>"]
     if key == "drop_architect":
         groups = await _count(session, Group.id, Group.is_active.is_(True), Group.drop_enabled.is_(True))
         drops = await _count(session, ActiveDrop.id, ActiveDrop.created_at >= today)
         claimed = await _count(session, ActiveDrop.id, ActiveDrop.created_at >= today, ActiveDrop.is_claimed.is_(True))
-        return [f"👥 Drop yoqilgan guruhlar: <b>{groups:,}</b>",
-                f"📡 Bugun tashlandi: <b>{drops:,}</b> · olindi: <b>{claimed:,}</b>"]
+        return [f"👥 Drop yoqilgan guruhlar: <b>{groups:,}</b>", f"📡 Bugun tashlandi: <b>{drops:,}</b> · olindi: <b>{claimed:,}</b>"]
+    if key == "group_guardian":
+        groups = await _count(session, Group.id, Group.is_active.is_(True))
+        return [f"🏘 Faol guruh: <b>{groups:,}</b>"]
+    if key == "user_warden":
+        users = await _count(session, User.id)
+        banned = await _count(session, User.id, User.is_banned.is_(True))
+        incidents = await _count(session, SecurityIncident.id, SecurityIncident.is_resolved.is_(False))
+        return [f"👤 Foydalanuvchi: <b>{users:,}</b> · 🚫 bloklangan: <b>{banned:,}</b>", f"🔐 Ochiq hodisa: <b>{incidents:,}</b>"]
+    if key == "support_envoy":
+        tickets = await _count(session, SupportTicket.id, SupportTicket.status == "open")
+        planned = await _count(session, ScheduledMessage.id, ScheduledMessage.status == "pending")
+        return [f"💬 Javob kutayotgan murojaat: <b>{tickets:,}</b>", f"🗓 Rejalashtirilgan xabar: <b>{planned:,}</b>"]
+    if key == "quiz_master":
+        season = (await session.execute(select(Season).where(Season.status == "active").limit(1))).scalars().first()
+        return [f"🏆 Mavsum tugashi: <b>{season.ends_at:%d.%m.%Y}</b>" if season else "🏆 Faol mavsum yo‘q"]
     if key == "economist":
         coins = int(await session.scalar(select(func.coalesce(func.sum(User.coins), 0))) or 0)
         listings = await _count(session, CardListing.id, CardListing.status == "active")
         auctions = await _count(session, Auction.id, Auction.status == "active")
-        return [f"🪙 Foydalanuvchilardagi coin: <b>{coins:,}</b>",
-                f"🛒 Faol e’lon: <b>{listings:,}</b> · 🔨 auksion: <b>{auctions:,}</b>"]
-    if key == "game_master":
-        season = (await session.execute(select(Season).where(Season.status == "active").limit(1))).scalars().first()
-        if season is None:
-            return ["🏆 Faol mavsum yo‘q"]
-        return [f"🏆 Mavsum tugashi: <b>{season.ends_at:%d.%m.%Y}</b>"]
-    if key == "user_warden":
-        users = await _count(session, User.id)
-        new = await _count(session, User.id, User.created_at >= today)
-        banned = await _count(session, User.id, User.is_banned.is_(True))
-        groups = await _count(session, Group.id, Group.is_active.is_(True))
-        return [f"👤 Foydalanuvchi: <b>{users:,}</b> · bugun yangi: <b>{new:,}</b>",
-                f"🏘 Faol guruh: <b>{groups:,}</b> · 🚫 bloklangan: <b>{banned:,}</b>"]
-    if key == "support_envoy":
-        tickets = await _count(session, SupportTicket.id, SupportTicket.status == "open")
-        return [f"💬 Javob kutayotgan murojaat: <b>{tickets:,}</b>"]
-    if key == "analyst":
+        return [f"🪙 Foydalanuvchilardagi coin: <b>{coins:,}</b>", f"🛒 Faol e’lon: <b>{listings:,}</b> · 🔨 auksion: <b>{auctions:,}</b>"]
+    if key == "co_admin":
         actions = await _count(session, AdminAction.id, AdminAction.created_at >= today)
-        return [f"📋 Bugungi admin amallari: <b>{actions:,}</b>"]
-    if key == "boss":
-        incidents = await _count(session, SecurityIncident.id, SecurityIncident.is_resolved.is_(False))
         maint = await SettingsService.get_value(session, "maintenance", {"enabled": False})
         state = "🔴 yoqilgan" if isinstance(maint, dict) and maint.get("enabled") else "🟢 o‘chiq"
-        return [f"🛠 Texnik rejim: <b>{state}</b>", f"🔐 Ochiq hodisa: <b>{incidents:,}</b>"]
-    if key == "event_director":
-        events = await _count(session, ActiveDrop.id, ActiveDrop.created_at >= today, ActiveDrop.is_claimed.is_(False))
-        return [f"🎁 Bugun kutayotgan drop: <b>{events:,}</b>"]
-    if key == "group_guardian":
-        active = await _count(session, Group.id, Group.is_active.is_(True))
-        return [f"🏘 Faol guruh: <b>{active:,}</b>"]
-    if key == "fraud_hunter":
-        banned = await _count(session, User.id, User.is_banned.is_(True))
-        return [f"🚫 Bloklangan foydalanuvchi: <b>{banned:,}</b>"]
-    if key == "community_manager":
-        planned = await _count(session, ScheduledMessage.id, ScheduledMessage.status == "pending")
-        return [f"🗓 Rejalashtirilgan xabar: <b>{planned:,}</b>"]
-    if key == "merchant":
-        listings = await _count(session, CardListing.id, CardListing.status == "active")
-        auctions = await _count(session, Auction.id, Auction.status == "active")
-        return [f"🛒 Faol e’lon: <b>{listings:,}</b> · 🔨 auksion: <b>{auctions:,}</b>"]
+        return [f"📋 Bugungi admin amallari: <b>{actions:,}</b>", f"🛠 Texnik rejim: <b>{state}</b>"]
     return []

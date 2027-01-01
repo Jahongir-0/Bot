@@ -1117,19 +1117,7 @@ async def battle_info(request: web.Request) -> web.Response:
         state = BattleService.state(user)
         cards = await BattleService.user_cards(session, user.id)
         token = request.app[TOKEN]
-        # Top fighters by rating stored in User.stats["battle"]["rating"]
-        candidates = (await session.execute(
-            select(User).where(User.is_banned.is_(False), User.stats.is_not(None)).limit(300)
-        )).scalars().all()
-        ranked = []
-        for u in candidates:
-            st = u.stats if isinstance(u.stats, dict) else {}
-            bs = st.get("battle") or {}
-            rt = int(bs.get("rating") or 0)
-            ws = int(bs.get("wins") or 0)
-            if rt > 0 or ws > 0:
-                ranked.append((rt, ws, u))
-        ranked.sort(key=lambda x: (x[0], x[1]), reverse=True)
+        ranked = await BattleService.leaderboard(session)  # botdagi bilan aynan bir xil ro'yxat
         return web.json_response({
             "enabled": bool(cfg.get("enabled", True)),
             "daily_limit": int(cfg.get("daily_limit", 5)),
@@ -1139,14 +1127,14 @@ async def battle_info(request: web.Request) -> web.Response:
             "wins": int(state.get("wins", 0)),
             "losses": int(state.get("losses", 0)),
             "week_wins": int(state.get("week_wins", 0)),
-            "win_coins": int(cfg.get("win_coins", 150)),
+            "win_coins": int(cfg.get("win_reward", 60)),
             "cards": [
                 _card(c, token, uc=uc.id, level=int(uc.level or 1), power=int(pwr))
                 for uc, c, pwr in cards[:60]
             ],
             "top": [
                 {"rank": i, "uid": u.id, "name": u.first_name, "rating": rt, "wins": ws, "me": u.id == user.id}
-                for i, (rt, ws, u) in enumerate(ranked[:15], 1)
+                for i, (rt, ws, _ls, u) in enumerate(ranked[:15], 1)
             ],
         })
 

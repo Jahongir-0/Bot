@@ -60,7 +60,7 @@ def _settings_cancel_kb(owner_id: int, action: str = "view") -> InlineKeyboardMa
     return b.as_markup()
 
 
-async def _render_settings_home(target, owner_id: int, default: str = "system") -> None:
+async def _render_settings_home(target, owner_id: int, default: str = "co_admin") -> None:
     """Sozlama saqlangach admin kirgan bo'lim menyusiga qaytariladi (alohida umumiy ro'yxat yo'q)."""
     from keyboards.panel import PANEL, panel_kb, panel_text
     from utils import admin_nav

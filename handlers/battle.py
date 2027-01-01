@@ -256,19 +256,17 @@ async def cb_go(callback: CallbackQuery, db_user: User) -> None:
 @router.callback_query(BattleCb.filter(F.act == "top"))
 async def cb_top(callback: CallbackQuery) -> None:
     async with get_session() as session:
-        users = (await session.execute(select(User).where(User.stats.is_not(None), User.is_banned.is_(False)).limit(5000))).scalars().all()
-    ranked = []
-    for u in users:
-        b = (u.stats or {}).get("battle") if isinstance(u.stats, dict) else None
-        if isinstance(b, dict) and int(b.get("rating", 0)) > 0:
-            ranked.append((int(b["rating"]), int(b.get("wins", 0)), int(b.get("losses", 0)), u))
-    ranked.sort(key=lambda x: -x[0])
+        ranked = await BattleService.leaderboard(session)
     lines = ["🏆 <b>JANG REYTINGI</b>\n━━━━━━━━━━━━━━━"]
     medals = ["🥇", "🥈", "🥉"]
     for i, (rt, w, l, u) in enumerate(ranked[:10], 1):
         lines.append(f"{medals[i - 1] if i <= 3 else f'{i}.'} {esc(u.display_name)} — <b>{rt}</b> ({w}✅ {l}❌)")
     if not ranked:
         lines.append("📭 Hali hech kim jang qilmagan. Birinchi bo‘ling!")
+    mine = next(((i, row) for i, row in enumerate(ranked, 1) if row[3].telegram_id == callback.from_user.id), None)
+    if mine:
+        place, (rt, w, l, _u) = mine
+        lines.append(f"\n👤 Siz: <b>#{place}</b> / {len(ranked)} · reyting <b>{rt}</b> ({w}✅ {l}❌)")
     kb = InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="⬅️ Jang menyusi", callback_data=_cb(callback.from_user.id, "home"))]])
     await edit_or_answer(callback, "\n".join(lines), reply_markup=kb)
 
