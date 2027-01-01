@@ -449,7 +449,8 @@ def admin_rbac_perms_kb(
         for i in range(0, len(ADMIN_PERMISSION_SECTIONS), 2):
             row_btns = []
             for key, label in ADMIN_PERMISSION_SECTIONS[i : i + 2]:
-                mark = "✅ " if key in selected else "⬜ "
+                partial = key not in selected and any(k.startswith(key + ".") for k in selected)
+                mark = "✅ " if key in selected else ("🔸 " if partial else "⬜ ")
                 row_btns.append(
                     InlineKeyboardButton(
                         text=f"{mark}{label}",
@@ -457,6 +458,14 @@ def admin_rbac_perms_kb(
                     )
                 )
             b.row(*row_btns)
+        b.row(InlineKeyboardButton(
+            text="🔧 Funksiya va tugmalar bo‘yicha (🔸 = qisman)",
+            callback_data=AdmV2Cb(owner_id=owner_id, sec="admins", act="pfun", tid=target_tg_id, ext="").pack(),
+        ))
+        b.row(InlineKeyboardButton(
+            text="🎯 Kasb bo‘yicha tezkor tanlash",
+            callback_data=AdmV2Cb(owner_id=owner_id, sec="admins", act="pre", tid=target_tg_id).pack(),
+        ))
     b.row(
         InlineKeyboardButton(
             text="💾 SAQLASH",
