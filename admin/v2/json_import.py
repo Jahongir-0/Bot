@@ -631,6 +631,7 @@ async def _finish(message: Message, state: FSMContext, user_id: Optional[int] = 
     added: List[str] = []
     missing: List[str] = []
     dup_imgs: List[str] = []
+    no_desc: List[str] = []
     failed: List[str] = []
     progress = await _say(message, uid_tg, f"⏳ Saqlanmoqda… (0/{len(records)})")
     try:
@@ -678,6 +679,8 @@ async def _finish(message: Message, state: FSMContext, user_id: Optional[int] = 
                     if src_uid:
                         known_uids.add(src_uid)
                     added.append(f"{rec['character_name']} ({rarity})")
+                    if not str((card.metadata_json or {}).get("description") or "").strip():
+                        no_desc.append(rec["character_name"])
                 except Exception as exc:
                     logger.exception("json_import: karta saqlanmadi #%s", i + 1)
                     failed.append(f"{i + 1}. {rec['character_name']} — {type(exc).__name__}: {str(exc)[:80]}")
@@ -712,7 +715,7 @@ async def _finish(message: Message, state: FSMContext, user_id: Optional[int] = 
         f"♻️ Takroriy rasm (o‘tkazildi): <b>{len(dup_imgs)}</b> ta",
         f"❌ Xato: <b>{len(failed)}</b> ta",
     ]
-    for title, items in (("Rasmsiz qolganlar", missing), ("Bu rasmlar botda allaqachon bor", dup_imgs), ("Xatolar", failed)):
+    for title, items in (("Rasmsiz qolganlar", missing), ("✍️ Tavsifi yo‘q (kartani tahrirlab tavsif yozing)", no_desc), ("Bu rasmlar botda allaqachon bor", dup_imgs), ("Xatolar", failed)):
         if items:
             lines.append(f"\n<b>{title}:</b>")
             lines.extend(f"• {esc(m)}" for m in items[:15])

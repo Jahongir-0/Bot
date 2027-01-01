@@ -81,10 +81,36 @@ async def search_footballers(name: str, limit: int = 6) -> list[dict[str, Any]]:
     return found[:limit]
 
 
+_POSITIONS = {
+    "goalkeeper": "Darvozabon", "defender": "Himoyachi", "centre-back": "Markaziy himoyachi",
+    "left-back": "Chap himoyachi", "right-back": "O‘ng himoyachi", "midfielder": "Yarim himoyachi",
+    "central midfield": "Markaziy yarim himoyachi", "defensive midfield": "Tayanch yarim himoyachi",
+    "attacking midfield": "Hujumkor yarim himoyachi", "forward": "Hujumchi", "striker": "Hujumchi",
+    "centre-forward": "Markaziy hujumchi", "left winger": "Chap qanot hujumchisi",
+    "right winger": "O‘ng qanot hujumchisi", "second striker": "Ikkinchi hujumchi",
+}
+
+
+async def _uz_value(key: str, value: str) -> str:
+    """Fakt qiymatini o'zbekchaga o'giradi (sana, pozitsiya, millat)."""
+    if key == "position":
+        return _POSITIONS.get(value.casefold(), value)
+    if key == "nationality":
+        translated, ok = await _translate_to_uzbek(value)
+        return translated if ok else value
+    match = re.fullmatch(r"(\d{4})-(\d{2})-(\d{2})", value) if key == "born" else None
+    if match:
+        months = ("yanvar", "fevral", "mart", "aprel", "may", "iyun", "iyul", "avgust", "sentabr", "oktabr", "noyabr", "dekabr")
+        year, month, day = (int(x) for x in match.groups())
+        if 1 <= month <= 12:
+            return f"{day}-{months[month - 1]}, {year}-yil"
+    return value
+
+
 async def _football_profile(node: dict[str, Any]) -> dict[str, Any]:
     description, translated = await _translate_to_uzbek(str(node.get("description") or "")[:1200])
     facts = [
-        {"label": label, "value": str(node[key]).strip()}
+        {"label": label, "value": await _uz_value(key, str(node[key]).strip())}
         for key, label in (("born", "Tug‘ilgan sanasi"), ("nationality", "Millati"), ("team", "Klub"),
                            ("position", "Pozitsiya"), ("height", "Bo‘yi"))
         if node.get(key) and not str(node[key]).startswith("_")

@@ -161,6 +161,13 @@ async def msg_quick_text(message: Message, state: FSMContext) -> None:
     if not (await state.get_data()).get("current"):
         await message.answer("📷 Avval rasm yuboring.", reply_markup=_wait_kb(owner))
         return
+    current = (await state.get_data()).get("current") or {}
+    if current.get("awaiting_desc") and current.get("profile"):
+        text = " ".join(message.text.split())[:1000]
+        profile = {**current["profile"], "description": text, "language": "uz"}
+        await state.update_data(current={**current, "profile": profile, "awaiting_desc": False})
+        await message.answer("✅ Tavsif saqlandi. Endi rankni tanlang.")
+        return
     name, anime, _rank = parse_caption(message.text)
     if name:
         await _search(message, owner, state, name, anime)
@@ -206,7 +213,8 @@ async def cb_quick_pick(callback: CallbackQuery, callback_data: AdmV2Cb, state: 
         )).scalars().all()
     if ((await state.get_data()).get("current") or {}).get("seq") != current["seq"]:
         return
-    current = {**current, "profile": profile, "anime_name": anime, "media_type": item["media_type"]}
+    current = {**current, "profile": profile, "anime_name": anime, "media_type": item["media_type"],
+               "awaiting_desc": not profile["description"]}
     await state.update_data(current=current)
 
     best = suggest_rank_index(item["favourites"], len(ranks))
@@ -223,7 +231,10 @@ async def cb_quick_pick(callback: CallbackQuery, callback_data: AdmV2Cb, state: 
         InlineKeyboardButton(text="⏭ O‘tkazish", callback_data=_cb(callback.from_user.id, "qskip")),
     )
     b.row(*_done_row(callback.from_user.id))
-    desc = profile["description"] or "Tarjima hozircha olinmadi, keyin avtomatik to‘ldiriladi."
+    desc = profile["description"] or (
+        "⚠️ Ma’lumot topilmadi yoki tarjima bo‘lmadi.\n"
+        "✍️ Personaj haqida qisqacha tavsifni matn bilan yuboring (yoki rankni tanlab, tavsifsiz saqlang)."
+    )
     text = (
         f"🎴 <b>{esc(profile['character_name'])}</b>\n"
         f"🎬 {esc(anime)} · {esc(item['media_type'])}\n"
