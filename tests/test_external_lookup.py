@@ -53,3 +53,22 @@ def test_cas_check_and_failure(monkeypatch):
     monkeypatch.setattr(ext, "_get_json", down)
     assert _run(ext.check_cas(222)) is None
     assert "tekshirib bo‘lmadi" in ext.cas_line(None)
+
+
+def test_find_profile_any_routes_by_media_type(monkeypatch):
+    import asyncio
+
+    from services import external_lookup as ext
+
+    async def fake_players(q):
+        return [{"name": "Lionel Messi", "node": {"strPlayer": "Lionel Messi"}}]
+
+    async def fake_profile(node):
+        return {"character_name": "Lionel Messi", "description": "x"}
+
+    monkeypatch.setattr(ext, "search_footballers", fake_players)
+    monkeypatch.setattr(ext, "_football_profile", fake_profile)
+    assert asyncio.run(ext.find_profile_any("Football", "", "Messi"))["character_name"] == "Lionel Messi"
+    assert asyncio.run(ext.find_profile_any("Football", "", "Ronaldo")) is None
+    assert asyncio.run(ext.find_profile_any("Game", "", "X")) is None
+    assert ext.supports_remote_profile("Car") and not ext.supports_remote_profile("Game")

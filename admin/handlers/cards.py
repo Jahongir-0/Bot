@@ -27,6 +27,7 @@ from services.settings_service import SettingsService
 from utils import admin_nav
 from utils.card_text import same_character
 from utils.callback_data import AdmV2Cb, AdminCb
+from services.external_lookup import find_profile_any, supports_remote_profile
 from utils.constants import MEDIA_TYPES, media_type_button
 from utils.formatting import esc, format_card_block, format_drop_message
 from utils.image_check import ERR_FORMAT, validate_image_url
@@ -268,12 +269,10 @@ async def fsm_add_card_char(message: Message, state: FSMContext) -> None:
     if prof and not same_character(prof.get("character_name"), name):
         prof = None
     remote_prof = None
-    if data.get("media_type") == "Anime" and (
+    if supports_remote_profile(data.get("media_type", "Anime")) and (
         not prof or not prof.get("description") or not prof.get("aliases")
     ):
-        from services.anime_profile_service import AnimeProfileService
-
-        remote_prof = await AnimeProfileService.find_profile(data.get("anime_name", ""), name)
+        remote_prof = await find_profile_any(data.get("media_type", "Anime"), data.get("anime_name", ""), name)
     if prof or remote_prof:
         aliases: list[str] = []
         for raw in [

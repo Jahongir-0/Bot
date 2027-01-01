@@ -83,20 +83,20 @@ class CardService:
         aliases = list(aliases_by_key.values())
 
         if auto_fill_profile and (not supplied_description or not aliases):
+            from services.external_lookup import find_profile_any, supports_remote_profile
+
             local_profile = await CardService.find_character_profile(
                 session, anime_name, character_name, media_type
             )
             if local_profile and not same_character(local_profile.get("character_name"), character_name):
                 local_profile = None  # boshqa personajning tavsifi/aliaslari ko'chmasin
             profile = local_profile
-            if media_type.casefold() == "anime" and (
+            if supports_remote_profile(media_type) and (
                 not local_profile
                 or not local_profile.get("description")
                 or not local_profile.get("aliases")
             ):
-                from services.anime_profile_service import AnimeProfileService
-
-                remote_profile = await AnimeProfileService.find_profile(anime_name, character_name)
+                remote_profile = await find_profile_any(media_type, anime_name, character_name)
                 if remote_profile:
                     profile = {
                         "character_name": remote_profile["character_name"],
@@ -608,8 +608,8 @@ class CardService:
         session: AsyncSession,
         progress: Optional[Callable[[int, int, str, str], Awaitable[None]]] = None,
     ) -> dict:
-        """Refresh every active Anime profile from AniList and propagate it to exact sibling variants."""
-        from services.anime_profile_service import AnimeProfileService
+        """Refresh every active Anime/Football/Car profile from its API and propagate it to exact sibling variants."""
+        from services.external_lookup import find_profile_any, supports_remote_profile
 
         await CardService.reconcile_shared_profiles(session)
         rows = (
@@ -622,7 +622,7 @@ class CardService:
         groups: dict[tuple[str, str, str], list[Card]] = {}
         for card in rows:
             identity = _profile_identity(card.media_type, card.anime_name, card.character_name)
-            if identity[0] == "anime":
+            if supports_remote_profile(identity[0]):
                 groups.setdefault(identity, []).append(card)
 
         total_cards = sum(len(group) for group in groups.values())
@@ -661,7 +661,7 @@ class CardService:
                                 exc_info=True,
                             )
                 continue
-            remote = await AnimeProfileService.find_profile(seed.anime_name, seed.character_name)
+            remote = await find_profile_any(seed.media_type, seed.anime_name, seed.character_name)
             if not remote:
                 failed_profiles += 1
                 for card in group:

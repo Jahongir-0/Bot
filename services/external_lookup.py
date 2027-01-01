@@ -16,6 +16,7 @@ from typing import Any, Optional
 import aiohttp
 
 from services.anime_profile_service import _translate_to_uzbek
+from utils.constants import media_group_of
 
 logger = logging.getLogger(__name__)
 
@@ -169,6 +170,45 @@ async def build_external_profile(item: dict[str, Any]) -> dict[str, Any]:
     if item.get("provider") == "car":
         return _car_profile(item["node"])
     return await _football_profile(item["node"])
+
+
+def _tokens(value: str) -> set[str]:
+    return set(re.findall(r"\w+", str(value or "").casefold()))
+
+
+def _covers(requested: str, candidate: str) -> bool:
+    """So'ralgan ismning hamma so'zi topilgan nomda bor («Messi» ⊂ «Lionel Messi»)."""
+    wanted = _tokens(requested)
+    return bool(wanted) and wanted <= _tokens(candidate)
+
+
+# Tashqi manbadan avtomatik to'ldirish mumkin bo'lgan media turlari
+REMOTE_PROFILE_GROUPS = {"anime", "football", "car"}
+
+
+def supports_remote_profile(media_type: str) -> bool:
+    return str(media_type or "").strip().casefold() == "anime" or media_group_of(media_type) in REMOTE_PROFILE_GROUPS
+
+
+async def find_profile_any(media_type: str, anime_name: str, character_name: str) -> Optional[dict[str, Any]]:
+    """Media turiga qarab mos manbadan profil (tavsif, alias, faktlar): Anime -> AniList, Futbol -> TheSportsDB, Mashina -> NHTSA."""
+    group = media_group_of(media_type)
+    if str(media_type or "").strip().casefold() == "anime":
+        from services.anime_profile_service import AnimeProfileService
+
+        return await AnimeProfileService.find_profile(anime_name, character_name)
+    if group == "football":
+        for item in await search_footballers(character_name):
+            if _covers(character_name, item["name"]):
+                return await _football_profile(item["node"])
+        return None
+    if group == "car":
+        queries = [character_name] + ([f"{anime_name} {character_name}"] if anime_name else [])
+        for query in queries:
+            for item in await search_cars(query):
+                if _covers(character_name, item["name"]):
+                    return _car_profile(item["node"])
+    return None
 
 
 # ------------------------------------------------------------------ CAS

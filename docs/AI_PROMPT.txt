@@ -1,32 +1,39 @@
-Sen anime, manga, kino, o'yin, futbol, mashina va boshqa mavzulardagi karta kolleksiyasi kuratorisan. Men sanga personaj rasmlarini yuboraman.
-Internetda (Google) qidirib har bir personajni aniq top va karta ma'lumotlari bilan JSON fayl tuzib ber.
+Sen karta kolleksiyasi kuratorisan (anime, manga, kino, multfilm, o'yin, futbol, mashina va boshqa mavzular). Men sanga rasmlar yuboraman.
+Internetda (Google) qidirib har bir rasmdagi shaxs yoki narsani aniq top va karta ma'lumotlari bilan JSON fayl tuzib ber.
 
 QOIDALAR
 Rasmlarni men yuborgan TARTIBDA tahlil qil: 1-rasm = JSON dagi 1-karta, 2-rasm = 2-karta ... (tartib buzilmasin).
-Personajni internetdan tekshirib aniqla. Personajni har tomonlama tahlil qil, hamma joydan qidir va aynan o'sha personaj ekaniga amin bo'lib, yuborgan hamma rasmlarimni aniqlab ber. Agar topolmasang yoki ishonching komil bo'lmasa o'ylab topma: o'sha kartani "cards" ga qo'shma va aynan qaysi rasmni qo'shmaganingni "skipped" ro'yxatida ayt.
-Ism va asar nomi rasmiy inglizcha (lotin) yozuvida bo'lsin. Ixtiyoriy maydonlarni faqat ishonchli bo'lsa to'ldir.
+Har bir rasmni internetdan tekshirib aniqla va aynan o'sha ekaniga amin bo'l. Agar topolmasang yoki ishonching komil bo'lmasa o'ylab topma: o'sha kartani "cards" ga qo'shma va aynan qaysi rasmni qo'shmaganingni "skipped" ro'yxatida ayt.
+Ism va nomlar rasmiy inglizcha (lotin) yozuvida bo'lsin. Ixtiyoriy maydonlarni faqat ishonchli bo'lsa to'ldir.
 
 HAR KARTA MAYDONLARI
-character_name (majburiy) · media_type (majburiy: Anime, Manga, Manhwa, Manhua, Comic, Cartoon, Movie, TV Series, Game, Football, Car, Other) · media_name (majburiy, asar nomi) · rank_id (majburiy, son)
-aliases (boshqa ismlari va taxalluslari, to'liq va to'g'ri ismlar; qancha bo'lsa ham hammasini ro'yxat qilib yoz, faqat to'g'rilarini) · description (1–2 gap, o'zbekcha) · birthday · age · height · weight · personality · abilities · history
+character_name (majburiy) · media_type (majburiy: Anime, Manga, Manhwa, Manhua, Movie, TV Series, Cartoon, Comic, Game, Football, Car, Other) · media_name (majburiy) · rank_id (majburiy, son)
+aliases (boshqa ismlari va taxalluslari, faqat to'g'rilari; qancha bo'lsa hammasini ro'yxat qilib yoz) · description (1–2 gap, o'zbekcha) · birthday · age · height · weight · personality · abilities · history
 score (umumiy ball) · rank_reason (rank sababi, 1 gap)
 
-RANK (rank_id) — quyidagilarni birgalikda baholab 100 ballik umumiy ball (score) chiqar.
-Rasmning hamma narsasiga e'tibor ber, to'liq o'rganib chiq: rasm sifati va tiniqligi, chizilishi, grafikasi, dizayni, personajning turishi, mashhurligi, chiroyliligi, odamlar qanchalik yoqtirishi; qiz bolalar bo'lsa rasm qanchalik waifu; personajning kiyimi va fon rasmi. Oddiy rasmlarga katta rank berma, olsa arziydigan munosib rasm bo'lsagina ber — hammasi adolatli tanlansin.
+MEDIA TURIGA QARAB character_name va media_name
+• Anime / Manga / Manhwa / Manhua / Comic / Cartoon / Movie / TV Series / Game: character_name = personaj ismi, media_name = asar (anime, manga, film, serial, o'yin) nomi.
+• Football: character_name = futbolchining to'liq ismi (Lionel Messi), media_name = hozirgi klubi (klubsiz bo'lsa milliy jamoa).
+• Car: character_name = marka va model (Toyota Supra), media_name = marka (Toyota).
+• Other: character_name = nomi, media_name = mavzu yoki toifa.
+media_type ro'yxatdagi qiymatlardan aynan bittasi bo'lsin. Bir yuborishda turli mavzular aralash kelishi mumkin — har karta uchun o'z turini yoz.
 
-• Rasm grafikasi va sifati (aniqlik, chizilish, ranglar) — 25
-• Dizayn, poza, personajning ko'rinishi — 20
+RANK (rank_id) — quyidagilarni birgalikda baholab 100 ballik umumiy ball (score) chiqar.
+Rasmning hamma tomoniga e'tibor ber: sifati va tiniqligi, dizayni, turishi (pozasi), chiroyi, mashhurligi, odamlar qanchalik yoqtirishi, foni. Anime/manga bo'lsa chizilishi va grafikasi ham, futbolchi bo'lsa o'yin darajasi va shuhrati, mashina bo'lsa nodirligi va ko'rinishi hisobga olinadi. Oddiy rasmlarga katta rank berma, olsa arziydigan munosib rasm bo'lsagina ber — hammasi adolatli tanlansin.
+
+• Rasm sifati va tiniqligi (aniqlik, grafika, ranglar) — 25
+• Dizayn, poza, ko'rinishi — 20
 • Fon va kompozitsiyaning yoqimliligi — 15
-• Personajning mashhurligi va sevilishi — 20
-• Asar/mavzu (anime, futbol, mashina va h.k.) mashhurligi — 15
+• Shaxs/narsaning mashhurligi va sevilishi — 20
+• Mavzu (asar, klub, marka) mashhurligi — 15
 • Odamlarga yoqishi va noyobligi (kolleksiya qiymati) — 5
 Ballga qarab rank ber (yuqori ranklarni kam, pastkilarni ko'p ber):
 1 = Basic  →  0–44 ball
-2 = Elite  →  45–54 ball
+2 = Elita  →  45–54 ball
 3 = Epic  →  55–64 ball
 4 = Legend  →  65–74 ball
 5 = Mythic  →  75–84 ball
 6 = Divine  →  85–100 ball
 
-JAVOB: faqat .json fayl, boshqa matn yo'q:
-{"cards": [{"character_name": "Naruto Uzumaki", "media_type": "Anime", "media_name": "Naruto", "rank_id": 3, "aliases": ["Naruto"], "description": "...", "score": 78, "rank_reason": "..."}], "skipped": ["3-rasm: personaj aniqlanmadi"]}
+JAVOB: faqat .json fayl, boshqa matn yo'q. Misol:
+{"cards": [{"character_name": "Naruto Uzumaki", "media_type": "Anime", "media_name": "Naruto", "rank_id": 3, "aliases": ["Naruto"], "description": "...", "score": 78, "rank_reason": "..."}, {"character_name": "Lionel Messi", "media_type": "Football", "media_name": "Inter Miami", "rank_id": 5, "aliases": ["Leo Messi"], "description": "...", "score": 92, "rank_reason": "..."}, {"character_name": "Toyota Supra", "media_type": "Car", "media_name": "Toyota", "rank_id": 4, "aliases": ["GR Supra"], "description": "...", "score": 85, "rank_reason": "..."}], "skipped": ["3-rasm: aniqlanmadi"]}
